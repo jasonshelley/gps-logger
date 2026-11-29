@@ -94,7 +94,8 @@
 #define UI_SLOW_REFRESH_MS    1000
 #define UI_FAST_REFRESH_MS    500       // logger screen, details page seconds, transfer progress
 // The backlight is bright for BACKLIGHT_AWAKE_MS after any button press, a mode
-// change or a phone connecting, then dims. It's the biggest load we control.
+// change or a phone connecting, then dims. It's the biggest load we control: about
+// 1 mA per percent (bench, 2026-11-30: 50 mA logging at 15 %, 135 mA at 90 %).
 #define BACKLIGHT_BRIGHT_PERCENT 90
 #define BACKLIGHT_DIM_PERCENT    15
 #define BACKLIGHT_AWAKE_MS       30000

@@ -236,6 +236,7 @@ Not written yet. Once the divider is fitted, this is the plan (it matches the bo
 ## Bench results
 
 - **2026-11-26:** a single 18650 cell wired to the board's 5V pin powers the board. This confirms that the ME6217 regulator runs from one cell, with no boost converter. Still to measure: the current draw, the 3V3 rail at low cell voltage, and the runtime.
+- **2026-11-30:** current draw on USB through an inline meter (the board's linear regulator passes current straight through, so the battery sees about the same): **about 50 mA** logging with a fix and the screen dimmed to 15 %, **about 135 mA** with the screen bright (90 %). So the backlight costs about 1 mA per percent, and the rest of the board (chip, GPS, card) about 37 mA. At 50 mA the 2-cell bench pack (about 5200 mAh) logs for roughly 85–90 hours, and the 48-hour week needs only about 2800 mAh. Turning the backlight fully off would save about 13 mA more, but it needs a way to wake the screen in the box; left at 15 % for now. Still to measure: searching for a fix and Transfer mode.
 
 ## Bench test plan
 
