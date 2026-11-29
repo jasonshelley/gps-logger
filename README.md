@@ -1,10 +1,11 @@
 # ESP32-C6 fishing GPS logger
 
-A handheld GPS logger on a Waveshare ESP32-C6-LCD-1.47. It records the boat's track to an SD card, and a button per angler marks each catch (hold it to undo). Holding BOOT puts it into Transfer mode, where a phone downloads the logs over Bluetooth LE and saves them as GPX.
+A handheld GPS logger on a Waveshare ESP32-C6-LCD-1.47. It records the boat's track, catches and battery to an SD card and never deletes them; a button per angler marks each catch (hold it to undo). Holding BOOT puts it into Transfer mode, where the Catch Log app syncs whatever it doesn't have yet over Bluetooth LE.
 
 - Requirements and decisions: [docs/requirements.md](docs/requirements.md)
+- Data on the card: [docs/data-format.md](docs/data-format.md)
 - Bluetooth protocol: [docs/ble-protocol.md](docs/ble-protocol.md)
-- Phone page: [web/index.html](web/index.html)
+- Phone app: [docs/app.md](docs/app.md)
 - Pins and tuning constants: [include/config.h](include/config.h)
 
 ## Hardware
@@ -181,48 +182,22 @@ Transfer mode goes back to Logging by itself after 10 minutes with no phone conn
 
 ### Transfer mode
 
-Logging stops and Bluetooth starts advertising as **GPS Logger**. The screen shows:
+Logging stops (battery readings carry on) and Bluetooth starts advertising as **GPS Logger**. Entering Transfer mode ends the screen's trip. The screen shows:
 
 - the Bluetooth state: Waiting for phone (orange border) or Connected (green border)
-- the file being sent, with a progress bar
-- how many files are left
+- what's being sent (for example "track 30 Nov"), with a progress bar
+- how much the connected phone still needs, or "Up to date"
 - the last result
 
-Catch buttons are ignored in this mode.
+Catch buttons are ignored in this mode. The app syncs only what it doesn't have; nothing is removed from the card. See [docs/ble-protocol.md](docs/ble-protocol.md).
 
 ### Anglers
 
-The logger knows up to 4 anglers, each with a name and a colour, in button order. The phone app sets who is on each button (BLE `SET_ANGLER`, protocol v4), or the console: `anglers Jase,blue Matt,orange`. Once set, the logger works on its own. They're saved in `/anglers.txt`; without that file the anglers are Jase (blue) and Matt (orange).
+The logger knows up to 4 anglers, each with a name and a colour, in button order. The phone app sets who is on each button (BLE `SET_PERSON`), or the console: `anglers Jase,blue Matt,orange`. Once set, the logger works on its own. They're saved in `/anglers.txt`; without that file the anglers are Jase (blue) and Matt (orange).
 
 - Names are 1–12 characters: letters, digits, spaces, `-`, `.` and `'`. Colours are blue, orange, green, purple, teal and pink.
 - Each person has a permanent id. A catch is logged with the button, the person's id and their name at the time, so button 1 can be different people over the years without mixing up anyone's history.
 - This board has 2 catch buttons (`ANGLER_BUTTON_PINS` in `config.h`). A 3rd or 4th angler shows on the screen, but needs a button wired before they can log a catch.
-
-### Phone page
-
-Web Bluetooth only works in **Chrome on Android**, and only on a page served over **HTTPS** (or from `localhost`). It doesn't work on iPhone.
-
-1. Open the hosted page in Chrome on the phone.
-2. Hold the logger's BOOT button for 2 s to switch to Transfer.
-3. Tap **Connect** and pick **GPS Logger**.
-4. Tap **Download all**, or **Download** on a single file. Tick **Also save the raw CSV** if you want the CSV as well as the GPX.
-
-For each file, the page:
-
-1. downloads the file and checks its CRC-32
-2. converts it to GPX: track points, split into segments at gaps over 15 min, plus a waypoint named after the angler ("Jase catch") for each catch, leaving out catches undone in the same file
-3. saves the files to Downloads
-4. tells the logger, which moves the file to `/uploaded` on the card
-
-A failed or interrupted file stays on the card. The first time it saves more than one file, Chrome may ask to allow multiple downloads.
-
-#### Hosting the page
-
-The page is published with GitHub Pages at **https://jasonshelley.github.io/gps-logger/**. On the phone, bookmark it or use **Add to Home screen**.
-
-The workflow `.github/workflows/pages.yml` republishes the `web/` folder whenever a push to `main` changes it. The repository's Pages source is set to **GitHub Actions**.
-
-To test a change locally before pushing, serve `web/` from the PC, for example with `python -m http.server 3000 --bind 127.0.0.1 --directory web`, and open `http://127.0.0.1:3000`. Chrome treats `localhost` and `127.0.0.1` as secure.
 
 ## Files on the card
 
@@ -286,12 +261,12 @@ src/trip_meter.*        the screen's trip: power-on to Transfer mode, RAM only
 src/move_meter.*        movement rule: distance moved and time on the water (docs/metrics.md)
 src/log_reader.*        reads the old gps*.csv rows (for the migration)
 src/storage.*           SD mount/retry, listing
-src/ble_transfer.*      NimBLE GATT transfer service
-src/crc32.*             CRC-32 shared with the phone page
+src/ble_transfer.*      NimBLE GATT sync service (protocol v5)
+src/syncstore.*         per-phone upload logs and the list of segments to sync
+src/crc32.*             CRC-32 of each sync piece (the same as the app's)
 src/console.*           USB serial console
 src/inputs.*            debounced buttons (press and hold) and switch
 src/anglers.*           who is on each button: person ids, names, colours (/anglers.txt)
-web/index.html          phone page (Web Bluetooth, CSV → GPX)
 docs/                   requirements, BLE protocol, movement and trip metrics
 test/test_metrics/      native unit tests for the movement rule
 test-data/              log fixtures for those tests (see its README)

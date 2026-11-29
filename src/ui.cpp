@@ -62,7 +62,7 @@ static lv_obj_t* s_bleLabel;
 static lv_obj_t* s_fileLabel;
 static lv_obj_t* s_progressBar;
 static lv_obj_t* s_progressLabel;
-static lv_obj_t* s_filesLeftLabel;
+static lv_obj_t* s_leftLabel;
 static lv_obj_t* s_lastMsgLabel;
 
 static const lv_color_t kWhite = lv_color_hex(0xFFFFFF);
@@ -287,7 +287,7 @@ static void buildTransfer() {
   s_bleLabel = makeLabel(s_transferBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 52, "");
   makeSeparator(s_transferBox, 80);
 
-  makeLabel(s_transferBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 90, "File", kGrey);
+  makeLabel(s_transferBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 90, "Sending", kGrey);
   s_fileLabel = makeLabel(s_transferBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 106);
 
   s_progressBar = lv_bar_create(s_transferBox);
@@ -298,14 +298,14 @@ static void buildTransfer() {
   s_progressLabel = makeLabel(s_transferBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 150, "");
 
   makeSeparator(s_transferBox, 175);
-  s_filesLeftLabel = makeLabel(s_transferBox, &lv_font_montserrat_20, LV_ALIGN_TOP_MID, 0, 186, "");
+  s_leftLabel = makeLabel(s_transferBox, &lv_font_montserrat_20, LV_ALIGN_TOP_MID, 0, 186, "");
   s_lastMsgLabel = makeLabel(s_transferBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 222, "");
   lv_label_set_long_mode(s_lastMsgLabel, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(s_lastMsgLabel, 150);
   lv_obj_set_style_text_align(s_lastMsgLabel, LV_TEXT_ALIGN_CENTER, 0);
 
   lv_obj_t* hint = makeLabel(s_transferBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 272,
-                             "Open the logger page\nin Chrome on Android", kGrey);
+                             "Sync from the\nCatch Log app", kGrey);
   lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
 }
 
@@ -571,17 +571,19 @@ void refreshTransfer(uint32_t) {
   else snprintf(buf, sizeof(buf), LV_SYMBOL_BLUETOOTH " Off");
   setText(s_bleLabel, buf);
 
-  setText(s_fileLabel, st.file[0] ? st.file : "--");
+  setText(s_fileLabel, st.segment[0] ? st.segment : "--");
   int permille = st.size ? (int)((uint64_t)st.sent * 1000 / st.size) : 0;
   if (lv_bar_get_value(s_progressBar) != permille) lv_bar_set_value(s_progressBar, permille, LV_ANIM_OFF);
   if (st.size) snprintf(buf, sizeof(buf), "%.1f / %.1f KB", st.sent / 1024.0, st.size / 1024.0);
   else buf[0] = 0;
   setText(s_progressLabel, buf);
 
-  if (st.filesLeft < 0) snprintf(buf, sizeof(buf), "-- files left");
-  else if (st.filesLeft == 1) snprintf(buf, sizeof(buf), "1 file left");
-  else snprintf(buf, sizeof(buf), "%d files left", st.filesLeft);
-  setText(s_filesLeftLabel, buf);
+  // How much the connected phone doesn't have yet.
+  if (st.bytesLeft < 0) snprintf(buf, sizeof(buf), "--");
+  else if (st.bytesLeft == 0) snprintf(buf, sizeof(buf), "Up to date");
+  else if (st.bytesLeft < 1024 * 1024) snprintf(buf, sizeof(buf), "%.0f KB to go", st.bytesLeft / 1024.0);
+  else snprintf(buf, sizeof(buf), "%.1f MB to go", st.bytesLeft / 1048576.0);
+  setText(s_leftLabel, buf);
   setText(s_lastMsgLabel, st.lastMsg);
 }
 

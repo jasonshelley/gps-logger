@@ -96,6 +96,23 @@ int listFiles(const char* dir, bool logOnly, const std::function<void(const char
   return count;
 }
 
+int listEntries(const char* dir, const std::function<void(const char*, size_t, bool)>& fn) {
+  if (!s_mounted) return -1;
+  File root = SD.open(dir);
+  if (!root || !root.isDirectory()) {
+    if (root) root.close();
+    return -1;
+  }
+  int count = 0;
+  for (File e = root.openNextFile(); e; e = root.openNextFile()) {
+    fn(baseName(e.name()), e.isDirectory() ? 0 : e.size(), e.isDirectory());
+    count++;
+    e.close();
+  }
+  root.close();
+  return count;
+}
+
 void removeTree(const char* dir, int& deleted, int& failed) {
   if (!s_mounted) return;
   File root = SD.open(dir);
@@ -130,49 +147,6 @@ void absPath(const char* in, char* out, size_t len) {
     snprintf(out, len, "%s", in);
   else
     snprintf(out, len, "/%s", in);
-}
-
-bool moveToUploaded(const char* name) {
-  if (!s_mounted) return false;
-  char src[64], dst[80];
-  snprintf(src, sizeof(src), "/%s", name);
-  snprintf(dst, sizeof(dst), UPLOADED_DIR "/%s", name);
-  if (!SD.exists(src)) return false;
-  if (!SD.exists(UPLOADED_DIR) && !SD.mkdir(UPLOADED_DIR)) return false;
-
-  if (!SD.exists(dst)) return SD.rename(src, dst);
-
-  // Append, skipping the source's header line.
-  File in = SD.open(src, FILE_READ);
-  File out = SD.open(dst, FILE_APPEND);
-  if (!in || !out) {
-    if (in) in.close();
-    if (out) out.close();
-    return false;
-  }
-  bool skipping = true;
-  bool ok = true;
-  uint8_t buf[512];
-  size_t n;
-  while ((n = in.read(buf, sizeof(buf))) > 0) {
-    size_t start = 0;
-    if (skipping) {
-      while (start < n && buf[start] != '\n') start++;
-      if (start < n) {
-        start++;  // past the newline
-        skipping = false;
-      } else {
-        continue;  // header longer than this chunk
-      }
-    }
-    if (start < n && out.write(buf + start, n - start) != n - start) {
-      ok = false;
-      break;
-    }
-  }
-  in.close();
-  out.close();
-  return ok && SD.remove(src);
 }
 
 uint64_t totalBytes() { return s_mounted ? SD.totalBytes() : 0; }
