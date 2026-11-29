@@ -415,7 +415,7 @@ void refreshLogger(uint32_t nowMs, bool) {
     snprintf(buf, sizeof(buf), "No fix");
   } else {
     health = LV_PALETTE_GREEN;
-    snprintf(buf, sizeof(buf), "GPS fix");
+    snprintf(buf, sizeof(buf), "GPS");
   }
   setBorder(s_loggerBox, palette(health));
   setBgColour(s_stateDot, palette(health));

@@ -145,7 +145,7 @@ Every row is written to the card as it's logged, so switching off loses at most 
 
 Big numbers in cards, so it reads at a glance and with the backlight dimmed. From the top:
 
-- **Status strip**: a dot and the GPS state on the left (`GPS fix`, `No fix`, `No GPS` or `SD error`), local time (Sydney) on the right.
+- **Status strip**: a dot and the GPS state on the left (`GPS`, `No fix`, `No GPS` or `SD error`), local time (Sydney) on the right.
 - **Catches** for each angler this trip: names in the anglers' colours over big digits, or a 2 × 2 grid for 3 or 4 anglers.
 - **Trip**: distance moved, then time on the water (h:mm).
 - Two half-width cards at the bottom:
