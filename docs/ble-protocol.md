@@ -117,7 +117,7 @@ sequenceDiagram
 - The CRC is standard CRC-32 (zlib, PNG): reflected, polynomial `0xEDB88320`, initial value and final XOR `0xFFFFFFFF`, over the piece's bytes only. The CRC of `The quick brown fox jumps over the lazy dog` is `0x414fa339`.
 - The phone sends ACK only after it has checked the CRC and **saved** the rows. The logger records the ACK only if it names the piece just sent and the CRC matches. Then the next SYNC moves on.
 - **Resumable.** If the link drops or the phone sends ABORT mid-piece, nothing is recorded: the next SYNC sends that piece again. At most one piece is lost.
-- A piece starting at offset 0 includes the file's header row. A piece starting later begins at a row boundary, since rows are written whole; the phone splits at newlines and checks each row's `check` column ([data-format.md](data-format.md#the-check-column)).
+- A piece starting at offset 0 includes the file's header row. A piece is cut at 64 KB wherever that falls, so it can end, and the next one start, in the middle of a row. The phone keeps each day's bytes in order and reads rows only up to the last newline, then checks each row's `check` column ([data-format.md](data-format.md#the-check-column)).
 - SYNC_DONE means the phone has every byte that was on the card when the sync started. Rows logged since (power readings in Transfer mode) come next time.
 
 ## STATUS

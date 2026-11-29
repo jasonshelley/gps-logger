@@ -170,8 +170,7 @@ class _AnglersScreenState extends State<AnglersScreen> {
         padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Text('Button ${i + 1}', style: t.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
-            const Spacer(),
+            Expanded(child: Text('Button ${i + 1}', style: t.labelLarge?.copyWith(fontWeight: FontWeight.w700))),
             if (i > 0)
               IconButton(
                 tooltip: 'Move up',

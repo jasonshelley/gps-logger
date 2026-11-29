@@ -332,7 +332,7 @@ void main() {
       await settle();
       await tester.tap(find.byType(PopupMenuButton<String>));
       await settle();
-      expect(find.text('Erase logger files…'), findsOneWidget);
+      expect(find.text('Anglers on the buttons'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'menu');
       await tester.tap(find.text('Erase all data…'));
       await settle();
@@ -350,13 +350,11 @@ void main() {
       await tester.pump();
       expect(_overflows(tester), isEmpty, reason: 'type ERASE');
       await tester.tap(erase);
-      for (var i = 0; i < 40 && !tester.any(find.text('This phone is erased')); i++) {
+      for (var i = 0; i < 40 && !tester.any(find.textContaining('This phone is erased')); i++) {
         await settle();
       }
-      expect(find.text('This phone is erased'), findsOneWidget);
-      expect(_overflows(tester), isEmpty, reason: 'offer to erase the logger');
+      expect(find.textContaining('This phone is erased'), findsOneWidget);
       expect(await tester.runAsync(() => repo.trips()), isEmpty);
-      await tester.tap(find.text('Not now'));
       for (var i = 0; i < 40 && !tester.any(find.text('Try it with sample trips')); i++) {
         await settle();
       }
@@ -382,7 +380,7 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
         await tester.pump(const Duration(milliseconds: 150));
       }
-      expect(find.text('Button 4'), findsOneWidget);
+      expect(find.text('Anglers'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'anglers');
       await tester.drag(find.byType(ListView), const Offset(0, -800));
       await tester.pump(const Duration(milliseconds: 300));

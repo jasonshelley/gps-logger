@@ -74,6 +74,8 @@ A point whenever the log rule says so (README, "Logging mode"): every 5 s while 
 | `detail` | `catch 42:1790112` | Depends on the type. Never has a comma |
 | `check` | `A1B2` | |
 
+Firmware a0e22d2 (the first stream firmware) wrote rows without a button (`boot`, `clock`, `anglers`, `mode` and so on) one field short: no empty `name` field. A reader that finds an events row with 10 fields before the check puts an empty `name` back after `person_id`.
+
 | `type` | When | `detail` |
 |---|---|---|
 | `boot` | At power-on, before anything else | `fw <git commit> reset <ESP reset reason> mode <logging or transfer>` |
