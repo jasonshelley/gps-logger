@@ -1,4 +1,4 @@
-/// The logger's Bluetooth LE transfer protocol, version 1.
+/// The logger's Bluetooth LE sync protocol, version 5.
 /// See `docs/ble-protocol.md` in the repo root.
 library;
 
@@ -9,61 +9,87 @@ const String serviceUuid = '1f5f0001-56c8-49fb-9d0c-055269d0a2e3';
 const String rxCharUuid = '1f5f0002-56c8-49fb-9d0c-055269d0a2e3'; // phone -> logger
 const String txCharUuid = '1f5f0003-56c8-49fb-9d0c-055269d0a2e3'; // logger -> phone
 const String advertisedName = 'GPS Logger';
-/// The newest protocol version the app speaks. Older loggers still work:
-/// version 2 added the trip meter and version 3 ERASE_LOGS, and nothing
-/// earlier changed.
-const int protocolVersion = 3;
 
-/// The first version with the trip meter (METER, METER_RESET).
-const int meterProtocolVersion = 2;
+/// The protocol version the app speaks. Loggers on 1–4 can't sync with it:
+/// their firmware needs updating.
+const int protocolVersion = 5;
+
+/// The data streams, by their number on the wire.
+enum LogStream {
+  track(0),
+  events(1),
+  power(2);
+
+  const LogStream(this.code);
+  final int code;
+
+  static LogStream? fromCode(int c) => c >= 0 && c < values.length ? values[c] : null;
+}
 
 abstract final class Cmd {
   static const hello = 0x01;
-  static const list = 0x02;
-  static const get = 0x03;
-  static const confirm = 0x04;
   static const abort = 0x05;
-  static const meter = 0x06; // v2
-  static const meterReset = 0x07; // v2: reset u32 (UTC seconds)
-  static const eraseLogs = 0x08; // v3: the 4 ASCII bytes "ERAS"
+  static const getAnglers = 0x09;
+  static const status = 0x10;
+  static const sync = 0x11;
+  static const ack = 0x12;
+  static const fetch = 0x13;
+  static const info = 0x14;
+  static const setPerson = 0x15;
 }
 
 abstract final class Evt {
   static const hello = 0x81;
-  static const file = 0x82;
-  static const listEnd = 0x83;
-  static const begin = 0x84;
-  static const end = 0x85;
-  static const confirmed = 0x86;
-  static const meter = 0x87; // v2
-  static const erased = 0x88; // v3
+  static const stream = 0x8A;
+  static const statusEnd = 0x8B;
+  static const segment = 0x8C;
+  static const segmentEnd = 0x8D;
+  static const syncDone = 0x8E;
+  static const acked = 0x8F;
   static const data = 0x90;
+  static const fetched = 0x91;
+  static const info = 0x92;
+  static const person = 0x93;
   static const error = 0xEE;
 }
+
+/// The logger's angler colours, by number (docs/ble-protocol.md, "Anglers").
+const List<int> loggerColours = [0xFF2196F3, 0xFFFF5722, 0xFF4CAF50, 0xFF9C27B0, 0xFF009688, 0xFFE91E63];
+const List<String> loggerColourNames = ['blue', 'orange', 'green', 'purple', 'teal', 'pink'];
+
+/// The most anglers the logger knows, and the longest name.
+const int maxAnglers = 4;
+const int maxNameLength = 12;
+
+/// Whether the logger accepts [name]: 1–12 letters, digits, spaces, `-`, `.`
+/// and `'`, with no space at either end.
+bool validAnglerName(String name) =>
+    name.isNotEmpty &&
+    name.length <= maxNameLength &&
+    name.trim() == name &&
+    RegExp(r"^[A-Za-z0-9 .'\-]+$").hasMatch(name);
 
 /// Error codes from the logger, with wording for people.
 String describeLoggerError(int code, String text) {
   switch (code) {
-    case 2:
-      return 'The logger refused the file name';
-    case 3:
-      return 'The file is no longer on the logger';
-    case 4:
-      return 'The logger is busy sending another file';
     case 1:
-      return 'The logger doesn\'t know that command (its firmware is older than this app)';
+      return 'The logger doesn\'t know that command (its firmware may be older than this app)';
+    case 4:
+      return 'The logger is busy sending';
     case 5:
       return 'The logger can\'t read or write its SD card';
     case 6:
       return 'The logger hit a read error on its SD card';
     case 7:
-      return 'The file changed on the logger, so it was kept there';
-    case 8:
-      return 'The logger couldn\'t move the file to /uploaded, so it was kept';
+      return 'The data was damaged on the way, so the logger will send it again';
     case 9:
       return 'The logger got a message that was too short';
-    case 10:
-      return 'The logger refused the erase because the command arrived damaged. Nothing was erased';
+    case 11:
+      return 'The logger refused the anglers (a bad name, or two the same)';
+    case 12:
+      return 'The logger didn\'t get this phone\'s id';
+    case 13:
+      return 'The logger was expecting a different acknowledgement';
     default:
       return text.isNotEmpty ? text : 'Logger error $code';
   }
@@ -71,32 +97,51 @@ String describeLoggerError(int code, String text) {
 
 // ---- Commands ----
 
-Uint8List encodeHello() => Uint8List.fromList([Cmd.hello]);
-Uint8List encodeList() => Uint8List.fromList([Cmd.list]);
+Uint8List encodeHello(Uint8List phoneId) {
+  if (phoneId.length != 16) throw ArgumentError('phone id must be 16 bytes');
+  return Uint8List.fromList([Cmd.hello, ...phoneId]);
+}
+
 Uint8List encodeAbort() => Uint8List.fromList([Cmd.abort]);
-Uint8List encodeMeter() => Uint8List.fromList([Cmd.meter]);
+Uint8List encodeGetAnglers() => Uint8List.fromList([Cmd.getAnglers]);
+Uint8List encodeStatus() => Uint8List.fromList([Cmd.status]);
+Uint8List encodeSync() => Uint8List.fromList([Cmd.sync]);
+Uint8List encodeInfo() => Uint8List.fromList([Cmd.info]);
 
-/// ERASE_LOGS (v3), with the guard bytes "ERAS" so a stray or damaged write
-/// can't erase anything.
-Uint8List encodeEraseLogs() => Uint8List.fromList([Cmd.eraseLogs, ...ascii.encode('ERAS')]);
-
-/// METER_RESET: count from [resetUtcSeconds] (0 = count everything).
-Uint8List encodeMeterReset(int resetUtcSeconds) {
-  final b = Uint8List(5);
-  b[0] = Cmd.meterReset;
-  ByteData.sublistView(b).setUint32(1, resetUtcSeconds, Endian.little);
+Uint8List encodeAck(LogStream stream, int day, int end, int crc) {
+  final b = Uint8List(14);
+  final d = ByteData.sublistView(b);
+  b[0] = Cmd.ack;
+  b[1] = stream.code;
+  d.setUint32(2, day, Endian.little);
+  d.setUint32(6, end, Endian.little);
+  d.setUint32(10, crc, Endian.little);
   return b;
 }
 
-Uint8List encodeGet(String name) =>
-    Uint8List.fromList([Cmd.get, ...ascii.encode(name)]);
+/// FETCH: forget this phone's acknowledgements for [streams] between the two
+/// days (inclusive; [fromDay] 0 includes the undated rows).
+Uint8List encodeFetch(Set<LogStream> streams, int fromDay, int toDay) {
+  final b = Uint8List(10);
+  final d = ByteData.sublistView(b);
+  b[0] = Cmd.fetch;
+  b[1] = streams.fold(0, (m, s) => m | (1 << s.code));
+  d.setUint32(2, fromDay, Endian.little);
+  d.setUint32(6, toDay, Endian.little);
+  return b;
+}
 
-Uint8List encodeConfirm(int crc, String name) {
+/// SET_PERSON for angler [index] of [count]. [personId] 0 lets the logger
+/// keep the id of a current angler with this name, or assign a new one.
+Uint8List encodeSetPerson(int index, int count, int colour, int personId, String name) {
   final n = ascii.encode(name);
-  final b = Uint8List(5 + n.length);
-  b[0] = Cmd.confirm;
-  ByteData.sublistView(b).setUint32(1, crc, Endian.little);
-  b.setRange(5, b.length, n);
+  final b = Uint8List(6 + n.length);
+  b[0] = Cmd.setPerson;
+  b[1] = index;
+  b[2] = count;
+  b[3] = colour;
+  ByteData.sublistView(b).setUint16(4, personId, Endian.little);
+  b.setRange(6, b.length, n);
   return b;
 }
 
@@ -107,26 +152,42 @@ sealed class LoggerEvent {
 }
 
 class HelloEvent extends LoggerEvent {
-  const HelloEvent(this.version, this.chunk);
+  const HelloEvent(this.version, this.chunk, {this.boot = 0, this.clockSet = false});
   final int version;
   final int chunk;
+  final int boot;
+  final bool clockSet;
 }
 
-class FileEvent extends LoggerEvent {
-  const FileEvent(this.size, this.name);
-  final int size;
-  final String name;
+class StreamEvent extends LoggerEvent {
+  const StreamEvent({
+    required this.stream,
+    required this.firstDay,
+    required this.lastDay,
+    required this.segments,
+    required this.total,
+    required this.unsynced,
+  });
+  final LogStream stream;
+  final int firstDay;
+  final int lastDay;
+  final int segments;
+  final int total;
+
+  /// Bytes this phone hasn't acknowledged.
+  final int unsynced;
 }
 
-class ListEndEvent extends LoggerEvent {
-  const ListEndEvent(this.count);
-  final int count;
+class StatusEndEvent extends LoggerEvent {
+  const StatusEndEvent();
 }
 
-class BeginEvent extends LoggerEvent {
-  const BeginEvent(this.size, this.name);
-  final int size;
-  final String name;
+class SegmentEvent extends LoggerEvent {
+  const SegmentEvent(this.stream, this.day, this.offset, this.length);
+  final LogStream stream;
+  final int day;
+  final int offset;
+  final int length;
 }
 
 class DataEvent extends LoggerEvent {
@@ -135,60 +196,65 @@ class DataEvent extends LoggerEvent {
   final Uint8List bytes;
 }
 
-class EndEvent extends LoggerEvent {
-  const EndEvent(this.size, this.crc);
-  final int size;
+class SegmentEndEvent extends LoggerEvent {
+  const SegmentEndEvent(this.stream, this.day, this.end, this.crc);
+  final LogStream stream;
+  final int day;
+  final int end;
   final int crc;
 }
 
-class ConfirmedEvent extends LoggerEvent {
-  const ConfirmedEvent(this.name);
-  final String name;
+class SyncDoneEvent extends LoggerEvent {
+  const SyncDoneEvent();
 }
 
-/// The logger's own trip meter (v2).
-class MeterEvent extends LoggerEvent {
-  const MeterEvent({
-    required this.resetUtcSeconds,
-    required this.jase,
-    required this.matt,
-    required this.distanceM,
-    required this.waterS,
-    required this.flags,
+class AckedEvent extends LoggerEvent {
+  const AckedEvent(this.stream, this.day, this.end);
+  final LogStream stream;
+  final int day;
+  final int end;
+}
+
+class FetchedEvent extends LoggerEvent {
+  const FetchedEvent(this.segments);
+  final int segments;
+}
+
+class InfoEvent extends LoggerEvent {
+  const InfoEvent({
+    required this.cardMb,
+    required this.freeMb,
+    required this.boot,
+    required this.buttons,
+    required this.firmware,
   });
-
-  /// The reset in force; 0 means never reset.
-  final int resetUtcSeconds;
-  final int jase;
-  final int matt;
-  final int distanceM;
-  final int waterS;
-  final int flags;
-
-  /// The card couldn't be read for the last rebuild, so the numbers may be low.
-  bool get incomplete => flags & 0x01 != 0;
-
-  /// The logger hasn't had GPS time since it started.
-  bool get clockNotSet => flags & 0x02 != 0;
-
-  DateTime? get resetAt =>
-      resetUtcSeconds == 0 ? null : DateTime.fromMillisecondsSinceEpoch(resetUtcSeconds * 1000, isUtc: true);
+  final int cardMb;
+  final int freeMb;
+  final int boot;
+  final int buttons;
+  final String firmware;
 }
 
-/// The logger erased its log files (v3). A METER event at zero follows.
-class ErasedEvent extends LoggerEvent {
-  const ErasedEvent({required this.deleted, required this.failed, required this.flags});
+/// One angler on the logger: who is on button [index].
+class PersonEvent extends LoggerEvent {
+  const PersonEvent({
+    required this.index,
+    required this.count,
+    required this.buttons,
+    required this.colour,
+    required this.catches,
+    required this.personId,
+    required this.name,
+  });
+  final int index;
+  final int count;
+  final int buttons;
+  final int colour;
 
-  /// Log files deleted.
-  final int deleted;
-
-  /// Log files that couldn't be deleted: still on the card, and in the next LIST.
-  final int failed;
-  final int flags;
-
-  /// `/trip.txt` couldn't be written: after a restart the logger would count
-  /// from its old reset time.
-  bool get resetNotSaved => flags & 0x01 != 0;
+  /// That button's catches this trip on the logger.
+  final int catches;
+  final int personId;
+  final String name;
 }
 
 class ErrorEvent extends LoggerEvent {
@@ -210,8 +276,13 @@ class ProtocolException implements Exception {
   String toString() => message;
 }
 
-String _name(Uint8List b, int from) =>
-    from >= b.length ? '' : latin1.decode(b.sublist(from));
+String _text(Uint8List b, int from) => from >= b.length ? '' : latin1.decode(b.sublist(from));
+
+LogStream _stream(int c) {
+  final s = LogStream.fromCode(c);
+  if (s == null) throw ProtocolException('Unknown stream $c');
+  return s;
+}
 
 /// Decodes one TX notification. Throws [ProtocolException] if it's too short.
 LoggerEvent decodeEvent(Uint8List b) {
@@ -223,45 +294,67 @@ LoggerEvent decodeEvent(Uint8List b) {
     }
   }
 
+  int u32(int at) => d.getUint32(at, Endian.little);
+  int u16(int at) => d.getUint16(at, Endian.little);
+
   switch (b[0]) {
     case Evt.hello:
       need(4);
-      return HelloEvent(b[1], d.getUint16(2, Endian.little));
-    case Evt.file:
-      need(5);
-      return FileEvent(d.getUint32(1, Endian.little), _name(b, 5));
-    case Evt.listEnd:
-      need(3);
-      return ListEndEvent(d.getUint16(1, Endian.little));
-    case Evt.begin:
-      need(5);
-      return BeginEvent(d.getUint32(1, Endian.little), _name(b, 5));
+      return HelloEvent(b[1], u16(2), boot: b.length >= 8 ? u32(4) : 0, clockSet: b.length >= 9 && b[8] != 0);
+    case Evt.stream:
+      need(20);
+      return StreamEvent(
+        stream: _stream(b[1]),
+        firstDay: u32(2),
+        lastDay: u32(6),
+        segments: u16(10),
+        total: u32(12),
+        unsynced: u32(16),
+      );
+    case Evt.statusEnd:
+      return const StatusEndEvent();
+    case Evt.segment:
+      need(14);
+      return SegmentEvent(_stream(b[1]), u32(2), u32(6), u32(10));
     case Evt.data:
       need(5);
-      return DataEvent(d.getUint32(1, Endian.little), Uint8List.sublistView(b, 5));
-    case Evt.end:
+      return DataEvent(u32(1), Uint8List.sublistView(b, 5));
+    case Evt.segmentEnd:
+      need(14);
+      return SegmentEndEvent(_stream(b[1]), u32(2), u32(6), u32(10));
+    case Evt.syncDone:
+      return const SyncDoneEvent();
+    case Evt.acked:
+      need(10);
+      return AckedEvent(_stream(b[1]), u32(2), u32(6));
+    case Evt.fetched:
+      need(3);
+      return FetchedEvent(u16(1));
+    case Evt.info:
+      need(14);
+      return InfoEvent(cardMb: u32(1), freeMb: u32(5), boot: u32(9), buttons: b[13], firmware: _text(b, 14));
+    case Evt.person:
       need(9);
-      return EndEvent(d.getUint32(1, Endian.little), d.getUint32(5, Endian.little));
-    case Evt.confirmed:
-      return ConfirmedEvent(_name(b, 1));
-    case Evt.meter:
-      need(18);
-      return MeterEvent(
-        resetUtcSeconds: d.getUint32(1, Endian.little),
-        jase: d.getUint16(5, Endian.little),
-        matt: d.getUint16(7, Endian.little),
-        distanceM: d.getUint32(9, Endian.little),
-        waterS: d.getUint32(13, Endian.little),
-        flags: b[17],
+      return PersonEvent(
+        index: b[1],
+        count: b[2],
+        buttons: b[3],
+        colour: b[4],
+        catches: u16(5),
+        personId: u16(7),
+        name: _text(b, 9),
       );
-    case Evt.erased:
-      need(6);
-      return ErasedEvent(
-          deleted: d.getUint16(1, Endian.little), failed: d.getUint16(3, Endian.little), flags: b[5]);
     case Evt.error:
       need(2);
-      return ErrorEvent(b[1], _name(b, 2));
+      return ErrorEvent(b[1], _text(b, 2));
     default:
       return UnknownEvent(b[0]);
   }
 }
+
+/// A day as the protocol writes it: YYYYMMDD as a number, 0 for undated.
+int dayNumber(DateTime utc) => utc.year * 10000 + utc.month * 100 + utc.day;
+
+/// The UTC date of a day number, or null for 0 (undated).
+DateTime? dayDate(int day) =>
+    day == 0 ? null : DateTime.utc(day ~/ 10000, (day ~/ 100) % 100, day % 100);

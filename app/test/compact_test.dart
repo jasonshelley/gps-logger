@@ -39,7 +39,7 @@ void main() {
       builder: (c, w) => MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: const TextScaler.linear(1.1)), child: w!),
       home: Scaffold(
         body: ListView(children: [
-          TripMeterCard(reading: reading, since: since, resetQueued: queued, onReset: () {}),
+          TripMeterCard(reading: reading, since: since, onReset: () {}),
           TotalsCard(reading: reading, firstTrip: DateTime.utc(2025, 11, 8, 18)),
         ]),
       ),

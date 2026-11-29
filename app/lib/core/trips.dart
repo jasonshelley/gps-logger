@@ -91,6 +91,7 @@ class TripStats {
   final GeoBounds? bounds;
 
   Duration get duration => Duration(milliseconds: endMs - startMs);
+  bool contains(int t) => t >= startMs && t <= endMs;
   int get totalCatches => catchesByAngler.values.fold(0, (a, b) => a + b);
   Duration get onWater => Duration(seconds: waterS);
   DateTime get start => DateTime.fromMillisecondsSinceEpoch(startMs, isUtc: true);

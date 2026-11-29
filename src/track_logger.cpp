@@ -99,6 +99,7 @@ static bool writeEvent(time_t utc, uint32_t uptimeMs, const char* type, int butt
     o.comma();
     o.str(a.name);
   } else {
+    o.comma();  // empty button, person_id and name
     o.comma();
   }
   o.comma();

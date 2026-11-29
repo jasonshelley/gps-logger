@@ -3,15 +3,36 @@ import 'package:flutter/material.dart';
 /// Deep harbour teal.
 const Color seedColor = Color(0xFF0E6E78);
 
-/// One colour per angler, used on pins, chips and counts everywhere.
+/// One colour per angler, used on pins, chips and counts everywhere: the
+/// colour the logger shows them in, once a sync has said who is on the buttons.
 const Map<String, Color> _anglerColors = {
   'Jase': Color(0xFFF97316), // orange
   'Matt': Color(0xFFD946EF), // fuchsia
 };
 const List<Color> _spareColors = [Color(0xFF22C55E), Color(0xFFEAB308), Color(0xFF3B82F6)];
 
+/// The anglers the app shows: who is on the logger's buttons, in order.
+abstract final class AnglerStyle {
+  static List<String> shown = const ['Jase', 'Matt'];
+  static Map<String, Color> _colours = {};
+
+  /// [buttons] and [everyone] as (name, logger colour number).
+  static void update(List<(String, int)> buttons, List<(String, int)> everyone) {
+    Color c(int n) => Color(loggerColour(n));
+    _colours = {for (final (name, n) in everyone) name: c(n), for (final (name, n) in buttons) name: c(n)};
+    if (buttons.isNotEmpty) shown = [for (final (name, _) in buttons) name];
+  }
+
+  static int loggerColour(int n) => const [
+        0xFF2196F3, 0xFFFF5722, 0xFF4CAF50, 0xFF9C27B0, 0xFF009688, 0xFFE91E63, //
+      ][n.clamp(0, 5)];
+}
+
+/// [m] with every shown angler in it, at 0 if they have none.
+Map<String, int> withShownAnglers(Map<String, int> m) => {for (final a in AnglerStyle.shown) a: 0, ...m};
+
 Color anglerColor(String angler) {
-  final c = _anglerColors[angler];
+  final c = AnglerStyle._colours[angler] ?? _anglerColors[angler];
   if (c != null) return c;
   return _spareColors[angler.hashCode.abs() % _spareColors.length];
 }

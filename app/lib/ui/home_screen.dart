@@ -6,9 +6,11 @@ import '../main.dart';
 import 'format.dart';
 import 'meter_cards.dart';
 import 'route_thumbnail.dart';
+import 'anglers_screen.dart';
 import 'erase.dart';
 import 'samples.dart';
 import 'sync_screen.dart';
+import 'theme.dart';
 import 'trip_screen.dart';
 import 'widgets.dart';
 
@@ -27,7 +29,6 @@ class _HomeData {
     required this.hasSamples,
     required this.meter,
     required this.meterSince,
-    required this.meterResetQueued,
     required this.totals,
   });
   final List<Trip> trips;
@@ -36,7 +37,6 @@ class _HomeData {
   final bool hasSamples;
   final MeterReading meter;
   final DateTime? meterSince;
-  final bool meterResetQueued;
   final MeterReading totals;
 }
 
@@ -68,16 +68,20 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<_HomeData> _load() async => _HomeData(
+  Future<_HomeData> _load() async {
+    final buttons = await _repo.buttons();
+    final people = await _repo.people();
+    AnglerStyle.update([for (final p in buttons) (p.name, p.colour)], [for (final p in people) (p.name, p.colour)]);
+    return _HomeData(
         trips: await _repo.trips(),
         undated: await _repo.undatedCatches(),
         lastSync: await _repo.lastSync(),
         hasSamples: await _repo.hasSamples(),
         meter: await _repo.meter(),
         meterSince: await _repo.meterResetAt(),
-        meterResetQueued: await _repo.pendingMeterReset() != null,
         totals: await _repo.totals(),
       );
+  }
 
   Future<void> _resetMeter() async {
     final ok = await showDialog<bool>(
@@ -86,8 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
         icon: const Icon(Icons.restart_alt_rounded),
         title: const Text('Reset the trip meter?'),
         content: const Text('Catches, distance and time on the water start again from zero. '
-            'Your trips and all-time totals are kept.\n\n'
-            "The logger's meter resets too, the next time you sync."),
+            'Your trips and all-time totals are kept.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Reset')),
@@ -122,23 +125,8 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!await confirmEraseAll(context, trips: data.trips.length, catches: catches)) return;
     await _repo.eraseAll();
     if (!mounted) return;
-    // The logger is only ever erased on a live connection, so offer it now
-    // rather than queueing it for the next sync.
-    final logger = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        icon: const Icon(Icons.check_rounded),
-        title: const Text('This phone is erased'),
-        content: const Text('The logger still has its log files and its own trip meter. '
-            'To erase those too, put its switch on Transfer.\n\n'
-            'You can also do this later from the menu: Erase logger files.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Erase the logger')),
-        ],
-      ),
-    );
-    if (logger == true && mounted) await Navigator.of(context).push(EraseLoggerScreen.route());
+    ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This phone is erased. The next sync brings the logger\'s data back.')));
   }
 
   @override
@@ -165,7 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (v == 'samples') _loadSamples();
                     if (v == 'remove') _removeSamples();
                     if (v == 'erase' && data != null) _eraseAll(data);
-                    if (v == 'eraseLogger') Navigator.of(context).push(EraseLoggerScreen.route());
+                    if (v == 'anglers') Navigator.of(context).push(AnglersScreen.route());
                     if (v == 'about') _showAbout();
                   },
                   itemBuilder: (_) => [
@@ -175,7 +163,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       const PopupMenuItem(value: 'remove', child: Text('Remove sample trips')),
                     if (data != null && (data.trips.isNotEmpty || data.undated.isNotEmpty))
                       const PopupMenuItem(value: 'erase', child: Text('Erase all data…')),
-                    const PopupMenuItem(value: 'eraseLogger', child: Text('Erase logger files…')),
+                    const PopupMenuItem(value: 'anglers', child: Text('Anglers on the buttons')),
                     const PopupMenuItem(value: 'about', child: Text('About')),
                   ],
                 ),
@@ -208,7 +196,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: TripMeterCard(
                   reading: data.meter,
                   since: data.meterSince,
-                  resetQueued: data.meterResetQueued,
                   onReset: _resetMeter,
                 ),
               ),
@@ -322,7 +309,7 @@ class TripCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
     final start = Fmt.local(s.startMs);
-    final anglers = {'Jase': 0, 'Matt': 0, ...s.catchesByAngler};
+    final anglers = withShownAnglers(s.catchesByAngler);
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(

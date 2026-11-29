@@ -4,47 +4,69 @@ import 'dart:typed_data';
 
 import 'package:catch_log/ble/protocol.dart';
 import 'package:catch_log/core/crc32.dart';
+import 'package:catch_log/core/streams.dart';
 import 'package:catch_log/sync/logger_session.dart';
 
-/// A pretend logger implementing docs/ble-protocol.md, for tests.
+/// A segment's key: (stream, day).
+typedef SegKey = (LogStream, int);
+
+/// A row as the logger writes it: the fields, a comma and the check.
+String sealRow(String fields) => '$fields,${crc16(fields).toRadixString(16).toUpperCase().padLeft(4, '0')}\n';
+
+const trackHeader =
+    'time_utc,lat,lon,alt_m,speed_kmh,course_deg,hdop,sats_tracked,sats_visible,fix_quality,fix_mode,check\n';
+const eventsHeader = 'time_utc,boot,uptime_ms,type,button,person_id,name,lat,lon,fix_age_s,detail,check\n';
+const powerHeader = 'time_utc,boot,uptime_ms,battery_mv,source,mode,backlight_pct,check\n';
+
+/// A pretend logger implementing docs/ble-protocol.md (version 5), for tests.
 class FakeLogger implements LoggerTransport {
-  FakeLogger(Map<String, List<int>> files, {this.chunk = 239, this.version = protocolVersion})
-      : files = {for (final e in files.entries) e.key: Uint8List.fromList(e.value)};
+  FakeLogger({this.chunk = 239, this.version = protocolVersion, this.maxPiece = 64 * 1024, this.boot = 42});
 
-  final Map<String, Uint8List> files;
-  final Map<String, Uint8List> uploaded = {};
   final int chunk;
-
-  /// The protocol version it reports in HELLO. Version 1 has no trip meter.
   final int version;
+  final int maxPiece;
+  final int boot;
+  bool clockSet = true;
 
-  /// The trip meter (v2). [meterReset] is UTC seconds, 0 = never reset.
-  int meterReset = 0;
-  int jase = 0, matt = 0, distanceM = 0, waterS = 0, meterFlags = 0;
+  /// Each day file's bytes.
+  final Map<SegKey, List<int>> segments = {};
 
-  /// Answer METER_RESET with this error code instead (5 = card not writable).
-  int? meterResetError;
+  /// Each phone's upload log: bytes acknowledged per segment.
+  final Map<String, Map<SegKey, int>> acked = {};
 
-  /// Answer METER_RESET with this reset time instead of the one sent.
-  int? meterResetAnswer;
-
-  /// ERASE_LOGS (v3): files that refuse to be deleted, an error code to
-  /// answer with instead (4 busy, 5 no card), and the logger's clock (UTC
-  /// seconds, 0 = no GPS time) that becomes the meter's reset.
-  Set<String> undeletable = {};
-  int? eraseError;
-  int clockUtc = 1794384000;
-  int erasedFlags = 0;
+  /// Who is on each button: (person id, name, colour).
+  List<(int, String, int)> anglers = [(1, 'Jase', 0), (2, 'Matt', 1)];
+  int nextId = 3;
 
   /// Fault injection.
-  int? dropChunkAt; // skip the DATA message at this offset
-  int? corruptByteAt; // flip a byte in the data sent (CRC in END stays right)
-  int? disconnectAfterBytes;
-  bool silentAfterBegin = false;
+  int? dropChunkAt; // skip the DATA message at this segment offset (once)
+  int? corruptByteAt; // flip a byte at this segment offset in the data sent (once)
+  int? disconnectAfterBytes; // drop the link after sending this many data bytes in total
+  bool refuseNextAck = false; // answer the next ACK with ERROR 7
 
   final _tx = StreamController<Uint8List>.broadcast();
   final _disconnected = Completer<void>();
   final sent = <int>[]; // opcodes received, for assertions
+  String? _phone;
+  SegKey? _lastKey;
+  int _lastEnd = 0, _lastCrc = 0;
+  bool _haveLast = false;
+  int _bytesSent = 0;
+  final List<(int, String, int)> _staged = [];
+
+  void addRows(LogStream s, int day, Iterable<String> rows) {
+    final seg = segments.putIfAbsent((s, day), () => <int>[]);
+    if (seg.isEmpty) {
+      seg.addAll(ascii.encode(switch (s) {
+        LogStream.track => trackHeader,
+        LogStream.events => eventsHeader,
+        LogStream.power => powerHeader,
+      }));
+    }
+    for (final r in rows) {
+      seg.addAll(latin1.encode(sealRow(r)));
+    }
+  }
 
   @override
   Stream<Uint8List> get notifications => _tx.stream;
@@ -56,114 +78,161 @@ class FakeLogger implements LoggerTransport {
     if (!_disconnected.isCompleted) _disconnected.complete();
   }
 
-  void _emit(List<int> b) => scheduleMicrotask(() => _tx.add(Uint8List.fromList(b)));
+  void _emit(List<int> b) => scheduleMicrotask(() {
+        if (!_disconnected.isCompleted) _tx.add(Uint8List.fromList(b));
+      });
 
-  Uint8List _u32(int v) => Uint8List(4)..buffer.asByteData().setUint32(0, v, Endian.little);
-  void _emitMeter() => _emit([
-        Evt.meter,
-        ..._u32(meterReset),
-        ..._u16(jase),
-        ..._u16(matt),
-        ..._u32(distanceM),
-        ..._u32(waterS),
-        meterFlags,
-      ]);
+  List<int> _u32(int v) => (ByteData(4)..setUint32(0, v, Endian.little)).buffer.asUint8List();
+  List<int> _u16(int v) => (ByteData(2)..setUint16(0, v, Endian.little)).buffer.asUint8List();
+  int _g32(Uint8List b, int at) => ByteData.sublistView(b).getUint32(at, Endian.little);
 
-  Uint8List _u16(int v) => Uint8List(2)..buffer.asByteData().setUint16(0, v, Endian.little);
+  void _error(int code, String text) => _emit([Evt.error, code, ...ascii.encode(text)]);
+
+  List<SegKey> _order() {
+    final keys = segments.keys.toList();
+    keys.sort((a, b) => a.$2 != b.$2 ? a.$2.compareTo(b.$2) : a.$1.code.compareTo(b.$1.code));
+    return keys;
+  }
+
+  Map<SegKey, int> get _log => acked.putIfAbsent(_phone ?? '', () => {});
+
+  void _sendPersons() {
+    for (final (i, (id, name, colour)) in anglers.indexed) {
+      _emit([Evt.person, i, anglers.length, 2, colour, ..._u16(0), ..._u16(id), ...ascii.encode(name)]);
+    }
+  }
 
   @override
   Future<void> write(Uint8List data) async {
     if (_disconnected.isCompleted) throw StateError('not connected');
     final op = data[0];
     sent.add(op);
-    final name = op == Cmd.get || op == Cmd.confirm ? ascii.decode(data.sublist(op == Cmd.confirm ? 5 : 1)) : '';
-    if (version < meterProtocolVersion && (op == Cmd.meter || op == Cmd.meterReset) ||
-        version < 3 && op == Cmd.eraseLogs) {
-      _emit([Evt.error, 1, ...ascii.encode('unknown command')]);
-      return;
-    }
+    if (version < 5 && op != Cmd.hello) return _error(1, 'Unknown command');
     switch (op) {
       case Cmd.hello:
-        _emit([Evt.hello, version, ..._u16(chunk)]);
-      case Cmd.meter:
-        _emitMeter();
-      case Cmd.meterReset:
-        if (data.length < 5) {
-          _emit([Evt.error, 9, ...ascii.encode('short')]);
-        } else if (meterResetError != null) {
-          _emit([Evt.error, meterResetError!, ...ascii.encode('no')]);
-        } else {
-          meterReset = meterResetAnswer ?? ByteData.sublistView(data).getUint32(1, Endian.little);
-          _emitMeter();
+        final id = data.sublist(1);
+        _phone = id.length == 16 && id.any((b) => b != 0)
+            ? id.map((b) => b.toRadixString(16).padLeft(2, '0')).join()
+            : null;
+        _emit([Evt.hello, version, ..._u16(chunk), ..._u32(boot), clockSet ? 1 : 0]);
+      case Cmd.status:
+        for (final s in LogStream.values) {
+          final keys = segments.keys.where((k) => k.$1 == s).toList();
+          final days = keys.map((k) => k.$2).where((d) => d != 0).toList()..sort();
+          final total = keys.fold(0, (a, k) => a + segments[k]!.length);
+          final unsynced =
+              _phone == null ? 0 : keys.fold(0, (a, k) => a + segments[k]!.length - (_log[k] ?? 0));
+          _emit([
+            Evt.stream,
+            s.code,
+            ..._u32(days.isEmpty ? 0 : days.first),
+            ..._u32(days.isEmpty ? 0 : days.last),
+            ..._u16(keys.length),
+            ..._u32(total),
+            ..._u32(unsynced),
+          ]);
         }
-      case Cmd.list:
-        final names = files.keys.toList()..sort();
-        for (final n in names) {
-          _emit([Evt.file, ..._u32(files[n]!.length), ...ascii.encode(n)]);
-        }
-        _emit([Evt.listEnd, ..._u16(names.length)]);
-      case Cmd.get:
-        final f = files[name];
-        if (f == null) {
-          _emit([Evt.error, 3, ...ascii.encode('not found')]);
-          return;
-        }
-        _emit([Evt.begin, ..._u32(f.length), ...ascii.encode(name)]);
-        if (silentAfterBegin) return;
-        for (var off = 0; off < f.length; off += chunk) {
-          if (disconnectAfterBytes != null && off >= disconnectAfterBytes!) {
-            scheduleMicrotask(disconnect);
-            return;
-          }
-          if (off == dropChunkAt) continue;
-          final end = off + chunk > f.length ? f.length : off + chunk;
-          final payload = Uint8List.fromList(f.sublist(off, end));
-          if (corruptByteAt != null && corruptByteAt! >= off && corruptByteAt! < end) {
-            payload[corruptByteAt! - off] ^= 0xFF;
-          }
-          _emit([Evt.data, ..._u32(off), ...payload]);
-        }
-        _emit([Evt.end, ..._u32(f.length), ..._u32(Crc32.of(f))]);
-      case Cmd.confirm:
-        final crc = ByteData.sublistView(data).getUint32(1, Endian.little);
-        final f = files[name];
-        if (f == null) {
-          _emit([Evt.error, 3, ...ascii.encode('not found')]);
-        } else if (Crc32.of(f) != crc) {
-          _emit([Evt.error, 7, ...ascii.encode('crc mismatch')]);
-        } else {
-          uploaded[name] = files.remove(name)!;
-          _emit([Evt.confirmed, ...ascii.encode(name)]);
-        }
-      case Cmd.eraseLogs:
-        if (data.length < 5) {
-          _emit([Evt.error, 9, ...ascii.encode('short')]);
-        } else if (ascii.decode(data.sublist(1, 5), allowInvalid: true) != 'ERAS') {
-          _emit([Evt.error, 10, ...ascii.encode('bad magic')]);
-        } else if (eraseError != null) {
-          _emit([Evt.error, eraseError!, ...ascii.encode('no')]);
-        } else {
-          var deleted = 0, failed = 0;
-          for (final folder in [files, uploaded]) {
-            for (final n in folder.keys.toList()) {
-              if (undeletable.contains(n)) {
-                failed++;
-              } else {
-                folder.remove(n);
-                deleted++;
-              }
+        _emit([Evt.statusEnd]);
+      case Cmd.sync:
+        if (_phone == null) return _error(12, 'Send HELLO with a phone id first');
+        for (final k in _order()) {
+          final seg = segments[k]!;
+          final from = _log[k] ?? 0;
+          if (from >= seg.length) continue;
+          var len = seg.length - from;
+          if (len > maxPiece) len = maxPiece;
+          _emit([Evt.segment, k.$1.code, ..._u32(k.$2), ..._u32(from), ..._u32(len)]);
+          final bytes = Uint8List.fromList(seg.sublist(from, from + len));
+          final crc = Crc32.of(bytes);
+          for (var at = 0; at < len; at += chunk) {
+            final n = at + chunk > len ? len - at : chunk;
+            final off = from + at;
+            if (dropChunkAt == off) {
+              dropChunkAt = null;
+              continue;
+            }
+            final piece = bytes.sublist(at, at + n);
+            final c = corruptByteAt;
+            if (c != null && c >= off && c < off + n) {
+              piece[c - off] ^= 0xFF;
+              corruptByteAt = null;
+            }
+            _emit([Evt.data, ..._u32(off), ...piece]);
+            _bytesSent += n;
+            final d = disconnectAfterBytes;
+            if (d != null && _bytesSent >= d) {
+              scheduleMicrotask(disconnect);
+              return;
             }
           }
-          meterReset = clockUtc;
-          jase = matt = distanceM = waterS = 0;
-          meterFlags = clockUtc == 0 ? 2 : 0;
-          _emit([Evt.erased, ..._u16(deleted), ..._u16(failed), erasedFlags]);
-          _emitMeter();
+          _emit([Evt.segmentEnd, k.$1.code, ..._u32(k.$2), ..._u32(from + len), ..._u32(crc)]);
+          _lastKey = k;
+          _lastEnd = from + len;
+          _lastCrc = crc;
+          _haveLast = true;
+          return;
         }
+        _emit([Evt.syncDone]);
+      case Cmd.ack:
+        if (data.length < 14) return _error(9, 'short');
+        if (_phone == null) return _error(12, 'no phone id');
+        final k = (LogStream.fromCode(data[1])!, _g32(data, 2));
+        final end = _g32(data, 6), crc = _g32(data, 10);
+        if (!_haveLast || k != _lastKey || end != _lastEnd) return _error(13, 'not the piece just sent');
+        if (refuseNextAck || crc != _lastCrc) {
+          refuseNextAck = false;
+          return _error(7, 'CRC mismatch');
+        }
+        _log[k] = end;
+        _haveLast = false;
+        _emit([Evt.acked, k.$1.code, ..._u32(k.$2), ..._u32(end)]);
+      case Cmd.fetch:
+        if (_phone == null) return _error(12, 'no phone id');
+        final mask = data[1], from = _g32(data, 2), to = _g32(data, 6);
+        var n = 0;
+        for (final k in segments.keys) {
+          if (mask & (1 << k.$1.code) == 0 || k.$2 < from || k.$2 > to) continue;
+          if (_log.remove(k) != null) n++;
+        }
+        _haveLast = false;
+        _emit([Evt.fetched, ..._u16(n)]);
+      case Cmd.getAnglers:
+        _sendPersons();
+      case Cmd.setPerson:
+        final index = data[1], count = data[2], colour = data[3];
+        final id = ByteData.sublistView(data).getUint16(4, Endian.little);
+        final name = ascii.decode(data.sublist(6));
+        if (index == 0) _staged.clear();
+        if (index != _staged.length || !validAnglerName(name) || colour > 5) {
+          _staged.clear();
+          return _error(11, 'Bad anglers');
+        }
+        _staged.add((id, name, colour));
+        if (_staged.length < count) return;
+        final names = _staged.map((e) => e.$2.toLowerCase()).toSet();
+        if (names.length != _staged.length) {
+          _staged.clear();
+          return _error(11, 'Two anglers with the same name');
+        }
+        anglers = [
+          for (final (id, name, colour) in _staged)
+            (
+              id != 0
+                  ? id
+                  : anglers.where((a) => a.$2.toLowerCase() == name.toLowerCase()).map((a) => a.$1).firstOrNull ??
+                      nextId++,
+              name,
+              colour
+            ),
+        ];
+        _staged.clear();
+        _sendPersons();
+      case Cmd.info:
+        _emit([Evt.info, ..._u32(14902), ..._u32(14868), ..._u32(boot), 2, ...ascii.encode('a0e22d2')]);
       case Cmd.abort:
         break;
       default:
-        _emit([Evt.error, 1, ...ascii.encode('unknown')]);
+        _error(1, 'Unknown command');
     }
   }
 }
