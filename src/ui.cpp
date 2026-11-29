@@ -189,6 +189,19 @@ static void buildCatches() {
   }
 }
 
+// Centre the battery label on the screen if that leaves at least kGap px either
+// side, otherwise centre it in the space between the state words and the clock.
+static void placeBattery() {
+  const int kGap = 6;
+  lv_obj_update_layout(s_loggerBox);
+  int left = lv_obj_get_x(s_stateLabel) + lv_obj_get_width(s_stateLabel);
+  int right = lv_obj_get_x(s_clockLabel);
+  int w = lv_obj_get_width(s_battLabel);
+  int x = (lv_obj_get_content_width(s_loggerBox) - w) / 2;
+  if (x < left + kGap || x + w > right - kGap) x = (left + right - w) / 2;
+  if (lv_obj_get_x(s_battLabel) != x) lv_obj_set_x(s_battLabel, x);
+}
+
 static void buildLogger() {
   s_loggerScreen = lv_obj_create(nullptr);
   s_loggerBox = makeBox(s_loggerScreen);
@@ -203,9 +216,9 @@ static void buildLogger() {
   lv_obj_align(s_stateDot, LV_ALIGN_TOP_LEFT, 12, 17);
   s_stateLabel = makeLabel(s_loggerBox, &lv_font_montserrat_14, LV_ALIGN_TOP_LEFT, 25, 12, "No GPS");
   s_clockLabel = makeLabel(s_loggerBox, &lv_font_montserrat_14, LV_ALIGN_TOP_RIGHT, -12, 12, "--:--");
-  // Centred in the gap between the state ("SD error" is the longest, to x ~81) and the
-  // clock (from x ~124): "3.85V" in the 12 px font is about 32 px wide.
-  s_battLabel = makeLabel(s_loggerBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 16, 14, "");
+  // Placed by placeBattery() each refresh: centred on the screen, or in the gap
+  // between the state words and the clock when longer words ("SD error") are in the way.
+  s_battLabel = makeLabel(s_loggerBox, &lv_font_montserrat_12, LV_ALIGN_TOP_LEFT, 0, 14, "");
 
   // Cards: catches, trip, then speed and GPS side by side. Positions are inside
   // the box's border; cards are kCardX from each side.
@@ -447,6 +460,7 @@ void refreshLogger(uint32_t nowMs, bool) {
   }
   setText(s_battLabel, buf);
   setTextColour(s_battLabel, battColour);
+  placeBattery();
 
   // Trip meter: catches, distance and time on the water since the logger was
   // switched on or last left Transfer mode.
