@@ -10,7 +10,6 @@
 #include "clock.h"
 #include "crc32.h"
 #include "storage.h"
-#include "track_logger.h"
 #include "trip_meter.h"
 
 namespace bletx {
@@ -20,11 +19,13 @@ static const char* kServiceUuid = "1f5f0001-56c8-49fb-9d0c-055269d0a2e3";
 static const char* kRxUuid = "1f5f0002-56c8-49fb-9d0c-055269d0a2e3";  // phone -> device (write)
 static const char* kTxUuid = "1f5f0003-56c8-49fb-9d0c-055269d0a2e3";  // device -> phone (notify)
 
-// v2 added METER and METER_RESET; v3 added ERASE_LOGS. Earlier messages are unchanged.
+// v2 added METER and METER_RESET; v3 added ERASE_LOGS; v4 added the anglers.
+// Since the data streams (docs/data-format.md), METER, METER_RESET and
+// ERASE_LOGS answer ERROR 1 (unknown command): the logger never deletes data
+// and has no app-reset trip meter. LIST finds no files once the old logs are
+// migrated. Protocol v5 replaces the file commands with a sync of the streams.
 static const uint8_t kProtocolVersion = 4;
 
-// ERASE_LOGS must carry these four bytes, "ERAS", so a stray write can't erase anything.
-static const uint8_t kEraseMagic[4] = {'E', 'R', 'A', 'S'};
 
 enum : uint8_t {
   CMD_HELLO = 0x01,
@@ -294,66 +295,10 @@ static void handleConfirm(const uint8_t* arg, size_t len) {
   sendEvent(buf, 1 + n);
 }
 
-// METER: reset:u32, catches1:u16, catches2:u16, distance_m:u32, water_s:u32, flags:u8.
-// catches1 and catches2 are anglers 1 and 2 (v2 called them jase and matt);
-// ANGLER events carry every angler's count.
-static void sendMeter() {
-  const trip::Meter& m = trip::meter();
-  uint8_t buf[18];
-  buf[0] = EVT_METER;
-  put32(buf + 1, (uint32_t)m.resetUtc);
-  uint32_t c1 = anglers::count() > 0 ? m.catches[0] : 0;
-  uint32_t c2 = anglers::count() > 1 ? m.catches[1] : 0;
-  uint16_t j = c1 > 0xFFFF ? 0xFFFF : (uint16_t)c1;
-  uint16_t t = c2 > 0xFFFF ? 0xFFFF : (uint16_t)c2;
-  buf[5] = j & 0xFF;
-  buf[6] = j >> 8;
-  buf[7] = t & 0xFF;
-  buf[8] = t >> 8;
-  put32(buf + 9, (uint32_t)(m.distanceM + 0.5));
-  put32(buf + 13, m.waterS);
-  uint8_t flags = 0;
-  if (!m.complete) flags |= 0x01;   // card couldn't be read; the numbers may be short
-  if (!clk::isSet()) flags |= 0x02; // the logger hasn't had GPS time since boot
-  buf[17] = flags;
-  sendEvent(buf, sizeof(buf));
-}
-
-static void handleMeterReset(const uint8_t* arg, size_t len) {
-  if (len < 4) return sendError(ERR_BAD_LENGTH, "METER_RESET needs a u32 time");
-  if (s_status.sending) return sendError(ERR_BUSY, "Busy sending");
-  uint32_t t = get32(arg);
-  tracklog::flush();  // the rebuild reads the files, so they must hold every row
-  trip::ResetResult r = trip::reset((time_t)t);
-  if (r == trip::ResetResult::SaveFailed) return sendError(ERR_SD, "Couldn't save the trip reset");
-  if (r == trip::ResetResult::Applied) snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Trip reset");
-  sendMeter();
-}
-
 static void put16(uint8_t* p, int v) {
   uint16_t u = v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : (uint16_t)v;
   p[0] = u & 0xFF;
   p[1] = u >> 8;
-}
-
-// ERASE_LOGS "ERAS": deletes every log file, zeroes the trip meter.
-// Replies ERASED (deleted:u16, failed:u16, flags:u8), then METER.
-static void handleEraseLogs(const uint8_t* arg, size_t len) {
-  if (len < 4) return sendError(ERR_BAD_LENGTH, "ERASE_LOGS needs the 4-byte code");
-  if (memcmp(arg, kEraseMagic, 4) != 0) return sendError(ERR_BAD_MAGIC, "Wrong erase code; nothing erased");
-  if (s_status.sending) return sendError(ERR_BUSY, "Busy sending");
-  tracklog::EraseResult r = tracklog::eraseAllLogs();
-  if (!r.cardOk) return sendError(ERR_SD, "SD card not available; nothing erased");
-  s_doneName[0] = 0;
-  countFilesLeft();
-  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Erased %d log file(s)", r.deleted);
-  uint8_t buf[6];
-  buf[0] = EVT_ERASED;
-  put16(buf + 1, r.deleted);
-  put16(buf + 3, r.failed);
-  buf[5] = r.tripSaved ? 0 : 0x01;  // bit 0: /trip.txt couldn't be written
-  sendEvent(buf, sizeof(buf));
-  sendMeter();
 }
 
 // ---- Anglers (v4) ----
@@ -406,6 +351,7 @@ static void handleSetAngler(const uint8_t* arg, size_t len) {
     snprintf(why, sizeof(why), "Bad name or colour for angler %d", index + 1);
     return sendError(ERR_BAD_ANGLERS, why);
   }
+  s_staged[index].id = 0;  // the logger keeps a person's id by name, or assigns a new one
   memcpy(s_staged[index].name, name, nameLen);
   s_staged[index].name[nameLen] = 0;
   s_staged[index].colour = (uint8_t)colour;
@@ -418,12 +364,9 @@ static void handleSetAngler(const uint8_t* arg, size_t len) {
   anglers::SetResult r = anglers::set(s_staged, n, why, sizeof(why));
   if (r == anglers::SetResult::Invalid) return sendError(ERR_BAD_ANGLERS, why);
   if (r == anglers::SetResult::SaveFailed) return sendError(ERR_SD, why);
-  tracklog::flush();   // the rebuild reads the files, so they must hold every row
-  trip::rebuildNow();  // catches are counted by name
   s_anglersChanged = true;
   snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Anglers set");
   sendAnglers();
-  sendMeter();
 }
 
 bool anglersChanged() {
@@ -447,12 +390,6 @@ static void handleCommand(const Cmd& c) {
       return handleGet(arg, argLen);
     case CMD_CONFIRM:
       return handleConfirm(arg, argLen);
-    case CMD_METER:
-      return sendMeter();
-    case CMD_METER_RESET:
-      return handleMeterReset(arg, argLen);
-    case CMD_ERASE_LOGS:
-      return handleEraseLogs(arg, argLen);
     case CMD_GET_ANGLERS:
       return sendAnglers();
     case CMD_SET_ANGLER:

@@ -96,31 +96,33 @@ int listFiles(const char* dir, bool logOnly, const std::function<void(const char
   return count;
 }
 
-bool eraseLogFiles(int& deleted, int& failed) {
-  deleted = failed = 0;
-  if (!s_mounted) return false;
-  const char* dirs[] = {"/", UPLOADED_DIR};
-  for (const char* dir : dirs) {
-    // Collect the names first: deleting while walking the folder isn't safe.
-    std::vector<std::string> names;
-    int n = listFiles(dir, true, [&](const char* name, size_t) { names.emplace_back(name); });
-    if (n < 0) {
-      if (strcmp(dir, "/") == 0) return false;
-      continue;  // no /uploaded yet
-    }
-    for (const std::string& name : names) {
-      char path[64];
-      snprintf(path, sizeof(path), "%s/%s", strcmp(dir, "/") == 0 ? "" : dir, name.c_str());
-      if (SD.remove(path)) {
-        deleted++;
-      } else {
-        failed++;
-        Serial.printf("[sd] couldn't delete %s\n", path);
-      }
+void removeTree(const char* dir, int& deleted, int& failed) {
+  if (!s_mounted) return;
+  File root = SD.open(dir);
+  if (!root) return;
+  if (!root.isDirectory()) {
+    root.close();
+    return;
+  }
+  // Collect the names first: deleting while walking the folder isn't safe.
+  std::vector<std::pair<std::string, bool>> entries;
+  for (File e = root.openNextFile(); e; e = root.openNextFile()) {
+    entries.emplace_back(baseName(e.name()), e.isDirectory());
+    e.close();
+  }
+  root.close();
+  for (const auto& e : entries) {
+    std::string path = std::string(dir) + "/" + e.first;
+    if (e.second) {
+      removeTree(path.c_str(), deleted, failed);
+    } else if (SD.remove(path.c_str())) {
+      deleted++;
+    } else {
+      failed++;
+      Serial.printf("[sd] couldn't delete %s\n", path.c_str());
     }
   }
-  Serial.printf("[sd] erased %d log file(s), %d failed\n", deleted, failed);
-  return true;
+  if (!SD.rmdir(dir)) Serial.printf("[sd] couldn't remove %s\n", dir);
 }
 
 void absPath(const char* in, char* out, size_t len) {

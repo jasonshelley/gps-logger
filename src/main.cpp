@@ -9,13 +9,14 @@
 #include "clock.h"
 #include "config.h"
 #include "console.h"
+#include "datalog.h"
 #include "gps.h"
 #include "inputs.h"
 #include "lvgl_port.h"
+#include "migrate.h"
 #include "st7789.h"
 #include "storage.h"
 #include "track_logger.h"
-#include "trip_meter.h"
 #include "ui.h"
 
 // Catch buttons, in angler order. Press: a catch. Hold: undo that angler's last catch.
@@ -51,8 +52,8 @@ static void enterMode(Mode m, const char* why) {
   if (m == s_mode) return;
   s_mode = m;
   Serial.printf("[mode] %s (%s)\n", modeName(m), why);
+  tracklog::logMode(m == Mode::Transfer, millis());  // entering Transfer ends the trip
   if (m == Mode::Transfer) {
-    tracklog::flush();  // Q5: write on every mode switch
     bletx::start();
     s_transferActiveAt = millis();
   } else {
@@ -103,9 +104,11 @@ void setup() {
   battery::begin();
   clk::begin();
   storage::begin();
-  anglers::begin();  // before the meters, which count catches by angler name
-  tracklog::begin();
-  trip::begin();  // reads /trip.txt and rebuilds the meter from the logs
+  anglers::begin();
+  datalog::begin();                // this boot's number, for the events and power rows
+  tracklog::begin(s_mode == Mode::Transfer ? "transfer" : "logging");  // the boot event; starts the trip
+  migrate::run();                  // old gps*.csv logs into the data streams, once
+  tracklog::logAnglers(millis());  // who is on each button, as of this boot
   ui::begin(s_mode);
   gpsrx::begin();
 
@@ -138,8 +141,7 @@ void loop() {
 
   // The anglers were read with the card missing; the card is back.
   if (anglers::reloadIfNeeded()) {
-    tracklog::anglersChanged();
-    trip::rebuildNow();
+    tracklog::logAnglers(now);
     ui::anglersChanged();
   }
 
@@ -154,7 +156,6 @@ void loop() {
       if (gpsrx::currentGoodFix(fix, now)) tracklog::onLocation(fix, now);
     }
     for (int i = 0; i < kButtons; i++) handleCatchButton(i, now);
-    tracklog::tick(now);
 
     bool slow = now - s_lastSlowUi >= UI_SLOW_REFRESH_MS || s_lastSlowUi == 0;
     if (slow || now - s_lastFastUi >= UI_FAST_REFRESH_MS) {
@@ -172,7 +173,7 @@ void loop() {
     }
     bletx::loop(now);
     if (bletx::anglersChanged()) {
-      tracklog::anglersChanged();
+      tracklog::logAnglers(now);
       ui::anglersChanged();
     }
     fastLoop = bletx::status().sending;
@@ -188,6 +189,9 @@ void loop() {
       s_lastFastUi = now;
     }
   }
+
+  // Both modes: the clock event, power rows, and retrying rows after a card error.
+  tracklog::tick(now, s_mode == Mode::Transfer, s_backlight);
 
   updateBacklight(now);
   lvglTask();

@@ -1,19 +1,14 @@
 #pragma once
-// Trip meter, like a car's: counts from a reset time until the next reset.
+// The trip shown on the logger screen. A trip starts when the logger is
+// switched on and ends when it enters Transfer mode; going back to Logging
+// starts a new one. It's kept in RAM only: the app works out trips for itself
+// from the data streams, so nothing here is saved or rebuilt from the card.
 //
-// Counts, since the reset time (UTC):
-//   - catches per angler (catch rows at or after the reset time, less the
-//     ones undone), matched to the anglers by name (anglers.h)
-//   - distance moved, in metres
-//   - time on the water, in seconds
-// Distance and time follow the movement rule in docs/metrics.md (move_meter.h),
-// over the track points at or after the reset time, so GPS jitter while the
-// logger sits still adds nothing.
-//
-// The reset time is kept in /trip.txt on the card. At boot, and after a reset,
-// the meter is rebuilt from every log file dated on or after the reset's local
-// date, in /uploaded and in the root folder. After that it's kept up to date
-// as points and catches are logged. Only the phone app resets it (BLE METER_RESET).
+// Counts, for this trip:
+//   - catches per button, less the ones undone
+//   - distance moved and time on the water, by the movement rule in
+//     docs/metrics.md (move_meter.h), over the track points logged
+//   - track points logged
 
 #include <stdint.h>
 #include <time.h>
@@ -23,46 +18,35 @@
 namespace trip {
 
 struct Meter {
-  time_t resetUtc = 0;   // 0 = never reset: counts every log on the card
-  uint32_t catches[MAX_ANGLERS] = {};  // by angler, in button order
+  uint32_t startMs = 0;   // millis() when the trip started
+  time_t startUtc = 0;    // its UTC time, once the clock is set (0 until then)
+  uint32_t catches[MAX_ANGLERS] = {};  // by button
   double distanceM = 0;
   uint32_t waterS = 0;
-  bool complete = false; // false if the card couldn't be read for the last rebuild
+  uint32_t points = 0;
 };
 
-// Loads the reset time and rebuilds the meter. Call after storage::begin() and clk::begin().
-void begin();
+// A catch, as an undo row names it: this boot's number and the catch's uptime.
+struct CatchRef {
+  uint32_t boot = 0;
+  uint32_t uptimeMs = 0;
+  time_t utc = 0;  // 0 if the clock wasn't set
+};
 
-// True when a rebuild failed because the card wasn't available.
-bool needsRebuild();
-// Retries that rebuild once the card is back. Flush the log buffer first.
-void tick();
+// Starts a new trip from zero. nowUtc is 0 if the clock isn't set yet.
+void start(uint32_t nowMs, time_t nowUtc);
 
-// Live updates, called by the track logger for each row it logs.
-// Pass lat, lng and hdop as written to the log, so the live meter matches a rebuild.
+// Fills in the start time once the clock is set.
+void clockSet(time_t nowUtc, uint32_t nowMs);
+
+// Live updates from the logger. Pass lat, lng and hdop as written to the log.
 void onTrackPoint(time_t utc, double lat, double lng, double hdop);
-void onCatch(int angler, time_t utc);  // utc 0 if the clock isn't set yet (still counts)
+void onCatch(int button, const CatchRef& ref);
 
-// The angler's most recent catch that can still be undone: one since the
-// reset, not undone already, and among the last few dozen. False if none.
-// 'utc' is that catch's time (0 if it had none).
-bool lastCatch(int angler, time_t& utc);
+// The button's most recent catch this trip that can still be undone. False if none.
+bool lastCatch(int button, CatchRef& out);
 // Undoes the catch lastCatch() returned (call after logging the undo row).
-void onUndo(int angler);
-
-// Rebuilds from the logs, e.g. after the anglers change. Flush the log buffer first.
-void rebuildNow();
-
-enum class ResetResult { Applied, Unchanged, SaveFailed };
-
-// Makes the meter count from 't' (UTC seconds). Sending the same 't' again
-// changes nothing. The caller must flush the log buffer first, so the rebuild sees every row.
-ResetResult reset(time_t t);
-
-// After the log files are erased: makes the meter count from 't' (0 if the
-// clock isn't set) and always rebuilds, even if 't' is unchanged. Returns
-// SaveFailed if /trip.txt couldn't be written; the meter is reset in memory anyway.
-ResetResult resetAfterErase(time_t t);
+void onUndo(int button);
 
 const Meter& meter();
 

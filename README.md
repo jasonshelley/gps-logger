@@ -137,17 +137,17 @@ The logger reads the GPS and writes a track point:
 Each catch button belongs to an angler: button 1 is the first angler, button 2 the second (see [Anglers](#anglers)).
 
 - **Press** a catch button: a catch record is written as you let go, at the current position, and a banner in the angler's colour shows their new count for 3 s. If the current fix is poor, the catch uses the last good fix and records how old it is. The banner turns red with "NOT SAVED" if the card write failed.
-- **Hold** a catch button for 2 s: undoes that angler's most recent catch. The grey banner says "undone" with the new count, or "nothing to undo". Holding again undoes the catch before that, back as far as the last trip reset. The catch row stays in the log; an undo row after it cancels it (see [CSV columns](#csv-columns)).
+- **Hold** a catch button for 2 s: undoes that angler's most recent catch. The grey banner says "undone" with the new count, or "nothing to undo". Holding again undoes the catch before that, back to the start of the trip. The catch row stays in the log; an undo row after it cancels it (see [docs/data-format.md](docs/data-format.md)).
 
-Buffered track points reach the card every 10 s, and also straight away on a catch or a mode switch. A power cut loses at most about 10 s of track.
+Every row is written to the card as it's logged, so switching off loses at most one row. The logger also records battery voltage every minute (every 10 s when low), in both modes.
 
 ### Logger screen
 
 Big numbers in cards, so it reads at a glance and with the backlight dimmed. From the top:
 
 - **Status strip**: a dot and the GPS state on the left (`GPS fix`, `No fix`, `No GPS` or `SD error`), local time (Sydney) on the right.
-- **Catches** for each angler since the trip meter was last reset: names in the anglers' colours over big digits, or a 2 × 2 grid for 3 or 4 anglers.
-- **Trip**: distance moved, then time on the water (h:mm). A `?` after the distance means the card couldn't be read to rebuild the meter.
+- **Catches** for each angler this trip: names in the anglers' colours over big digits, or a 2 × 2 grid for 3 or 4 anglers.
+- **Trip**: distance moved, then time on the water (h:mm).
 - Two half-width cards at the bottom:
   - **Speed** in km/h, with the course below as a compass point and degrees. These show `--` without a good fix.
   - **GPS**: satellites tracked, with or without a fix, and HDOP. HDOP shows `--` until there's a fix; it's green at 2 or better, white up to 5, and orange above 5, where speed and course are hidden and moves aren't counted.
@@ -157,15 +157,13 @@ A catch press shows a banner in the angler's colour with their new count for 3 s
 
 **Backlight:** bright for 30 s after any button press, a mode switch, or while the phone is connected in Transfer mode, then dimmed to save the battery. The levels and the time are in `config.h` (`BACKLIGHT_BRIGHT_PERCENT`, `BACKLIGHT_DIM_PERCENT`, `BACKLIGHT_AWAKE_MS`). If a power bank switches itself off while the screen is dim, raise `BACKLIGHT_DIM_PERCENT`: some banks cut out below 50–100 mA.
 
-**BOOT button** (on the board): a press brightens the screen and, in Logging mode, shows the **details page** for 10 s: date, time with seconds, satellites tracked of visible, HDOP, latitude and longitude, points logged today, card state, when the trip meter was reset, and the firmware's git commit. Holding it for 2 s switches modes (see [Switching modes](#switching-modes)). It never logs anything. (Holding BOOT while resetting still starts the bootloader for flashing.)
-
-The trip meter and today's point count survive a restart, because they're rebuilt from the log files on the card, including files already moved to `/uploaded`.
+**BOOT button** (on the board): a press brightens the screen and, in Logging mode, shows the **details page** for 10 s: date, time with seconds, satellites tracked of visible, HDOP, latitude and longitude, points logged this trip, card state, battery, when the trip started, and the firmware's git commit. Holding it for 2 s switches modes (see [Switching modes](#switching-modes)). It never logs anything. (Holding BOOT while resetting still starts the bootloader for flashing.)
 
 ### Trip meter
 
-The trip meter works like a car's: it counts from the last reset until you reset it again. **Only the phone app resets it.** The logger has no reset button. The app also keeps the all-time totals; the logger only shows the trip.
+The screen's trip **starts when the logger is switched on and ends when it enters Transfer mode**. Going back to Logging starts a new one, and so does switching off and on. The logger needs nothing from the app for this; the app works out trips, totals and tracks for itself from the data on the card.
 
-| Shows | Counts since the reset |
+| Shows | Counts this trip |
 |---|---|
 | each angler | catches, less the ones undone |
 | distance | metres moved |
@@ -173,7 +171,7 @@ The trip meter works like a car's: it counts from the last reset until you reset
 
 Both follow the movement rule in [docs/metrics.md](docs/metrics.md), which the phone app uses too. A move only counts once the position has gone at least 25 m from where it was (more at a worse HDOP) and stayed out for 30 s, so GPS jitter while the logger sits still adds nothing. Time on the water runs from the first move to the last in each stretch of logging, so time at anchor between moves counts, but time on a desk, or waiting at the ramp before setting off, doesn't. A gap of over 15 minutes (logger off, in Transfer mode or without a fix) starts a new stretch, and neither the time nor the straight line across the gap counts.
 
-The reset time is kept in `/trip.txt` on the card. At boot the logger rebuilds the meter from every log file since that date. The app can reset the meter while it's away from the logger: the reset is sent at the next connection and counts from the moment it was pressed. Details are in [docs/ble-protocol.md](docs/ble-protocol.md#trip-meter-v2).
+The trip lives in RAM only: nothing is saved or rebuilt from the card.
 
 ### Switching modes
 
@@ -194,10 +192,10 @@ Catch buttons are ignored in this mode.
 
 ### Anglers
 
-The logger knows up to 4 anglers, each with a name and a colour, in button order. The phone app sets them (BLE `SET_ANGLER`, protocol v4), or the console: `anglers Jase,blue Matt,orange`. They're saved in `/anglers.txt`; without that file the anglers are Jase (blue) and Matt (orange).
+The logger knows up to 4 anglers, each with a name and a colour, in button order. The phone app sets who is on each button (BLE `SET_ANGLER`, protocol v4), or the console: `anglers Jase,blue Matt,orange`. Once set, the logger works on its own. They're saved in `/anglers.txt`; without that file the anglers are Jase (blue) and Matt (orange).
 
 - Names are 1–12 characters: letters, digits, spaces, `-`, `.` and `'`. Colours are blue, orange, green, purple, teal and pink.
-- Catches are logged by name (`Sam catch`), and the logger counts a catch for whichever angler has that name now. Renaming an angler starts their count on the logger again; the old name's catches stay in the logs.
+- Each person has a permanent id. A catch is logged with the button, the person's id and their name at the time, so button 1 can be different people over the years without mixing up anyone's history.
 - This board has 2 catch buttons (`ANGLER_BUTTON_PINS` in `config.h`). A 3rd or 4th angler shows on the screen, but needs a button wired before they can log a catch.
 
 ### Phone page
@@ -228,41 +226,17 @@ To test a change locally before pushing, serve `web/` from the PC, for example w
 
 ## Files on the card
 
+Everything the logger records is kept on the card in append-only **data streams**, one CSV file per stream per UTC day, and never deleted. The full format, columns and the rules for power cuts are in **[docs/data-format.md](docs/data-format.md)**.
+
 | Path | What |
 |---|---|
-| `/gpsYYYYMMDD.csv` | Today's and earlier logs not yet transferred. Named by **Sydney local date** |
-| `/gpsnodate.csv` | Only if a catch was pressed before the GPS had ever given the date |
-| `/uploaded/` | Files the phone has confirmed |
-| `/trip.txt` | The trip meter's reset time (`reset_utc=<seconds>`), written when the app resets the meter or erases the logs. Kept by `rm *` |
-| `/anglers.txt` | The anglers in button order, one `name,colour` per line, written when the app sets them. Optional; kept by `rm *` and `erase-logs` |
+| `/data/track/YYYY/YYYYMMDD.csv` | GPS track points |
+| `/data/events/YYYY/YYYYMMDD.csv` | Catches, undos, boots, the clock being set, mode changes, angler changes |
+| `/data/power/YYYY/YYYYMMDD.csv` | Battery voltage, supply, mode and backlight level |
+| `/data/<stream>/undated.csv` | Rows from before the GPS gave the time after a boot |
+| `/legacy/` | The old `gps*.csv` logs (and `/legacy/uploaded/`), moved here after the first boot copied them into the streams |
+| `/anglers.txt` | Who is on each button, one `person_id,name,colour` per line, written when the app sets them. Optional; kept by `rm *` |
 | `/readme.txt` | Optional. Printed to the console at boot, and kept by `rm *` |
-
-Each record goes in the file for its own local date, so a trip past midnight splits across two files. Times inside the file are UTC.
-
-### CSV columns
-
-The file starts with a header row. Fields have no quoting and there's no trailing comma. An empty field means "not available".
-
-| Column | Example | Notes |
-|---|---|---|
-| `type` | `track` | `track`, `catch` or `undo` |
-| `time_utc` | `2026-11-11T08:15:02Z` | ISO 8601 UTC. For a catch, the time of the press |
-| `lat` | `-33.865143` | degrees, 6 dp |
-| `lon` | `151.209900` | degrees, 6 dp |
-| `alt_m` | `12.34` | metres above mean sea level |
-| `speed_kmh` | `5.20` | km/h |
-| `course_deg` | `123.45` | degrees true |
-| `hdop` | `1.2` | |
-| `sats_tracked` | `9` | |
-| `sats_visible` | `14` | |
-| `fix_quality` | `1` | GGA quality: 0 none, 1 GPS, 2 DGPS, … |
-| `fix_mode` | `A` | RMC mode: A autonomous, D differential, E estimated, N none |
-| `fix_age_s` | `2` | Catches only: how old the fix used for the position was, in seconds. `0` = current fix. Empty for track points |
-| `comment` | `Jase catch` | `<name> catch` on catch rows; `<name> undo <time_utc of the catch>` on undo rows (just `<name> undo` if that catch had no time); empty on track rows |
-
-A catch made with no fix since boot (and none in today's file) has an empty position. The GPX has no waypoint for it, and the page says so.
-
-An **undo** row cancels one earlier catch: the one by the same angler at the time in its comment, or that angler's latest catch if there's no time. It has a time (when it was undone) but no position. It goes in the file for its own date, so an undo after midnight can be in the next day's file from the catch it cancels.
 
 ## Serial console
 
@@ -271,23 +245,23 @@ USB serial at 115200 baud. Type a command and press Enter. Lines over 96 charact
 | Command | What it does |
 |---|---|
 | `help` | Lists the commands |
-| `status` | GPS comms, lock, fix mode and quality, satellites, HDOP, position, clock (UTC and local), card state, buffered and dropped rows, today's numbers, the trip meter, uptime, free heap |
-| `ls` / `ls /uploaded` | Lists files with sizes |
+| `status` | GPS comms, lock, fix mode and quality, satellites, HDOP, position, clock (UTC and local), card state, rows waiting and dropped, boot number, the trip, battery, uptime, free heap |
+| `ls` / `ls <dir>` | Lists files with sizes, e.g. `ls /data/track/2026` |
 | `cat <file>` | Prints a file |
 | `tail <file> [n]` | Prints the last n lines (default 10) |
 | `rm <file>` | Deletes a file |
-| `rm *` | Deletes every file in `/` except `readme.txt`, `trip.txt` and `anglers.txt`, after you type `yes` |
-| `erase-logs` | Deletes every log file in `/` and `/uploaded` and zeroes the trip meter, after you type `yes`. The same as the app's "reset all the data" (BLE `ERASE_LOGS`) |
+| `rm *` | Deletes every file in `/` except `readme.txt` and `anglers.txt`, after you type `yes` |
+| `erase-logs` | Bench only: deletes all logged data (`/data` and `/legacy`), after you type `yes`. Nothing else ever deletes data |
 | `df` | Card size, used and free |
-| `anglers` | Lists the anglers in button order, with their colours and catches this trip |
+| `anglers` | Lists the anglers in button order, with their ids, colours and catches this trip |
 | `anglers <name,colour> ...` | Sets 1–4 anglers, for example `anglers Jase,blue Matt,orange Sam,green`. The same as the app's `SET_ANGLER`. Names can't have spaces here (the app's can) |
 
-File names without a leading `/` are in the root folder, for example `cat uploaded/gps20261111.csv`.
+File names without a leading `/` are in the root folder, for example `cat data/track/2026/20261130.csv`.
 
 [tools/console.py](tools/console.py) runs commands from PowerShell without a serial monitor. It finds the logger by its USB ID (or takes `--port`). Opening the port resets the board, so it waits for the boot banner first:
 
 ```powershell
-C:\pioenv\Scripts\python.exe tools\console.py status "tail trip.txt 5"
+C:\pioenv\Scripts\python.exe tools\console.py status "tail anglers.txt 5"
 ```
 
 `--watch 120 --every 30` keeps printing for 2 minutes and sends `status` every 30 s; `--watch 15` on its own just shows the boot log. It doesn't answer `yes` for you: add `yes` as the next command if you mean it.
@@ -304,16 +278,19 @@ src/lvgl_port.*         LVGL display glue
 src/ui.*                logger and transfer screens
 src/gps.*               UART1 + TinyGPSPlusPlus, fix filter, lock/comms state
 src/clock.*             system clock from GPS, Sydney local time
-src/track_logger.*      log rule, catches, buffer and flush, daily CSV, today's stats
-src/trip_meter.*        trip meter: reset time in /trip.txt, rebuild from logs, live counts
+src/track_logger.*      log rule; track, events and power rows; safe shutdown
+src/datalog.*           data streams: per-stream daily files, row-at-a-time writes, boot number
+src/rowcheck.*          stream file paths and the per-row check (pure, unit tested)
+src/migrate.*           one-off copy of the old gps*.csv logs into the streams
+src/trip_meter.*        the screen's trip: power-on to Transfer mode, RAM only
 src/move_meter.*        movement rule: distance moved and time on the water (docs/metrics.md)
-src/log_reader.*        reads log CSV rows (for the rebuilds)
-src/storage.*           SD mount/retry, listing, move to /uploaded
+src/log_reader.*        reads the old gps*.csv rows (for the migration)
+src/storage.*           SD mount/retry, listing
 src/ble_transfer.*      NimBLE GATT transfer service
 src/crc32.*             CRC-32 shared with the phone page
 src/console.*           USB serial console
 src/inputs.*            debounced buttons (press and hold) and switch
-src/anglers.*           anglers' names and colours (/anglers.txt), catch and undo comments
+src/anglers.*           who is on each button: person ids, names, colours (/anglers.txt)
 web/index.html          phone page (Web Bluetooth, CSV → GPX)
 docs/                   requirements, BLE protocol, movement and trip metrics
 test/test_metrics/      native unit tests for the movement rule
@@ -327,7 +304,7 @@ tools/console.py        runs serial console commands from the command line
 
 ## Tests
 
-The movement rule (`src/move_meter.cpp`) has unit tests that run on the PC, including the two log fixtures in `test-data/`:
+The movement rule (`src/move_meter.cpp`) and the data stream helpers (`src/rowcheck.cpp`: file paths and the per-row check) have unit tests that run on the PC, including the two log fixtures in `test-data/`:
 
 ```
 pio test -e native

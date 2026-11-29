@@ -9,6 +9,7 @@
 #include "ble_transfer.h"
 #include "clock.h"
 #include "config.h"
+#include "datalog.h"
 #include "fw_version.h"  // generated at build time by tools/fw_version.py
 #include "gps.h"
 #include "st7789.h"
@@ -258,7 +259,7 @@ static void buildLogger() {
   lv_obj_set_style_bg_opa(s_details, LV_OPA_COVER, 0);
   makeLabel(s_details, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 10, "Details", kGrey);
   static const char* kCaptions[kDetailRows] = {"Date", "Time",  "Satellites", "HDOP",  "Lat",     "Lon",
-                                               "Points today", "Card", "Battery", "Reset", "Firmware"};
+                                               "Trip points", "Card", "Battery", "Trip start", "Firmware"};
   // Each value gets the row's width left over after its caption, right-aligned, and is cut
   // short with "..." rather than drawn over the caption if it's ever too long.
   const lv_coord_t kMargin = 12, kGap = 8;
@@ -364,14 +365,13 @@ static void refreshDetails(uint32_t nowMs) {
     setText(s_detailValue[5], "--");
   }
 
-  const DayStats& st = tracklog::stats();
-  if (st.known) snprintf(buf, sizeof(buf), "%lu", (unsigned long)st.points);
-  else snprintf(buf, sizeof(buf), "--");
+  const trip::Meter& tm = trip::meter();
+  snprintf(buf, sizeof(buf), "%lu", (unsigned long)tm.points);
   setText(s_detailValue[6], buf);
 
   if (!storage::mounted()) snprintf(buf, sizeof(buf), "not mounted");
-  else if (!tracklog::lastWriteOk()) snprintf(buf, sizeof(buf), "write failed");
-  else if (tracklog::buffered()) snprintf(buf, sizeof(buf), "OK, %lu waiting", (unsigned long)tracklog::buffered());
+  else if (!datalog::lastWriteOk()) snprintf(buf, sizeof(buf), "write failed");
+  else if (datalog::queued()) snprintf(buf, sizeof(buf), "OK, %lu waiting", (unsigned long)datalog::queued());
   else snprintf(buf, sizeof(buf), "OK");
   setText(s_detailValue[7], buf);
 
@@ -383,14 +383,13 @@ static void refreshDetails(uint32_t nowMs) {
   }
   setText(s_detailValue[8], buf);
 
-  const trip::Meter& tm = trip::meter();
-  if (tm.resetUtc) {
-    time_t t = tm.resetUtc;
+  if (tm.startUtc) {
+    time_t t = tm.startUtc;
     struct tm lt;
     localtime_r(&t, &lt);
-    strftime(buf, sizeof(buf), "%d %b %Y", &lt);
+    strftime(buf, sizeof(buf), "%H:%M %d %b", &lt);
   } else {
-    snprintf(buf, sizeof(buf), "never reset");
+    snprintf(buf, sizeof(buf), "no GPS time");
   }
   setText(s_detailValue[9], buf);
   setText(s_detailValue[10], FW_VERSION);
@@ -400,7 +399,7 @@ void refreshLogger(uint32_t nowMs, bool) {
   TinyGPSPlus& gps = gpsrx::parser();
   bool comms = gpsrx::commsOk(nowMs);
   bool lock = gpsrx::hasLock(nowMs);
-  bool cardOk = storage::mounted() && tracklog::lastWriteOk();
+  bool cardOk = storage::mounted() && datalog::lastWriteOk();
   char buf[40];
 
   // Health: the border and the strip's dot and words.
@@ -449,7 +448,8 @@ void refreshLogger(uint32_t nowMs, bool) {
   setText(s_battLabel, buf);
   setTextColour(s_battLabel, battColour);
 
-  // Trip meter: catches, distance and time on the water since the app last reset it.
+  // Trip meter: catches, distance and time on the water since the logger was
+  // switched on or last left Transfer mode.
   const trip::Meter& tm = trip::meter();
   for (int i = 0; i < MAX_ANGLERS; i++) {
     if (!s_anglerCount[i]) continue;
@@ -458,8 +458,7 @@ void refreshLogger(uint32_t nowMs, bool) {
   }
   char dist[20];
   formatDistance(tm.distanceM, dist, sizeof(dist));
-  snprintf(buf, sizeof(buf), "%s%s", dist, tm.complete ? "" : " ?");  // ?: the card couldn't be read
-  setText(s_tripDistance, buf);
+  setText(s_tripDistance, dist);
   unsigned long mins = tm.waterS / 60;
   snprintf(buf, sizeof(buf), "%lu:%02lu", mins / 60, mins % 60);
   setText(s_tripTime, buf);

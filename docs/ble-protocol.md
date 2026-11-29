@@ -4,6 +4,8 @@ Version 4. The firmware side is in `src/ble_transfer.cpp`. The phone side is in 
 
 Version 2 added the trip meter commands (METER, METER_RESET and the METER event). Version 3 added ERASE_LOGS and the ERASED event. Version 4 adds the anglers: GET_ANGLERS, SET_ANGLER and the ANGLER event. Every earlier message is unchanged, so an older client works with a newer logger. See [Version history](#version-history).
 
+> **Changing.** Since the data streams ([data-format.md](data-format.md)), the logger never deletes data and has no app-reset trip meter: METER, METER_RESET and ERASE_LOGS now answer ERROR 1 (unknown command), and LIST finds no files once the old logs are migrated. SET_ANGLER still works; the logger keeps each person's id by name and gives a new name a new id. Protocol v5 will replace the file commands with a sync of the streams; until the app supports it, keep the previous firmware on a logger you sync with the app.
+
 The logger is a GATT server that advertises only in Transfer mode, as `GPS Logger`. One phone can connect at a time. There is no pairing or bonding, so anyone within range can connect while the logger is in Transfer mode.
 
 ## Service and characteristics

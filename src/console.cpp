@@ -7,6 +7,7 @@
 #include "battery.h"
 #include "clock.h"
 #include "config.h"
+#include "datalog.h"
 #include "gps.h"
 #include "lvgl_port.h"
 #include "storage.h"
@@ -26,14 +27,14 @@ static void printHelp() {
   Serial.println(
       "Commands:\n"
       "  help                 this list\n"
-      "  status               GPS, clock, card, battery and today's numbers\n"
+      "  status               GPS, clock, card, battery and this trip's numbers\n"
       "  screenshot           send the screen as hex (tools/screenshot.py saves a PNG)\n"
-      "  ls [/uploaded]       list files in / (or /uploaded) with sizes\n"
+      "  ls [dir]             list files in / (or dir, e.g. /data/track/2026) with sizes\n"
       "  cat <file>           print a file\n"
       "  tail <file> [n]      print the last n lines (default 10)\n"
       "  rm <file>            delete a file\n"
-      "  rm *                 delete every file in / except readme.txt, trip.txt and anglers.txt (asks first)\n"
-      "  erase-logs           delete every log file in / and /uploaded and zero the trip meter (asks first)\n"
+      "  rm *                 delete every file in / except readme.txt and anglers.txt (asks first)\n"
+      "  erase-logs           bench only: delete all logged data (/data and /legacy) (asks first)\n"
       "  df                   card size and free space\n"
       "  anglers              list the anglers (button order) and their catches this trip\n"
       "  anglers <name,colour> ...  set 1-4 anglers, e.g. anglers Jase,blue Matt,orange\n"
@@ -66,24 +67,18 @@ static void cmdStatus() {
   } else {
     Serial.println("Clock not set (no GPS time yet)");
   }
-  Serial.printf("Card %s, last write %s, %lu row(s) buffered, %lu dropped\n",
-                storage::mounted() ? "mounted" : "NOT mounted", tracklog::lastWriteOk() ? "OK" : "FAILED",
-                (unsigned long)tracklog::buffered(), (unsigned long)tracklog::droppedRows());
-  const DayStats& st = tracklog::stats();
-  if (st.known) {
-    Serial.printf("Today %s: %lu points, %.0f m,", st.date, (unsigned long)st.points, st.distanceM);
-    for (int i = 0; i < anglers::count(); i++)
-      Serial.printf(" %s %lu", anglers::get(i).name, (unsigned long)st.catches[i]);
-    Serial.println();
-  }
+  Serial.printf("Card %s, last write %s, %lu row(s) waiting, %lu dropped. Boot %lu\n",
+                storage::mounted() ? "mounted" : "NOT mounted", datalog::lastWriteOk() ? "OK" : "FAILED",
+                (unsigned long)datalog::queued(), (unsigned long)datalog::dropped(),
+                (unsigned long)datalog::bootId());
   const trip::Meter& tm = trip::meter();
-  char since[24] = "the start";
-  if (tm.resetUtc) clk::formatIsoUtc(tm.resetUtc, since, sizeof(since));
-  Serial.printf("Trip since %s:", since);
+  char since[24] = "(no GPS time yet)";
+  if (tm.startUtc) clk::formatIsoUtc(tm.startUtc, since, sizeof(since));
+  Serial.printf("Trip since %s, %lu s ago: %lu points,", since, (unsigned long)((now - tm.startMs) / 1000),
+                (unsigned long)tm.points);
   for (int i = 0; i < anglers::count(); i++)
     Serial.printf(" %s %lu,", anglers::get(i).name, (unsigned long)tm.catches[i]);
-  Serial.printf(" %.0f m, %lu min on the water%s\n", tm.distanceM, (unsigned long)(tm.waterS / 60),
-                tm.complete ? "" : " (incomplete: card not read)");
+  Serial.printf(" %.0f m, %lu min on the water\n", tm.distanceM, (unsigned long)(tm.waterS / 60));
   const char* src = battery::source() == battery::Source::Battery    ? "on battery"
                     : battery::source() == battery::Source::External ? "external supply (USB or charger)"
                                                                      : "no divider? reading implausible";
@@ -167,7 +162,7 @@ static void cmdTail(const char* name, int lines) {
 static void cmdRm(const char* name) {
   if (!needCard()) return;
   if (strcmp(name, "*") == 0) {
-    Serial.println("Delete every file in / except readme.txt, trip.txt and anglers.txt? Type 'yes' to confirm:");
+    Serial.println("Delete every file in / except readme.txt and anglers.txt? Type 'yes' to confirm:");
     s_awaitConfirmRmAll = true;
     return;
   }
@@ -178,14 +173,12 @@ static void cmdRm(const char* name) {
 
 static void rmAll() {
   if (!needCard()) return;
-  tracklog::flush();
   // Collect names first; deleting while iterating the folder isn't safe.
   static char names[64][32];
   int count = 0;
   storage::listFiles("/", false, [&](const char* name, size_t) {
-    // trip.txt and anglers.txt are settings, not logs.
-    if (count < 64 && strcasecmp(name, "readme.txt") != 0 && strcasecmp(name, "trip.txt") != 0 &&
-        strcasecmp(name, "anglers.txt") != 0)
+    // anglers.txt is a setting, not a log.
+    if (count < 64 && strcasecmp(name, "readme.txt") != 0 && strcasecmp(name, "anglers.txt") != 0)
       snprintf(names[count++], 32, "%s", name);
   });
   for (int i = 0; i < count; i++) {
@@ -196,16 +189,14 @@ static void rmAll() {
   if (count == 64) Serial.println("Stopped at 64 files; run it again for the rest");
 }
 
-// The same erase as the app's ERASE_LOGS command.
+// Bench only: the logger itself never deletes data, and the app can't ask it to.
 static void eraseLogs() {
-  tracklog::EraseResult r = tracklog::eraseAllLogs();
-  if (!r.cardOk) {
-    Serial.println("SD card not available; nothing erased");
-    return;
-  }
-  Serial.printf("Erased %d log file(s)%s", r.deleted, r.failed ? "" : "\n");
-  if (r.failed) Serial.printf(", %d couldn't be deleted\n", r.failed);
-  Serial.printf("Trip meter zeroed%s\n", r.tripSaved ? "" : ", but /trip.txt couldn't be written");
+  if (!needCard()) return;
+  int deleted = 0, failed = 0;
+  storage::removeTree("/data", deleted, failed);
+  storage::removeTree("/legacy", deleted, failed);
+  Serial.printf("Deleted %d file(s)%s", deleted, failed ? "" : "\n");
+  if (failed) Serial.printf(", %d couldn't be deleted\n", failed);
 }
 
 static void cmdDf() {
@@ -219,8 +210,9 @@ static void listAnglers() {
   const trip::Meter& tm = trip::meter();
   for (int i = 0; i < anglers::count(); i++) {
     const anglers::Angler& a = anglers::get(i);
-    Serial.printf("  %d  %-12s %-7s %lu this trip%s\n", i + 1, a.name, anglers::colourName(a.colour),
-                  (unsigned long)tm.catches[i], i < anglers::buttons() ? "" : " (no button)");
+    Serial.printf("  button %d  id %-4u %-12s %-7s %lu this trip%s\n", i + 1, a.id, a.name,
+                  anglers::colourName(a.colour), (unsigned long)tm.catches[i],
+                  i < anglers::buttons() ? "" : " (no button)");
   }
 }
 
@@ -235,6 +227,7 @@ static void setAnglers(char* args) {
       return;
     }
     *comma = 0;
+    list[n].id = 0;  // kept by name, or a new id
     snprintf(list[n].name, sizeof(list[n].name), "%.*s", ANGLER_NAME_MAX, t);
     int c = -1;
     for (int k = 0; k < anglers::kColourCount; k++)
@@ -251,9 +244,7 @@ static void setAnglers(char* args) {
     Serial.println(why);
     return;
   }
-  tracklog::flush();
-  trip::rebuildNow();
-  tracklog::anglersChanged();
+  tracklog::logAnglers(millis());
   ui::anglersChanged();
   listAnglers();
 }
@@ -294,7 +285,7 @@ static void runLine(char* line) {
   else if (!strcmp(cmd, "screenshot")) lvglScreenshot(Serial);
   else if (!strcmp(cmd, "erase-logs")) {
     if (!needCard()) return;
-    Serial.println("Delete every log file in / and /uploaded, and zero the trip meter? Type 'yes' to confirm:");
+    Serial.println("Delete ALL logged data (/data and /legacy)? This can't be undone. Type 'yes' to confirm:");
     s_awaitConfirmErase = true;
   }
   else if (!strcmp(cmd, "cat") && n >= 2) cmdCat(tokens[1]);

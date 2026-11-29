@@ -75,14 +75,15 @@
 // gap among them, are in src/move_meter.h, since the native tests build that
 // file without this one. The phone page splits GPX segments at the same 15 min.
 
-// ---- Trip meter ----
-#define TRIP_FILE                 "/trip.txt"
-#define TRIP_TMP_FILE             "/trip.tmp"
-
-// ---- Writing to the card (Q5) ----
-#define FLUSH_INTERVAL_MS     10000     // buffered track points reach the card every 10 s
-#define LOG_BUFFER_ROWS       32        // flushes early if it fills
+// ---- Writing to the card (docs/data-format.md) ----
+// Every row is written as it's logged, so switching off loses at most one row.
+// Rows wait in RAM only while the card is failing; the oldest go first when full.
+#define LOG_BUFFER_ROWS       32
 #define LOG_ROW_MAX           192
+// Power rows: battery voltage every minute, or every 10 s once it's at or
+// below BATT_LOW_MV, so the data shows closely when the logger browns out.
+#define POWER_LOG_INTERVAL_MS     60000
+#define POWER_LOG_LOW_INTERVAL_MS 10000
 
 // ---- Time zone (Q8): Sydney/Melbourne, AEST/AEDT switch handled by the C library ----
 #define LOCAL_TZ              "AEST-10AEDT,M10.1.0,M4.1.0/3"
@@ -115,6 +116,13 @@
 #define BATT_EXTERNAL_MV      4350      // above any Li-ion cell: USB or charger, show "USB"
 #define BATT_LOW_MV           3500      // shown orange at or below this
 #define BATT_CRITICAL_MV      3350      // shown red: the 3.3 V rail is about to sag
+// Safe shutdown: on battery at or below this for BATT_SHUTDOWN_HOLD_MS, the
+// logger saves a "shutdown" event and sleeps until the power switch is cycled.
+// 0 = off: for now the logger runs until it browns out, so the power stream
+// shows the whole of each run. Set a limit once the logged runs show a safe one.
+// (The GPS stays powered in that sleep; there's no switch for it.)
+#define BATT_SHUTDOWN_MV      0
+#define BATT_SHUTDOWN_HOLD_MS 60000
 
 // ---- Bluetooth LE transfer ----
 #define BLE_DEVICE_NAME       "GPS Logger"

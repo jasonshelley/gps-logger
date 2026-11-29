@@ -1,0 +1,135 @@
+# Data streams on the card
+
+The logger keeps everything it records on the SD card and never deletes it. Each input has its own **stream**: an append-only set of CSV files, one per UTC day. The phone app reads the streams and works out trips, catches and tracks for itself; nothing in the app or the Bluetooth protocol names these files.
+
+The firmware side is `src/datalog.cpp` (writing), `src/rowcheck.cpp` (paths and the check column) and `src/track_logger.cpp` (what goes in each row).
+
+## Layout
+
+```
+/data/track/2026/20261129.csv    GPS points for 29 Nov 2026 (UTC)
+/data/track/2026/20261130.csv
+/data/events/2026/20261130.csv   button presses, boots, mode changes, ...
+/data/events/undated.csv         events from before the GPS gave the time
+/data/power/2026/20261130.csv    battery readings
+/data/power/undated.csv
+/legacy/                         the old gps*.csv logs, after migration
+/legacy/uploaded/                the old /uploaded folder's logs
+/anglers.txt                     who is on each button (a setting, not data)
+```
+
+- A row goes in the file for the **UTC** date of its `time_utc`, so files never split or overlap at a daylight-saving change. The app shows Sydney time.
+- A row written before the GPS has given the time since boot goes in that stream's `undated.csv`, with an empty `time_utc`. See [Rows without a time](#rows-without-a-time).
+- Each file starts with a header row. Fields have no quoting and there's no trailing comma. An empty field means "not available".
+- Files are only ever appended to. Nothing on the logger edits, moves or deletes rows. (The console's bench-only `erase-logs` is the one exception.)
+
+## The check column
+
+Every data row ends with a `check` column: four upper-case hex digits, the CRC-16/CCITT-FALSE of everything before the comma that starts it (polynomial `0x1021`, initial value `0xFFFF`, no reflection, no final XOR; the CRC of `123456789` is `29B1`).
+
+A reader **skips any row whose check doesn't match**, and any line without one (the header). That's how a row damaged by a power cut is caught.
+
+## Power cuts
+
+The logger has a hard power switch, so power can go at any moment.
+
+- **Every row is written to the card as it's logged**: the file is opened, the row appended and the file closed. Switching off loses at most the row being written. A write takes roughly 10–30 ms, so a row is exposed for well under 1% of the time.
+- **A half-written last row** can be left behind. The next time the logger opens that file, it sees the file doesn't end in a newline and writes one first, so the damaged row stands alone and fails its check rather than running into the next row.
+- **If the card fails**, rows wait in RAM (up to 32; after that the oldest are dropped) and are written when the card comes back.
+
+## Streams
+
+### track
+
+A point whenever the log rule says so (README, "Logging mode"): every 5 s while moving, every 60 s otherwise, only with HDOP ≤ 5. Track points always have a time.
+
+| Column | Example | Notes |
+|---|---|---|
+| `time_utc` | `2026-11-30T01:15:02Z` | ISO 8601 UTC |
+| `lat` | `-33.865143` | degrees, 6 dp |
+| `lon` | `151.209900` | degrees, 6 dp |
+| `alt_m` | `12.34` | metres above mean sea level |
+| `speed_kmh` | `5.20` | km/h |
+| `course_deg` | `123.45` | degrees true |
+| `hdop` | `1.2` | |
+| `sats_tracked` | `9` | |
+| `sats_visible` | `14` | |
+| `fix_quality` | `1` | GGA quality: 0 none, 1 GPS, 2 DGPS, … |
+| `fix_mode` | `A` | RMC mode: A autonomous, D differential, E estimated, N none |
+| `check` | `3F0A` | |
+
+### events
+
+| Column | Example | Notes |
+|---|---|---|
+| `time_utc` | `2026-11-30T01:20:44Z` | Empty before the GPS gave the time |
+| `boot` | `42` | This boot's number. It goes up by one at every power-on and is kept in the chip's NVS, so it survives a card swap. Empty on migrated rows |
+| `uptime_ms` | `1834220` | Milliseconds since this boot. Empty on migrated rows |
+| `type` | `catch` | See below |
+| `button` | `1` | Catch and undo rows: the button, from 1 |
+| `person_id` | `3` | Catch and undo rows: the person on that button, a permanent id (see [Anglers](#anglers)) |
+| `name` | `Jase` | Catch and undo rows: that person's name at the time |
+| `lat`, `lon` | `-33.865143` | Catch rows: where it was caught |
+| `fix_age_s` | `2` | Catch rows: how old the fix used for the position was, in seconds. `0` = current. Empty with no fix |
+| `detail` | `catch 42:1790112` | Depends on the type. Never has a comma |
+| `check` | `A1B2` | |
+
+| `type` | When | `detail` |
+|---|---|---|
+| `boot` | At power-on, before anything else | `fw <git commit> reset <ESP reset reason> mode <logging or transfer>` |
+| `clock` | The first time the GPS sets the clock after a boot | empty. Its `time_utc`, `boot` and `uptime_ms` date every undated row of that boot |
+| `anglers` | At boot, and whenever the app or console changes them | Who is on each button: `1:3:Jase:blue\|2:7:Matt:orange` (button:person_id:name:colour) |
+| `mode` | Switching between Logging and Transfer | `logging` or `transfer` |
+| `catch` | A catch button pressed (Logging mode only) | empty |
+| `undo` | A catch button held 2 s | The catch it cancels: `catch <boot>:<uptime_ms>` of that catch row. Migrated undos say `catch <time_utc>`, or nothing when that catch had no time (then it's the person's latest catch) |
+| `migrated` | After copying old logs into the streams | `files N track N catches N undos N skipped N` |
+| `shutdown` | The battery stayed below the safe limit (off for now, see `BATT_SHUTDOWN_MV`) | `battery <mV> mV` |
+
+An undo cancels exactly one catch; the catch row stays. Catches are only ever undone within the same trip on the logger (since power-on or the last Transfer mode).
+
+### power
+
+A reading every 60 s in both modes, and every 10 s once the battery is at or below `BATT_LOW_MV` (3.5 V), so the data shows closely when the logger browns out. The logger doesn't shut down early on a low battery for now: runs down to empty are what the app learns the battery's volts-to-percent curve from.
+
+| Column | Example | Notes |
+|---|---|---|
+| `time_utc` | `2026-11-30T01:21:00Z` | Empty before the GPS gave the time |
+| `boot` | `42` | |
+| `uptime_ms` | `1850012` | |
+| `battery_mv` | `3962` | Smoothed voltage at the board's 5V pin. 0 before the first reading |
+| `source` | `battery` | `battery` (a Li-ion cell), `external` (USB or a charger), or `unknown` (no divider fitted) |
+| `mode` | `logging` | The load at the time: `logging` or `transfer` (Bluetooth on) |
+| `backlight_pct` | `15` | The backlight level at the time, another part of the load |
+| `check` | `0C3D` | |
+
+## Rows without a time
+
+Until the GPS gives the time, the logger doesn't know the date. Rows from then (the `boot` event, early power readings, a catch pressed before the first fix) go in `undated.csv` with their `boot` and `uptime_ms`.
+
+When the clock is set, the logger writes a `clock` event with the time, the boot number and the uptime. A reader dates an undated row of the same boot with:
+
+```
+time = clock.time_utc − (clock.uptime_ms − row.uptime_ms) / 1000
+```
+
+A boot that never gets GPS time (indoors, say) has no `clock` event, and its undated rows stay undated.
+
+## Anglers
+
+`/anglers.txt` says who is on each button, in button order, one `person_id,name,colour` per line. The app sets it (BLE `SET_ANGLER`); without the file the anglers are Jase (1, blue) and Matt (2, orange).
+
+Each person has a **permanent id**. A catch row records the button, the id and the name at the time, so button 1 can be different people over the years, and renaming someone in the app doesn't split their history. The logger never reuses an id: the next one is kept in NVS. When the anglers are set without ids (BLE protocol v4 and the console), a name that matches a current angler keeps that angler's id and any new name gets a new one.
+
+## The screen's trip
+
+The trip on the logger's screen starts at power-on and ends on entering Transfer mode; going back to Logging starts a new one. It lives in RAM only and is never rebuilt from the card. The app works out its own trips from the streams.
+
+## Migration from the old logs
+
+The first boot with this firmware copies every old log (`gpsYYYYMMDD.csv` and `gpsnodate.csv`, in `/` and `/uploaded`) into the streams, then moves each file to `/legacy` (or `/legacy/uploaded`). Track rows go to the track stream. Catch and undo rows become events: the name is matched to the current anglers for the button and person id, or kept as just a name when no current angler has it. A `migrated` event records the counts.
+
+If power fails mid-migration, the file being copied stays put and is copied again at the next boot, so some rows can appear twice. Readers key rows by time and person, so duplicates are harmless.
+
+## Size
+
+A track row is about 75 bytes. Logging every 5 s for a 6-hour day is roughly 0.4 MB; a logger left on and still all day writes about 0.1 MB. Power adds about 70 KB a day. Even an 8 GB card holds many thousands of days.
