@@ -374,8 +374,10 @@ static void handleInfo() {
   put32(buf + 5, (uint32_t)((total - used) >> 20));
   put32(buf + 9, datalog::bootId());
   buf[13] = (uint8_t)anglers::buttons();
-  size_t n = strnlen(FW_VERSION, 24);
-  memcpy(buf + 14, FW_VERSION, n);
+  const char* fw = FW_VERSION;
+  size_t n = strlen(fw);
+  if (n > 24) n = 24;
+  memcpy(buf + 14, fw, n);
   sendEvent(buf, 14 + n);
 }
 
