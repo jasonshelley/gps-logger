@@ -16,7 +16,7 @@ static bool s_powered = false;
 void begin() {
   if (s_powered) return;
   pinMode(PIN_GPS_POWER, OUTPUT);
-  digitalWrite(PIN_GPS_POWER, LOW);  // MOSFET on: the GPS gets 3V3
+  digitalWrite(PIN_GPS_POWER, LOW);  // transistor on: the GPS gets 3V3
   // Serial1.begin() returns straight away; there's nothing to wait for.
   Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
   s_powered = true;
@@ -27,8 +27,8 @@ void powerOff() {
   // Both UART pins high-impedance: an idle-high TX would back-power the GPS.
   pinMode(PIN_GPS_TX, INPUT);
   pinMode(PIN_GPS_RX, INPUT);
-  // Release the gate rather than drive it high: the 100k pull-up turns the
-  // MOSFET off, and it stays off through deep sleep, when no pin is driven.
+  // Release the pin rather than drive it high: the 10k base pull-up turns the
+  // transistor off, and it stays off through deep sleep, when no pin is driven.
   pinMode(PIN_GPS_POWER, INPUT);
   s_powered = false;
   s_anyByte = false;  // "comms OK" goes false straight away

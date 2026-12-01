@@ -30,7 +30,7 @@ static bool buttonDown() { return digitalRead(PIN_POWER_BUTTON) == LOW; }
 // Pins that must keep their level through deep sleep. The backlight pin is held
 // low so the backlight can't glow from a floating pin, and the SD card's chip
 // select is held high so the card stays deselected and idle. checkWake()
-// releases them. (GPIO 23, the GPS's gate, needs no hold: its pull-up turns
+// releases them. (GPIO 23, the GPS switch, needs no hold: its pull-up turns
 // the GPS off whenever the pin isn't driven.)
 static void holdPinsForSleep() {
   pinMode(PIN_LCD_BL, OUTPUT);

@@ -33,9 +33,9 @@ Everything except the two GPS data wires goes on the **IO0–IO5 / 5V / GND / 3V
 | 2 · IO18 | **GPS RX** (ESP TX) | ↔ | 17 · IO4 | – (SD CS) |
 | 3 · IO19 | **GPS TX** (ESP RX) | ↔ | 16 · IO3 | **Power button** |
 | 4 · IO20 | spare | ↔ | 15 · IO2 | **Matt button** |
-| 5 · IO23 | **GPS power switch** (MOSFET gate) | ↔ | 14 · IO1 | **Jase button** |
+| 5 · IO23 | **GPS power switch** (via 1k to the BC327 base) | ↔ | 14 · IO1 | **Jase button** |
 | 6 · USB_N | – | ↔ | 13 · IO0 | **Battery level** (divider) |
-| 7 · USB_P | – | ↔ | 12 · 3V3 | GPS power, through the MOSFET switch |
+| 7 · USB_P | – | ↔ | 12 · 3V3 | GPS power, through the transistor switch |
 | 8 · RXD | spare | ↔ | 11 · GND | **Ground** |
 | 9 · TXD | spare | ↔ | 10 · 5V | GPS power (if 5 V) |
 
@@ -47,8 +47,8 @@ All three buttons are active low: wire each between its GPIO and GND. The intern
 | Matt button | **2** | B | IO2 | button → GND |
 | Power button | **3** | B | IO3 | button → GND. Hold 3 s = off, press = on (see Power below) |
 | Ground | – | B | GND | GPS GND, and the common side of all three buttons |
-| GPS power | – | B | 3V3 | MOSFET source; its drain goes to GPS VCC |
-| GPS power switch | **23** | A | IO23 | MOSFET gate, with 100k from gate to 3V3 (see docs/battery-poc.md) |
+| GPS power | – | B | 3V3 | BC327 emitter; its collector goes to GPS VCC |
+| GPS power switch | **23** | A | IO23 | 1k to the BC327 base, with 10k from base to 3V3 (see docs/battery-poc.md) |
 | GPS TX → ESP RX | **19** | A | IO19 | GPS module TX |
 | ESP TX → GPS RX | **18** | A | IO18 | GPS module RX |
 
@@ -183,7 +183,7 @@ The trip lives in RAM only: nothing is saved or rebuilt from the card.
 
 The logger is meant to stay connected to its battery, and the power button turns it on and off:
 
-- **Off:** hold the power button for 3 s. The screen says "Switching off", and the logger writes a `power_off` event, cuts the GPS's power (the MOSFET on GPIO 23), puts the screen to sleep and goes into deep sleep. Estimated draw switched off: 0.5–2.5 mA.
+- **Off:** hold the power button for 3 s. The screen says "Switching off", and the logger writes a `power_off` event, cuts the GPS's power (the transistor switch on GPIO 23), puts the screen to sleep and goes into deep sleep. Estimated draw switched off: 0.5–2.5 mA.
 - **On:** press and hold the power button for about a second. A shorter knock wakes the chip for a moment and it goes straight back to sleep. Plugging in the battery also turns it on.
 - **A short press** while it's on does what a BOOT press does: brightens the screen and shows the details page.
 - **Auto-off:** on battery, with no movement, no button press and no phone for 2 hours (`AUTO_OFF_MS`), it switches itself off. For the last minute the screen counts down; the power button, or any button, keeps it on.

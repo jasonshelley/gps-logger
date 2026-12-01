@@ -1,7 +1,7 @@
 #pragma once
 // Soft power-off (docs/battery-poc.md, "Soft power-off").
 //
-// Off means: the GPS cut by its MOSFET, the screen asleep with the backlight
+// Off means: the GPS cut by its transistor switch, the screen asleep with the backlight
 // off, Bluetooth stopped, and the chip in deep sleep. The power button
 // (PIN_POWER_BUTTON) wakes it; plugging in the battery starts it as usual.
 // Waking from deep sleep is a full restart, so "on" is just setup() again.
