@@ -33,9 +33,9 @@ Everything except the two GPS data wires goes on the **IO0–IO5 / 5V / GND / 3V
 | 2 · IO18 | **GPS RX** (ESP TX) | ↔ | 17 · IO4 | – (SD CS) |
 | 3 · IO19 | **GPS TX** (ESP RX) | ↔ | 16 · IO3 | **Mode switch** |
 | 4 · IO20 | spare | ↔ | 15 · IO2 | **Matt button** |
-| 5 · IO23 | spare | ↔ | 14 · IO1 | **Jase button** |
-| 6 · USB_N | – | ↔ | 13 · IO0 | spare |
-| 7 · USB_P | – | ↔ | 12 · 3V3 | GPS power (if 3.3 V) |
+| 5 · IO23 | **GPS power switch** (MOSFET gate) | ↔ | 14 · IO1 | **Jase button** |
+| 6 · USB_N | – | ↔ | 13 · IO0 | **Battery level** (divider) |
+| 7 · USB_P | – | ↔ | 12 · 3V3 | GPS power, through the MOSFET switch |
 | 8 · RXD | spare | ↔ | 11 · GND | **Ground** |
 | 9 · TXD | spare | ↔ | 10 · 5V | GPS power (if 5 V) |
 
@@ -47,7 +47,8 @@ All three inputs are active low: wire each between its GPIO and GND. The interna
 | Matt button | **2** | B | IO2 | button → GND |
 | Mode switch | **3** | B | IO3 | switch → GND. Closed = **Transfer**, open = **Logging** |
 | Ground | – | B | GND | GPS GND, and the common side of both buttons and the switch |
-| GPS power | – | B | 3V3 or 5V | whichever the GPS module needs |
+| GPS power | – | B | 3V3 | MOSFET source; its drain goes to GPS VCC |
+| GPS power switch | **23** | A | IO23 | MOSFET gate, with 100k from gate to 3V3 (see docs/battery-poc.md) |
 | GPS TX → ESP RX | **19** | A | IO19 | GPS module TX |
 | ESP TX → GPS RX | **18** | A | IO18 | GPS module RX |
 
@@ -63,7 +64,7 @@ All three inputs are active low: wire each between its GPIO and GND. The interna
 - GPIO 9 (label BOOT): the BOOT button, used for the details page and switching modes.
 - GPIO 12 and 13 (labels USB_N, USB_P): USB.
 
-IO0, IO20, IO23 and the TXD/RXD pins are spare.
+IO20 and the TXD/RXD pins are spare (IO0 reads the battery, IO23 switches the GPS's power, IO20 is kept for the charger's PGOOD).
 
 ## Building
 

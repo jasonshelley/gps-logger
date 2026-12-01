@@ -19,7 +19,15 @@ struct GoodFix {
 
 namespace gpsrx {
 
+// Powers the GPS on (PIN_GPS_POWER low) and starts the UART.
 void begin();
+
+// Stops the UART, turns the GPS's power off, and leaves both UART pins as plain
+// inputs so the ESP's TX line (idle high) can't feed the unpowered GPS through
+// its RX pin. begin() turns it back on; expect a slower fix after a power cut
+// unless the module's backup battery kept its almanac and time.
+void powerOff();
+bool powered();
 
 // Reads all waiting bytes. Returns true when a new location sentence completed.
 bool poll(uint32_t nowMs);

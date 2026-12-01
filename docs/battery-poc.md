@@ -136,11 +136,54 @@ No PGOOD wire: the TP4056 doesn't have one. The battery divider on GPIO 0 works 
 | bq24074 **GND** | Logger **GND** (header pin 11) | |
 | Logger 5V (logger side of the switch) → 100 kΩ → **GPIO 0** → 100 kΩ → GND, plus 100 nF from GPIO 0 to GND | | Halves the voltage: 4.4 V on charge reads 2.2 V, well inside the ADC's range. Draws about 20 µA, and nothing when switched off. GPIO 0 is on header U2 and is an ADC1 pin. |
 | Optional: bq24074 **PGOOD** | **GPIO 20** | Open drain, low while a cable is attached. Not needed for the bench test (BOOT still switches modes), but it's what the box build uses for "on charge = Transfer". The ESP32's internal pull-up is enough. |
-| GPS power | **3V3**, not 5V | So the GPS gets regulated 3.3 V, not the raw battery voltage. (The Keyestudio module takes 3.3–5 V.) |
+| GPS power | **3V3** → MOSFET switch → GPS VCC | So the GPS gets regulated 3.3 V, not the raw battery voltage, and the firmware can turn it off. See [GPS power switch](#gps-power-switch). (The Keyestudio module takes 3.3–5 V.) |
 
 Leave the charger's charge current at its **1.0 A** default to start. 1 A into two cells is 0.5 A each, which is gentle. You can bridge the 1.5 A jumper later for faster charging (about 0.75 A per cell, still fine for these cells).
 
 > **Switch the logger off before plugging a USB-C cable into the board itself to flash it.** Otherwise the PC's 5 V and the charger's OUT are joined on the 5V pin. Charging through the charger's USB-C port is always fine.
+
+## GPS power switch
+
+Added 2026-12-01. The first run-down showed the GPS (about 40 mA) kept draining the cells after the logger's low-battery shutdown, because nothing could turn it off. A P-channel MOSFET on the GPS's supply lets the firmware cut it. This adds to the hard power switch, it doesn't replace it: off is still the switch.
+
+**Why a MOSFET, not a transistor:** a PNP (BC556, BC327) would take 2–4 mA of base current all the time the GPS is on, which is 5–10 % on top of its 40 mA, and drop 0.1–0.2 V, so the GPS would see about 3.1 V. A logic-level P-channel MOSFET takes no gate current once it's switched and, at -3.3 V gate drive, drops about 4 mV at 40 mA (AO3401A: about 85 mΩ at -2.5 V, under 60 mΩ at -4.5 V). The BC546B on hand is NPN, which can only switch the low side (GND), and switching a GPS's ground lets it find another one through its data pins.
+
+**Circuit (high-side switch):**
+
+```
+3V3 (header pin 12) ──┬────────────── S  AO3401A
+                      │                  │
+                    100k             G ──┤
+                      │              │   │
+GPIO 23 (IO23) ───────┴──────────────┘   D ──── GPS VCC
+GND ─────────────────────────────────────────── GPS GND
+```
+
+| From | To | Notes |
+|---|---|---|
+| 3V3 (header pin 12) | MOSFET **S** (source, SOT-23 pin 2) | |
+| MOSFET **D** (drain, SOT-23 pin 3) | GPS **VCC** | Replaces the wire from 3V3 to GPS VCC. |
+| MOSFET **G** (gate, SOT-23 pin 1) | **GPIO 23** (header IO23) | GPIO 23 was the last spare header pin; GPIO 20 is kept for PGOOD. It isn't a strapping pin. |
+| 100 kΩ | Between **G** and **S** (gate to 3V3) | Holds the GPS **off** whenever the pin isn't driven: at reset, during boot, in deep sleep, and if the firmware hangs before starting the GPS. |
+| GPS GND | Logger GND | Unchanged. |
+
+The firmware drives GPIO 23 **low** to power the GPS, and lets it go (input, so the 100 k pulls the gate up) to turn it off.
+
+**Parts:**
+
+| Part | Where | Notes |
+|---|---|---|
+| AO3401A P-channel MOSFET, SOT-23 | [Amazon AU, 100 pcs](https://www.amazon.com.au/100pcs-AO3401A-AO3401-A19T-SOT-23/dp/B0D2LPTZTW) or [10 pcs](https://www.amazon.com.au/10PCS-AO3401-A19T-4-2A-SOT23/dp/B07F9P33VS); next day from [DigiKey AU](https://www.digikey.com.au/en/products/detail/alpha-omega-semiconductor-inc/AO3401A/1855773) | Marked **A19T**. Si2301 works the same way and has the same pinout. |
+| SOT-23 to DIP adapter | [Core Electronics](https://core-electronics.com.au/sot23-to-dip-adapter.html) | Turns the tiny SOT-23 into 0.1" pins for a breadboard or perfboard. Optional if you're happy soldering wires straight to the part. |
+| 100 kΩ resistor | Left over from the battery divider | Any value from 47k to 100k is fine. |
+
+Neither Jaycar nor Core stocks a through-hole P-channel MOSFET that's specified to switch fully at 3.3 V: their TO-220 parts (Jaycar ZT2464 and ZT2467, Core's FQP27P06) are rated at 10 V gate drive and some won't turn on at all from 3.3 V. Hence the SOT-23 part and an adapter.
+
+**Back-powering:** with the GPS off, the ESP's TX line (GPIO 18) idles high and would feed the GPS through its RX pin's protection diode, half-powering it. The firmware sets both UART pins to plain inputs whenever the GPS is off. The GPS's TX goes low when it's unpowered, which does no harm to GPIO 19.
+
+**Slower fix after a power cut:** cutting the GPS's power loses its satellite data unless its backup battery (the coin cell or supercap on most NEO modules) keeps the module's memory. With it, a fix comes back in a few seconds (hot start); without it, expect 30 s or more (cold start). The hard power switch already does the same thing every time it's switched off, so nothing changes in normal use.
+
+**Check on the bench:** when the GPS powers up, its capacitors draw a short burst of current from the 3V3 rail. If the logger ever resets at that moment, add a 10 kΩ resistor in series with the gate (between GPIO 23 and the gate, the 100 k stays on the gate) to slow the turn-on.
 
 ## Safety
 
@@ -214,24 +257,25 @@ In order of likely payoff, to be confirmed with the power meter:
 2. **GPS power saving.** The NEO-7M draws about 40 mA tracking continuously. u-blox's power save mode, or fewer fixes while the boat is stationary (the logger only writes a point a minute then), could roughly halve that.
 3. **Let the CPU sleep** between GPS sentences (ESP-IDF automatic light sleep) instead of spinning at 80 MHz. Needs care so no GPS bytes are lost on the UART.
 4. **Bluetooth:** it's already off in Logging mode and only starts in Transfer. Shut the radio down fully when leaving Transfer, too.
-5. **Low-power state: decided 2026-11-25, a hard power switch.** Off means the switch is off, with no soft-off or sleep state, so there's no MOSFET and no deep-sleep firmware. The cost is a GPS fix to wait for each time it's switched on.
+5. **Low-power state: decided 2026-11-25, a hard power switch.** Off means the switch is off, with no soft-off or sleep state. The cost is a GPS fix to wait for each time it's switched on. **Added 2026-12-01:** a MOSFET switch on the GPS's supply, so the low-battery shutdown can turn the GPS off too (see [GPS power switch](#gps-power-switch)).
 
 ## Firmware hooks
 
-Not written yet. Once the divider is fitted, this is the plan (it matches the box draft's firmware list):
+The battery reading is in (`src/battery.cpp`, PR #1). What happens at low battery (`include/config.h`):
 
-- **`config.h`:**
-  ```c
-  #define PIN_BATT_ADC        0      // 100k/100k divider from the 5V pin
-  #define BATT_DIVIDER        2.0f
-  #define BATT_LOW_MV         3400   // "Low battery" banner
-  #define BATT_CUTOFF_MV      3300   // flush, write a final row, stop logging
-  #define BATT_SAMPLE_MS      5000
-  ```
-- **A small `battery` module:** every 5 s, average 16 × `analogReadMilliVolts(PIN_BATT_ADC)` (it applies the chip's ADC calibration), multiply by the divider, and smooth it. Map voltage to a percentage with a simple Li-ion table (4.20 V = 100 %, 3.85 V ≈ 60 %, 3.70 V ≈ 30 %, 3.50 V ≈ 10 %, 3.30 V = 0 %). Calibrate once against the multimeter.
-- **On charge:** with the cable in, the reading is OUT (about 4.4 V), not the battery. Show "On charge" instead of a percentage when the voltage is over about 4.3 V, or use PGOOD on GPIO 20 if it's wired.
-- **Screen and console:** a battery icon and percentage on the logger screen, and the voltage in `status`.
-- **Low battery:** at 3.40 V show a banner; at 3.30 V (held for 30 s, so a backlight or SD spike doesn't trigger it) flush the log, write a final row, and stop logging cleanly. This settles the low-battery write left open in requirements Q5.
+```c
+#define PIN_BATT_ADC          0      // 100k/100k divider from the 5V pin
+#define BATT_LOW_MV           3500   // shown orange
+#define BATT_CRITICAL_MV      3350   // shown red
+#define BATT_SHUTDOWN_MV      0      // safe shutdown; 0 = off for now (see below)
+#define BATT_SHUTDOWN_HOLD_MS 60000  // must stay low this long, so a spike doesn't trigger it
+#define PIN_GPS_POWER         23     // MOSFET gate: LOW = GPS on
+```
+
+- **Shutdown:** on battery at or below `BATT_SHUTDOWN_MV` for a minute, the logger writes a `shutdown` event, **turns the GPS off** (and sets its UART pins to inputs), turns the **backlight off**, and puts the ESP32 into **deep sleep** with no wake source. Only cycling the power switch starts it again. The draw left is the chip in deep sleep, the 3V3 regulator's quiescent current and the battery divider: well under 1 mA, against about 40 mA with the GPS left on.
+- **The limit is off (0) for now** (decided 2026-11-30): the logger runs until it browns out, so the power stream shows the whole run and the app can learn the battery curve. The original plan was 3300 mV. Once a few runs are logged, set `BATT_SHUTDOWN_MV` to a safe value; the GPS switch is what makes that shutdown actually save the cells.
+- **Even with the limit off,** the switch helps at brown-out: when the chip resets, GPIO 23 lets go and the pull-up turns the GPS off. It may come back on each time the chip restarts, though, so a brown-out can turn into a reset loop that keeps draining the cells. A shutdown limit avoids that.
+- **Console:** `status` shows `GPS power: on/OFF`, and `gps off` / `gps on` switch it by hand, for measuring the GPS's share of the current on the bench.
 
 ## Bench results
 

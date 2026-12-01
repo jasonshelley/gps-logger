@@ -10,6 +10,7 @@
 #include "config.h"
 #include "datalog.h"
 #include "fw_version.h"
+#include "gps.h"
 #include "move_meter.h"
 #include "st7789.h"
 #include "trip_meter.h"
@@ -274,6 +275,7 @@ static void checkShutdown(uint32_t nowMs) {
   writeEvent(nowUtc(), nowMs, "shutdown", -1, nullptr, -1, detail);
   Serial.printf("[power] %s: shutting down until the power switch is cycled\n", detail);
   Serial.flush();
+  gpsrx::powerOff();  // about 40 mA, the biggest load left once the chip sleeps
   lcdSetBacklight(0);
   esp_deep_sleep_start();  // no wake source: only a power cycle restarts
 }

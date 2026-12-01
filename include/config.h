@@ -31,6 +31,13 @@
 #define PIN_GPS_RX        19  // ESP RX  <- GPS TX
 #define PIN_GPS_TX        18  // ESP TX  -> GPS RX
 #define GPS_BAUD          9600
+// GPS power switch (docs/battery-poc.md, "GPS power switch"): a P-channel MOSFET
+// (AO3401A) with source on 3V3, drain to GPS VCC, gate on this pin, and 100k from
+// the gate to 3V3. The pull-up keeps the GPS off whenever the pin isn't driven:
+// at reset, in deep sleep and on a board without the switch fitted the pin is
+// just unconnected. Driving it LOW turns the GPS on. GPIO 23 is the last spare
+// header pin (GPIO 20 is kept for the charger's PGOOD) and isn't a strapping pin.
+#define PIN_GPS_POWER     23
 
 // ---- Buttons and switch: active low to GND, internal pull-ups ----
 // GPIO 1-3 are on header U2, have nothing else attached, and aren't strapping pins.
@@ -121,7 +128,9 @@
 // logger saves a "shutdown" event and sleeps until the power switch is cycled.
 // 0 = off: for now the logger runs until it browns out, so the power stream
 // shows the whole of each run. Set a limit once the logged runs show a safe one.
-// (The GPS stays powered in that sleep; there's no switch for it.)
+// The GPS is switched off first (PIN_GPS_POWER), then the backlight, so the
+// sleeping logger draws well under 1 mA. Without the switch fitted, the GPS
+// keeps drawing about 40 mA in that sleep.
 #define BATT_SHUTDOWN_MV      0
 #define BATT_SHUTDOWN_HOLD_MS 60000
 
