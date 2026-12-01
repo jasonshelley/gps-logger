@@ -1,7 +1,6 @@
 #include "track_logger.h"
 
 #include <Arduino.h>
-#include <esp_sleep.h>
 #include <esp_system.h>
 
 #include "anglers.h"
@@ -11,8 +10,8 @@
 #include "datalog.h"
 #include "fw_version.h"
 #include "gps.h"
+#include "power.h"
 #include "move_meter.h"
-#include "st7789.h"
 #include "trip_meter.h"
 
 namespace tracklog {
@@ -226,6 +225,8 @@ void logAnglers(uint32_t nowMs) {
   writeEvent(nowUtc(), nowMs, "anglers", -1, nullptr, -1, detail);
 }
 
+uint32_t lastMoveMs() { return s_haveMove ? s_lastMoveMs : 0; }
+
 void logEvent(const char* type, const char* detail, uint32_t nowMs) {
   writeEvent(nowUtc(), nowMs, type, -1, nullptr, -1, detail);
 }
@@ -271,13 +272,8 @@ static void checkShutdown(uint32_t nowMs) {
   }
   if (nowMs - s_lowSinceMs < BATT_SHUTDOWN_HOLD_MS) return;
   char detail[32];
-  snprintf(detail, sizeof(detail), "battery %u mV", battery::millivolts());
-  writeEvent(nowUtc(), nowMs, "shutdown", -1, nullptr, -1, detail);
-  Serial.printf("[power] %s: shutting down until the power switch is cycled\n", detail);
-  Serial.flush();
-  gpsrx::powerOff();  // about 40 mA, the biggest load left once the chip sleeps
-  lcdSetBacklight(0);
-  esp_deep_sleep_start();  // no wake source: only a power cycle restarts
+  snprintf(detail, sizeof(detail), "low battery %u mV", battery::millivolts());
+  power::off(detail);
 }
 
 void tick(uint32_t nowMs, bool transfer, uint8_t backlightPct) {

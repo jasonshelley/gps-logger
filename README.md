@@ -31,7 +31,7 @@ Everything except the two GPS data wires goes on the **IO0–IO5 / 5V / GND / 3V
 |---|---|---|---|---|
 | 1 · BOOT (IO9) | – | ↔ | 18 · IO5 | – (SD MISO) |
 | 2 · IO18 | **GPS RX** (ESP TX) | ↔ | 17 · IO4 | – (SD CS) |
-| 3 · IO19 | **GPS TX** (ESP RX) | ↔ | 16 · IO3 | **Mode switch** |
+| 3 · IO19 | **GPS TX** (ESP RX) | ↔ | 16 · IO3 | **Power button** |
 | 4 · IO20 | spare | ↔ | 15 · IO2 | **Matt button** |
 | 5 · IO23 | **GPS power switch** (MOSFET gate) | ↔ | 14 · IO1 | **Jase button** |
 | 6 · USB_N | – | ↔ | 13 · IO0 | **Battery level** (divider) |
@@ -39,14 +39,14 @@ Everything except the two GPS data wires goes on the **IO0–IO5 / 5V / GND / 3V
 | 8 · RXD | spare | ↔ | 11 · GND | **Ground** |
 | 9 · TXD | spare | ↔ | 10 · 5V | GPS power (if 5 V) |
 
-All three inputs are active low: wire each between its GPIO and GND. The internal pull-ups are on, so no resistors are needed.
+All three buttons are active low: wire each between its GPIO and GND. The internal pull-ups are on, so no resistors are needed.
 
 | Function | GPIO | Row | Label | Connect to |
 |---|---|---|---|---|
 | Jase button | **1** | B | IO1 | button → GND |
 | Matt button | **2** | B | IO2 | button → GND |
-| Mode switch | **3** | B | IO3 | switch → GND. Closed = **Transfer**, open = **Logging** |
-| Ground | – | B | GND | GPS GND, and the common side of both buttons and the switch |
+| Power button | **3** | B | IO3 | button → GND. Hold 3 s = off, press = on (see Power below) |
+| Ground | – | B | GND | GPS GND, and the common side of all three buttons |
 | GPS power | – | B | 3V3 | MOSFET source; its drain goes to GPS VCC |
 | GPS power switch | **23** | A | IO23 | MOSFET gate, with 100k from gate to 3V3 (see docs/battery-poc.md) |
 | GPS TX → ESP RX | **19** | A | IO19 | GPS module TX |
@@ -54,7 +54,7 @@ All three inputs are active low: wire each between its GPIO and GND. The interna
 
 "Row A" and "Row B" are names used only in this README, not markings on the board.
 
-**Why GPIO 1, 2 and 3:** the schematic shows nothing else on them. They aren't strapping pins (on the ESP32-C6 those are 4, 5, 8, 9 and 15). GPIO 0 and 1 can take a 32 kHz crystal, but this board doesn't fit one, so GPIO 1 is free.
+**Why GPIO 1, 2 and 3:** the schematic shows nothing else on them. They aren't strapping pins (on the ESP32-C6 those are 4, 5, 8, 9 and 15). GPIO 0 and 1 can take a 32 kHz crystal, but this board doesn't fit one, so GPIO 1 is free. GPIO 0–7 are also the chip's LP pins, the only ones that can wake it from deep sleep, which is why the power button is on GPIO 3.
 
 **Don't use these GPIOs** (these are GPIO numbers, not header pin numbers):
 
@@ -64,7 +64,7 @@ All three inputs are active low: wire each between its GPIO and GND. The interna
 - GPIO 9 (label BOOT): the BOOT button, used for the details page and switching modes.
 - GPIO 12 and 13 (labels USB_N, USB_P): USB.
 
-IO20 and the TXD/RXD pins are spare (IO0 reads the battery, IO23 switches the GPS's power, IO20 is kept for the charger's PGOOD).
+IO20 and the TXD/RXD pins are spare (IO0 reads the battery, IO3 is the power button, IO23 switches the GPS's power, IO20 is kept for the charger's PGOOD).
 
 ## Building
 
@@ -177,7 +177,17 @@ The trip lives in RAM only: nothing is saved or rebuilt from the card.
 
 ### Switching modes
 
-**Hold BOOT for 2 s** to switch between Logging and Transfer. The old mode switch still works if it's fitted (closed = Transfer); whichever happened last wins. Without it, the logger boots in Logging mode.
+**Hold BOOT for 2 s** to switch between Logging and Transfer. The logger always starts in Logging mode. (The old mode switch on GPIO 3 is gone: that pin is the power button now.)
+
+### Power
+
+The logger is meant to stay connected to its battery, and the power button turns it on and off:
+
+- **Off:** hold the power button for 3 s. The screen says "Switching off", and the logger writes a `power_off` event, cuts the GPS's power (the MOSFET on GPIO 23), puts the screen to sleep and goes into deep sleep. Estimated draw switched off: 0.5–2.5 mA.
+- **On:** press and hold the power button for about a second. A shorter knock wakes the chip for a moment and it goes straight back to sleep. Plugging in the battery also turns it on.
+- **A short press** while it's on does what a BOOT press does: brightens the screen and shows the details page.
+- **Auto-off:** on battery, with no movement, no button press and no phone for 2 hours (`AUTO_OFF_MS`), it switches itself off. For the last minute the screen counts down; the power button, or any button, keeps it on.
+- **Low battery:** below `BATT_SHUTDOWN_MV` it switches off the same way (off, 0, for now). Turned on with a flat battery, it shows "Battery flat" and goes back to sleep.
 
 Transfer mode goes back to Logging by itself after 10 minutes with no phone connected (`TRANSFER_IDLE_MS`), so a logger left in Transfer doesn't miss a day's fishing.
 
@@ -248,7 +258,8 @@ C:\pioenv\Scripts\python.exe tools\console.py status "tail anglers.txt 5"
 platformio.ini          build config (pinned platform and libraries)
 include/config.h        pins and constants
 include/lv_conf.h       LVGL 8.3 config
-src/main.cpp            setup and main loop, mode switching
+src/main.cpp            setup and main loop, mode switching, auto-off
+src/power.*             soft power-off: deep sleep, power-button wake
 src/st7789.*            LCD driver (from Waveshare's demo)
 src/lvgl_port.*         LVGL display glue
 src/ui.*                logger and transfer screens

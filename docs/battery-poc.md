@@ -144,7 +144,7 @@ Leave the charger's charge current at its **1.0 A** default to start. 1 A into t
 
 ## GPS power switch
 
-Added 2026-12-01. The first run-down showed the GPS (about 40 mA) kept draining the cells after the logger's low-battery shutdown, because nothing could turn it off. A P-channel MOSFET on the GPS's supply lets the firmware cut it. This adds to the hard power switch, it doesn't replace it: off is still the switch.
+Added 2026-12-01. The first run-down showed the GPS (about 40 mA) kept draining the cells after the logger's low-battery shutdown, because nothing could turn it off. A P-channel MOSFET on the GPS's supply lets the firmware cut it. It's also what makes the [soft power-off](#soft-power-off) possible: without it the GPS alone would draw 40 mA with the logger "off".
 
 **Why a MOSFET, not a transistor:** a PNP (BC556, BC327) would take 2–4 mA of base current all the time the GPS is on, which is 5–10 % on top of its 40 mA, and drop 0.1–0.2 V, so the GPS would see about 3.1 V. A logic-level P-channel MOSFET takes no gate current once it's switched and, at -3.3 V gate drive, drops about 4 mV at 40 mA (AO3401A: about 85 mΩ at -2.5 V, under 60 mΩ at -4.5 V). The BC546B on hand is NPN, which can only switch the low side (GND), and switching a GPS's ground lets it find another one through its data pins.
 
@@ -184,6 +184,41 @@ Neither Jaycar nor Core stocks a through-hole P-channel MOSFET that's specified 
 **Slower fix after a power cut:** cutting the GPS's power loses its satellite data unless its backup battery (the coin cell or supercap on most NEO modules) keeps the module's memory. With it, a fix comes back in a few seconds (hot start); without it, expect 30 s or more (cold start). The hard power switch already does the same thing every time it's switched off, so nothing changes in normal use.
 
 **Check on the bench:** when the GPS powers up, its capacitors draw a short burst of current from the 3V3 rail. If the logger ever resets at that moment, add a 10 kΩ resistor in series with the gate (between GPIO 23 and the gate, the 100 k stays on the gate) to slow the turn-on.
+
+## Soft power-off
+
+Added 2026-12-01. Jason wants the logger **always connected to its battery**, with a soft power-off that draws **under 5 mA**, so the protected pack can stay plugged in for many days. This replaces the 2026-11-25 "hard switch only" decision. A **power button on GPIO 3** turns it on and off (Jason's choice, 2026-12-01).
+
+**Off** is the ESP32-C6 in deep sleep, the GPS cut by its MOSFET, the screen in sleep mode with the backlight off, and Bluetooth stopped. Waking is a full restart.
+
+| Load when off | Estimate | Notes |
+|---|---|---|
+| ESP32-C6 deep sleep, power button's pull-up on | about 10 µA | GPIO 3 is an LP pin, so its pull-up stays on and it can wake the chip |
+| ME6217 3.3 V regulator, quiescent | about 50 µA | On the board; always on while the battery is connected |
+| ST7789 panel in sleep mode | about 10–50 µA | Backlight pin held low through the sleep |
+| SD card, idle (deselected) | about 0.1–1.5 mA | Varies a lot by card; the biggest unknown. Chip select is held high so it stays deselected |
+| RGB LED on the board (dark) | about 0.5–1 mA | Addressable LEDs draw this even when off; it's on the board's 3V3 |
+| Battery-level divider (100k + 100k) | about 20 µA | |
+| GPS through the MOSFET | under 1 µA | 40 mA without the MOSFET |
+| Charger and protection board | about 5–10 µA | |
+| **Total** | **about 0.5–2.5 mA** | **Under the 5 mA target, to be measured** |
+
+At 2.5 mA a 5200 mAh pack lasts about 3 months switched off; at 1 mA, about 7 months. If the measurement comes out high, the SD card is the first suspect (try another card).
+
+**Behaviour:**
+
+- **Off:** hold the power button 3 s. "Switching off" shows, the logger writes a `power_off` event, cuts the GPS, sleeps the screen and goes into deep sleep. It waits for the button to be released first, so the release doesn't turn it straight back on.
+- **On:** press and hold about 1 s. The chip wakes on any press but goes back to sleep unless the button is still down after 1 s, so a knock in a bag doesn't turn it on. A `power_on` event follows the `boot` event.
+- **A button stuck down** (squashed in a bag): the logger sleeps on a one-minute timer and checks again, instead of waking over and over.
+- **Short press while on:** the details page, like BOOT (which will be inside the box).
+- **Plugging in the battery** turns it on, as before.
+- **Auto-off:** on battery, with no movement, no button and no phone for 2 hours (`AUTO_OFF_MS`), it switches itself off, after a one-minute countdown on screen that any button cancels. It's not active on USB or the charger. Anchored for more than 2 hours without a catch, press the power button when the countdown shows (or raise `AUTO_OFF_MS`).
+- **Low battery:** the safe shutdown (`BATT_SHUTDOWN_MV`, off for now) uses the same off state. Turned on with a flat battery, it shows "Battery flat" for 3 s and sleeps again.
+- **Charging:** with the TP4056 build, the logger no longer needs switching off with a hard switch to charge: off, it draws far less than the charger's 100 mA "full" threshold, so the charge finishes normally.
+
+**Keep a hard switch?** Recommended: a small switch inside the box, in the battery wire, for storage and as a reset if the firmware ever hangs. Nothing else can restart a hung logger in a sealed box. Day to day, it stays on.
+
+**Wiring:** a momentary push button between **GPIO 3** (header IO3, U2 pin 16) and **GND**. No resistor: the internal pull-up is used, and kept on through deep sleep. For the box, a waterproof panel-mount momentary button (IP67, normally open).
 
 ## Safety
 
@@ -257,7 +292,7 @@ In order of likely payoff, to be confirmed with the power meter:
 2. **GPS power saving.** The NEO-7M draws about 40 mA tracking continuously. u-blox's power save mode, or fewer fixes while the boat is stationary (the logger only writes a point a minute then), could roughly halve that.
 3. **Let the CPU sleep** between GPS sentences (ESP-IDF automatic light sleep) instead of spinning at 80 MHz. Needs care so no GPS bytes are lost on the UART.
 4. **Bluetooth:** it's already off in Logging mode and only starts in Transfer. Shut the radio down fully when leaving Transfer, too.
-5. **Low-power state: decided 2026-11-25, a hard power switch.** Off means the switch is off, with no soft-off or sleep state. The cost is a GPS fix to wait for each time it's switched on. **Added 2026-12-01:** a MOSFET switch on the GPS's supply, so the low-battery shutdown can turn the GPS off too (see [GPS power switch](#gps-power-switch)).
+5. **Low-power state: decided 2026-11-25, a hard power switch.** Off means the switch is off, with no soft-off or sleep state. The cost is a GPS fix to wait for each time it's switched on. **Changed 2026-12-01:** always connected, with a [soft power-off](#soft-power-off) on a power button (under 5 mA off), made possible by a MOSFET switch on the GPS's supply ([GPS power switch](#gps-power-switch)). A hard switch stays inside the box for storage and as a reset.
 
 ## Firmware hooks
 
@@ -272,9 +307,10 @@ The battery reading is in (`src/battery.cpp`, PR #1). What happens at low batter
 #define PIN_GPS_POWER         23     // MOSFET gate: LOW = GPS on
 ```
 
-- **Shutdown:** on battery at or below `BATT_SHUTDOWN_MV` for a minute, the logger writes a `shutdown` event, **turns the GPS off** (and sets its UART pins to inputs), turns the **backlight off**, and puts the ESP32 into **deep sleep** with no wake source. Only cycling the power switch starts it again. The draw left is the chip in deep sleep, the 3V3 regulator's quiescent current and the battery divider: well under 1 mA, against about 40 mA with the GPS left on.
+- **Shutdown:** on battery at or below `BATT_SHUTDOWN_MV` for a minute, the logger does a [soft power-off](#soft-power-off) with the reason `low battery <mV> mV`: GPS off (UART pins as inputs), screen asleep, backlight off, deep sleep. The power button wakes it, and if the battery is still flat it says so and sleeps again.
 - **The limit is off (0) for now** (decided 2026-11-30): the logger runs until it browns out, so the power stream shows the whole run and the app can learn the battery curve. The original plan was 3300 mV. Once a few runs are logged, set `BATT_SHUTDOWN_MV` to a safe value; the GPS switch is what makes that shutdown actually save the cells.
 - **Even with the limit off,** the switch helps at brown-out: when the chip resets, GPIO 23 lets go and the pull-up turns the GPS off. It may come back on each time the chip restarts, though, so a brown-out can turn into a reset loop that keeps draining the cells. A shutdown limit avoids that.
+- **Power button and auto-off:** see [Soft power-off](#soft-power-off) (`PIN_POWER_BUTTON`, `POWER_OFF_HOLD_MS`, `POWER_ON_HOLD_MS`, `AUTO_OFF_MS`).
 - **Console:** `status` shows `GPS power: on/OFF`, and `gps off` / `gps on` switch it by hand, for measuring the GPS's share of the current on the bench.
 
 ## Bench results

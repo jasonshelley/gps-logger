@@ -601,4 +601,40 @@ void refreshTransfer(uint32_t) {
   setText(s_lastMsgLabel, st.lastMsg);
 }
 
+// ---- Notice (power) ----
+
+static lv_obj_t* s_notice = nullptr;
+static lv_obj_t* s_noticeLine1 = nullptr;
+static lv_obj_t* s_noticeLine2 = nullptr;
+
+void showNotice(const char* line1, const char* line2) {
+  if (!s_notice) {
+    s_notice = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_notice, LCD_WIDTH, LCD_HEIGHT);
+    lv_obj_set_pos(s_notice, 0, 0);
+    lv_obj_set_style_radius(s_notice, 25, 0);
+    lv_obj_set_style_bg_color(s_notice, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(s_notice, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_notice, 3, 0);
+    lv_obj_set_style_border_color(s_notice, palette(LV_PALETTE_ORANGE), 0);
+    lv_obj_set_style_pad_all(s_notice, 0, 0);
+    lv_obj_clear_flag(s_notice, LV_OBJ_FLAG_SCROLLABLE);
+    s_noticeLine1 = makeLabel(s_notice, &lv_font_montserrat_24, LV_ALIGN_CENTER, 0, -20, "");
+    s_noticeLine2 = makeLabel(s_notice, &lv_font_montserrat_16, LV_ALIGN_CENTER, 0, 24, "");
+    lv_obj_t* lines[] = {s_noticeLine1, s_noticeLine2};
+    for (lv_obj_t* l : lines) {
+      lv_obj_set_width(l, LCD_WIDTH - 20);
+      lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+      lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    }
+  }
+  setText(s_noticeLine1, line1);
+  setText(s_noticeLine2, line2 ? line2 : "");
+  setHidden(s_notice, false);
+}
+
+void hideNotice() {
+  if (s_notice) setHidden(s_notice, true);
+}
+
 }  // namespace ui

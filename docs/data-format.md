@@ -85,7 +85,8 @@ Firmware a0e22d2 (the first stream firmware) wrote rows without a button (`boot`
 | `catch` | A catch button pressed (Logging mode only) | empty |
 | `undo` | A catch button held 2 s | The catch it cancels: `catch <boot>:<uptime_ms>` of that catch row. Migrated undos say `catch <time_utc>`, or nothing when that catch had no time (then it's the person's latest catch) |
 | `migrated` | After copying old logs into the streams | `files N track N catches N undos N skipped N` |
-| `shutdown` | The battery stayed below the safe limit (off for now, see `BATT_SHUTDOWN_MV`) | `battery <mV> mV` |
+| `power_off` | Soft power-off: the power button held 3 s, auto-off, or a low battery | Why: `power button`, `no movement for 120 min`, `low battery <mV> mV` (below `BATT_SHUTDOWN_MV`, off for now) or `battery flat` (turned on below it) |
+| `power_on` | Turned on with the power button (straight after `boot`). A `boot` without it is the battery being plugged in, a reset or a crash | `button` |
 
 An undo cancels exactly one catch; the catch row stays. Catches are only ever undone within the same trip on the logger (since power-on or the last Transfer mode).
 
@@ -124,7 +125,7 @@ Each person has a **permanent id**. A catch row records the button, the id and t
 
 ## The screen's trip
 
-The trip on the logger's screen starts at power-on and ends on entering Transfer mode; going back to Logging starts a new one. It lives in RAM only and is never rebuilt from the card. The app works out its own trips from the streams.
+The trip on the logger's screen starts at power-on (the power button or plugging in the battery) and ends on entering Transfer mode or switching off; going back to Logging starts a new one. It lives in RAM only and is never rebuilt from the card. The app works out its own trips from the streams.
 
 ## Migration from the old logs
 

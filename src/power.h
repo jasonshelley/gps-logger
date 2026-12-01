@@ -1,0 +1,25 @@
+#pragma once
+// Soft power-off (docs/battery-poc.md, "Soft power-off").
+//
+// Off means: the GPS cut by its MOSFET, the screen asleep with the backlight
+// off, Bluetooth stopped, and the chip in deep sleep. The power button
+// (PIN_POWER_BUTTON) wakes it; plugging in the battery starts it as usual.
+// Waking from deep sleep is a full restart, so "on" is just setup() again.
+
+namespace power {
+
+// Call first thing in setup(), before anything else is started. After a wake
+// by the power button, goes straight back to sleep unless the button is still
+// held POWER_ON_HOLD_MS later.
+void checkWake();
+
+// True when this start was the power button turning the logger on (not the
+// battery being plugged in, a reset or a crash).
+bool wokeByButton();
+
+// Switches off: logs a "power_off" event with 'why' (no commas), shows
+// "Switching off", powers down the GPS, Bluetooth and screen, waits for the
+// power button to be released, and sleeps. Never returns.
+[[noreturn]] void off(const char* why);
+
+}  // namespace power

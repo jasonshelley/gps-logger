@@ -37,6 +37,9 @@ void logMode(bool transfer, uint32_t nowMs);
 // Logs who is on each button now (after the app or the console changed it).
 void logAnglers(uint32_t nowMs);
 
+// millis() when the movement rule last confirmed a move; 0 if none since boot.
+uint32_t lastMoveMs();
+
 // Logs any other event, e.g. the migration's summary. 'detail' may not hold commas.
 void logEvent(const char* type, const char* detail, uint32_t nowMs);
 
