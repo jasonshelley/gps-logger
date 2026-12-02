@@ -28,50 +28,63 @@ class TransferException implements Exception {
   String toString() => message;
 }
 
-class ReceivedFile {
-  const ReceivedFile(this.name, this.bytes, this.crc);
-  final String name;
+/// One piece of a segment, received and checked against SEGMENT_END.
+class ReceivedPiece {
+  const ReceivedPiece(this.stream, this.day, this.offset, this.bytes, this.crc);
+  final LogStream stream;
+  final int day;
+
+  /// Where [bytes] start in the segment.
+  final int offset;
   final Uint8List bytes;
   final int crc;
+
+  /// Where the piece ends in the segment: what ACK names.
+  int get end => offset + bytes.length;
 }
 
-/// Reassembles one file from DATA messages and checks it against END.
-class FileReceiver {
-  FileReceiver(this.name, this.size) : _buf = Uint8List(size);
+/// Reassembles one piece from DATA messages and checks it against SEGMENT_END.
+class PieceReceiver {
+  PieceReceiver(this.segment) : _buf = Uint8List(segment.length);
 
-  final String name;
-  final int size;
+  final SegmentEvent segment;
   final Uint8List _buf;
   int received = 0;
   String? error;
 
-  /// Adds one DATA chunk. Chunks must arrive in order with no gaps.
+  int get size => segment.length;
+
+  /// Adds one DATA chunk. Chunks must arrive in order with no gaps; [offset]
+  /// is the position in the segment.
   void add(int offset, Uint8List bytes) {
     if (error != null) return;
-    if (offset != received) {
-      error = 'Data out of order at $offset (expected $received)';
+    final at = offset - segment.offset;
+    if (at != received) {
+      error = 'Data out of order at $offset (expected ${segment.offset + received})';
       return;
     }
-    if (offset + bytes.length > size) {
-      error = 'More data than the file size';
+    if (at + bytes.length > size) {
+      error = 'More data than the piece size';
       return;
     }
-    _buf.setRange(offset, offset + bytes.length, bytes);
+    _buf.setRange(at, at + bytes.length, bytes);
     received += bytes.length;
   }
 
-  /// Checks the finished file against END. Throws on any mismatch.
-  ReceivedFile finish(EndEvent end) {
+  /// Checks the finished piece against SEGMENT_END. Throws on any mismatch.
+  ReceivedPiece finish(SegmentEndEvent end) {
     if (error != null) throw TransferException(error!);
-    if (received != end.size || end.size != size) {
-      throw TransferException('Got $received of ${end.size} bytes');
+    if (end.stream != segment.stream || end.day != segment.day) {
+      throw TransferException('The logger ended a different piece');
+    }
+    if (received != size || end.end != segment.offset + size) {
+      throw TransferException('Got $received of $size bytes');
     }
     final crc = Crc32.of(_buf);
     if (crc != end.crc) {
-      throw TransferException(
-          'CRC mismatch: logger ${Crc32.hex(end.crc)}, phone ${Crc32.hex(crc)}');
+      throw TransferException('CRC mismatch: logger ${Crc32.hex(end.crc)}, phone ${Crc32.hex(crc)}');
     }
-    return ReceivedFile(name, _buf, crc);
+    return ReceivedPiece(segment.stream, segment.day, segment.offset, _buf, crc);
   }
 }
 
@@ -93,8 +106,6 @@ class LoggerSession {
   final Duration stallTimeout;
   late final StreamSubscription<Uint8List> _sub;
   final _waiters = <_Waiter>[];
-  List<FileEvent>? _listing;
-  FileReceiver? _receiver;
   DateTime _lastDataAt = DateTime.now();
   void Function(int received, int total)? _onProgress;
   bool _closed = false;
@@ -102,6 +113,10 @@ class LoggerSession {
 
   int chunkSize = 15;
   int version = 0;
+  List<StreamEvent>? _streams;
+  List<PersonEvent>? _persons;
+  PieceReceiver? _receiver;
+  bool _expectSegment = false;
 
   void _onMessage(Uint8List bytes) {
     final LoggerEvent evt;
@@ -118,9 +133,18 @@ class LoggerSession {
       _onProgress?.call(r.received, r.size);
       return;
     }
-    if (evt is FileEvent && _listing != null) {
-      _listing!.add(evt);
+    if (evt is SegmentEvent && _expectSegment) {
+      _expectSegment = false;
+      _receiver = PieceReceiver(evt);
+      _lastDataAt = DateTime.now();
+    }
+    if (evt is StreamEvent && _streams != null) {
+      _streams!.add(evt);
       return;
+    }
+    if (evt is PersonEvent && _persons != null) {
+      _persons!.add(evt);
+      if (_persons!.length < evt.count) return; // the last one completes the request
     }
     for (final w in List.of(_waiters)) {
       if (w.test(evt)) {
@@ -179,10 +203,10 @@ class LoggerSession {
     }
   }
 
-  /// Sends [cmd] and waits for the first reply matching [test].
+  /// Sends [cmd] and waits for the first reply matching [test] or an ERROR.
   Future<LoggerEvent> _request(
       Uint8List cmd, bool Function(LoggerEvent) test, Duration timeout, String what) async {
-    final w = _waitFor(test, timeout, what);
+    final w = _waitFor((e) => test(e) || e is ErrorEvent, timeout, what);
     try {
       await _send(cmd);
     } catch (_) {
@@ -195,45 +219,59 @@ class LoggerSession {
     return e;
   }
 
-  static Never _throwError(ErrorEvent e) =>
-      throw TransferException(e.message, retryable: e.code == 4 || e.code == 6, loggerError: e.code);
+  static Never _throwError(ErrorEvent e) => throw TransferException(e.message,
+      retryable: e.code == 4 || e.code == 6 || e.code == 7, loggerError: e.code);
 
-  Future<HelloEvent> hello() async {
-    final h = await _request(encodeHello(), (e) => e is HelloEvent || e is ErrorEvent,
-        const Duration(seconds: 5), 'the logger to say hello') as HelloEvent;
+  /// Says hello with this phone's id. Throws if the logger is older than v5.
+  Future<HelloEvent> hello(Uint8List phoneId) async {
+    final h = await _request(encodeHello(phoneId), (e) => e is HelloEvent, const Duration(seconds: 5),
+        'the logger to say hello') as HelloEvent;
     version = h.version;
     chunkSize = h.chunk;
+    if (h.version < protocolVersion) {
+      throw TransferException(
+          'The logger\'s firmware is too old for this app (protocol ${h.version}, needs $protocolVersion). '
+          'Update the logger first.',
+          retryable: false);
+    }
     return h;
   }
 
-  Future<List<FileEvent>> list() async {
-    _listing = [];
+  /// What the logger has for each stream, and how much this phone is missing.
+  Future<List<StreamEvent>> status() async {
+    _streams = [];
     try {
-      await _request(encodeList(), (e) => e is ListEndEvent || e is ErrorEvent,
-          const Duration(seconds: 10), 'the file list');
-      return List.of(_listing!);
+      await _request(encodeStatus(), (e) => e is StatusEndEvent, const Duration(seconds: 15), 'the logger\'s status');
+      return List.of(_streams!);
     } finally {
-      _listing = null;
+      _streams = null;
     }
   }
 
-  /// Downloads one file and checks its size and CRC-32.
-  Future<ReceivedFile> get(String name, {void Function(int received, int total)? onProgress}) async {
+  /// Asks for the next piece. Returns null when this phone has everything.
+  Future<ReceivedPiece?> syncPiece({void Function(int received, int total)? onProgress}) async {
     Timer? watchdog;
     try {
-      final begin = _waitFor((e) => (e is BeginEvent && e.name == name) || e is ErrorEvent,
-          const Duration(seconds: 10), 'the logger to start sending').completer.future;
-      // Listen for END before asking, so a tiny file can't finish first.
-      final end =
-          _waitFor((e) => e is EndEvent || e is ErrorEvent, Duration.zero, 'END').completer.future;
-      await _send(encodeGet(name));
-      final b = await begin;
-      if (b is ErrorEvent) _throwError(b);
-      b as BeginEvent;
-      _receiver = FileReceiver(name, b.size);
+      // The logger may scan its card first: allow a while for the first reply.
+      final first = _waitFor((e) => e is SegmentEvent || e is SyncDoneEvent || e is ErrorEvent,
+          const Duration(seconds: 20), 'the logger to start sending').completer.future;
+      // Listen for the end before asking, so a tiny piece can't finish first.
+      final end = _waitFor((e) => e is SegmentEndEvent || e is ErrorEvent, Duration.zero, 'SEGMENT_END')
+          .completer
+          .future;
+      // _onMessage sets up the receiver the moment SEGMENT arrives, before any DATA.
+      _expectSegment = true;
       _onProgress = onProgress;
       _lastDataAt = DateTime.now();
-      onProgress?.call(0, b.size);
+      await _send(encodeSync());
+      final f = await first;
+      if (f is ErrorEvent) _throwError(f);
+      if (f is SyncDoneEvent) {
+        _dropWaiters();
+        return null;
+      }
+      final seg = f as SegmentEvent;
+      onProgress?.call(_receiver?.received ?? 0, seg.length);
 
       final stalled = Completer<LoggerEvent>();
       watchdog = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -243,9 +281,9 @@ class LoggerSession {
       });
       final e = await Future.any([end, stalled.future]);
       if (e is ErrorEvent) _throwError(e);
-      return _receiver!.finish(e as EndEvent);
+      return _receiver!.finish(e as SegmentEndEvent);
     } catch (e) {
-      // Stop the logger sending, and drop the END waiter for this file.
+      // Stop the logger sending, and drop the waiters for this piece.
       _dropWaiters();
       if (!_closed) {
         try {
@@ -255,46 +293,68 @@ class LoggerSession {
       rethrow;
     } finally {
       watchdog?.cancel();
+      _expectSegment = false;
       _receiver = null;
       _onProgress = null;
     }
   }
 
-  /// Tells the logger the file arrived intact, so it moves it to /uploaded.
-  Future<void> confirm(String name, int crc) async {
-    await _request(encodeConfirm(crc, name), (e) => (e is ConfirmedEvent && e.name == name) || e is ErrorEvent,
-        const Duration(seconds: 30), 'the logger to confirm');
+  /// Tells the logger [piece] is checked and saved, so it records it in this
+  /// phone's upload log.
+  Future<void> ack(ReceivedPiece piece) async {
+    await _request(
+        encodeAck(piece.stream, piece.day, piece.end, piece.crc),
+        (e) => e is AckedEvent && e.stream == piece.stream && e.day == piece.day && e.end == piece.end,
+        const Duration(seconds: 15),
+        'the logger to record the data');
   }
 
-  /// Reads the logger's trip meter (protocol v2).
-  Future<MeterEvent> meter() async => await _request(encodeMeter(), (e) => e is MeterEvent || e is ErrorEvent,
-      const Duration(seconds: 10), 'the trip meter') as MeterEvent;
+  /// Makes the logger send these days again at the next sync.
+  Future<int> fetch(Set<LogStream> streams, int fromDay, int toDay) async {
+    final e = await _request(encodeFetch(streams, fromDay, toDay), (e) => e is FetchedEvent,
+        const Duration(seconds: 15), 'the logger to reset its upload log') as FetchedEvent;
+    return e.segments;
+  }
 
-  /// Tells the logger its trip meter counts from [reset] (protocol v2). It
-  /// rebuilds the meter from its logs before answering, so allow a while.
-  Future<MeterEvent> meterReset(DateTime reset) async => await _request(
-      encodeMeterReset(reset.toUtc().millisecondsSinceEpoch ~/ 1000),
-      (e) => e is MeterEvent || e is ErrorEvent,
-      const Duration(seconds: 30),
-      'the logger to reset its trip meter') as MeterEvent;
+  Future<InfoEvent> info() async =>
+      await _request(encodeInfo(), (e) => e is InfoEvent, const Duration(seconds: 10), 'the logger\'s info')
+          as InfoEvent;
 
-  /// Erases the logger's log files (protocol v3), then reads the meter it
-  /// sends at zero. Deleting files on the card can take a while.
-  Future<(ErasedEvent, MeterEvent)> eraseLogs() async {
-    const wait = Duration(seconds: 60);
-    // The METER comes straight after ERASED: listen for it before sending.
-    final meterW = _waitFor((e) => e is MeterEvent, wait, 'the trip meter after erasing');
-    final ErasedEvent erased;
+  /// Who is on each button.
+  Future<List<PersonEvent>> anglers() => _collectPersons(encodeGetAnglers(), 'the anglers');
+
+  /// Sets who is on each button, in button order, and returns the logger's
+  /// list afterwards (with the ids it gave anyone new). Each entry is
+  /// (person id or 0, name, colour).
+  Future<List<PersonEvent>> setAnglers(List<(int, String, int)> people) async {
+    if (people.isEmpty || people.length > maxAnglers) throw ArgumentError('1 to $maxAnglers anglers');
+    final n = people.length;
+    _persons = [];
     try {
-      erased = await _request(encodeEraseLogs(), (e) => e is ErasedEvent || e is ErrorEvent, wait,
-          'the logger to erase its files') as ErasedEvent;
-    } catch (_) {
-      meterW.timer?.cancel();
-      _waiters.remove(meterW);
-      rethrow;
+      final w = _waitFor((e) => e is PersonEvent || e is ErrorEvent, const Duration(seconds: 15),
+          'the logger to save the anglers');
+      for (var i = 0; i < n; i++) {
+        final (id, name, colour) = people[i];
+        await _send(encodeSetPerson(i, n, colour, id, name));
+        // A bad entry is refused straight away; don't send the rest.
+        if (w.completer.isCompleted) break;
+      }
+      final e = await w.completer.future;
+      if (e is ErrorEvent) _throwError(e);
+      return List.of(_persons!)..sort((a, b) => a.index.compareTo(b.index));
+    } finally {
+      _persons = null;
     }
-    final meter = await meterW.completer.future as MeterEvent;
-    return (erased, meter);
+  }
+
+  Future<List<PersonEvent>> _collectPersons(Uint8List cmd, String what) async {
+    _persons = [];
+    try {
+      await _request(cmd, (e) => e is PersonEvent, const Duration(seconds: 10), what);
+      return List.of(_persons!)..sort((a, b) => a.index.compareTo(b.index));
+    } finally {
+      _persons = null;
+    }
   }
 
   void dispose() {

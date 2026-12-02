@@ -1,14 +1,19 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../ble/protocol.dart';
+import '../core/catch_events.dart';
 import '../core/geo.dart';
 import '../core/log_csv.dart';
 import '../core/meter.dart';
 import '../core/move_meter.dart';
+import '../core/streams.dart';
+import '../sync/logger_session.dart' show ReceivedPiece;
 import '../core/trips.dart';
 
 class Trip {
@@ -239,16 +244,17 @@ class Repository {
 
   /// Settings that are data rather than preferences: "Erase all data"
   /// removes these and keeps every other setting.
-  static const _dataSettings = [_meterResetKey, _meterPendingKey];
+  static const _dataSettings = [_phoneIdKey, _meterResetKey, 'meter_reset_pending_ms'];
 
   /// Deletes everything synced or added to this phone: trips (real and
-  /// sample), points, catches, received files and their copies on disk,
-  /// cached conditions, the trip meter's reset and any reset still queued for
-  /// the logger. The app is left as it was on first run. Other settings are
-  /// kept. Photos stay in the gallery; nothing is sent to the logger.
+  /// sample), points, catches, events, power readings, received data and its
+  /// copies on disk, and cached conditions. This phone also gets a new phone
+  /// id, so the next sync brings the logger's whole history across again.
+  /// The anglers and other settings are kept. Photos stay in the gallery;
+  /// nothing on the logger changes.
   Future<void> eraseAll() async {
     await db.transaction((txn) async {
-      for (final t in ['trip_conditions', 'trips', 'catches', 'points', 'files']) {
+      for (final t in ['trip_conditions', 'trips', 'catches', 'points', 'files', 'events', 'power', 'segments']) {
         await txn.delete(t);
       }
       await txn.delete('settings',
@@ -285,11 +291,6 @@ class Repository {
     ];
     _previewCache[key] = out;
     return out;
-  }
-
-  Future<void> markConfirmed(String name, int crc) async {
-    await db.update('files', {'confirmed_at': DateTime.now().millisecondsSinceEpoch},
-        where: 'name = ? AND crc = ?', whereArgs: [name, crc]);
   }
 
   /// Recomputes the trips table from all points and catches. Trips whose time
@@ -403,21 +404,16 @@ class Repository {
   Future<int> fileCount() async =>
       Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM files')) ?? 0;
 
+  /// When data last arrived from the logger (sample trips don't count).
   Future<DateTime?> lastSync() async {
-    final v = Sqflite.firstIntValue(await db.rawQuery('SELECT MAX(received_at) FROM files'));
+    final v = Sqflite.firstIntValue(await db.rawQuery(
+        'SELECT MAX(t) FROM (SELECT MAX(received_at) AS t FROM files WHERE name NOT LIKE ? '
+        'UNION ALL SELECT MAX(updated_at) FROM segments)',
+        ['$samplePrefix%']));
     return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
   }
 
-  // --- Trip meter ---------------------------------------------------------
-  //
-  // Like a car's trip meter: catches, distance and time on the water since
-  // the last reset. The reset time (UTC) lives here, and the meter is worked
-  // out from the synced data, so a reset works with no logger in reach. The
-  // logger keeps its own copy of the meter for its screen; a reset made on
-  // the phone is queued and sent at the next sync, with this same time.
-
-  static const _meterResetKey = 'meter_reset_ms';
-  static const _meterPendingKey = 'meter_reset_pending_ms';
+  // ---- Settings ----
 
   Future<String?> _setting(String key) async {
     final r = await db.query('settings', where: 'key = ?', whereArgs: [key], limit: 1);
@@ -432,6 +428,14 @@ class Repository {
     }
   }
 
+  // --- Trip meter ---------------------------------------------------------
+  //
+  // Like a car's trip meter: catches, distance and time on the water since
+  // the last reset. It lives on this phone only and is worked out from the
+  // synced data. (The logger's screen has its own trip, from power-on.)
+
+  static const _meterResetKey = 'meter_reset_ms';
+
   DateTime? _utc(String? ms) =>
       ms == null ? null : DateTime.fromMillisecondsSinceEpoch(int.parse(ms), isUtc: true);
 
@@ -439,50 +443,13 @@ class Repository {
   /// counts everything).
   Future<DateTime?> meterResetAt() async => _utc(await _setting(_meterResetKey));
 
-  /// A reset made on the phone that the logger hasn't been told about yet.
-  Future<DateTime?> pendingMeterReset() async => _utc(await _setting(_meterPendingKey));
-
-  /// Resets the meter to zero now (or at [at]) and queues the reset for the logger.
+  /// Resets the meter to zero now (or at [at]).
   Future<DateTime> resetMeter({DateTime? at}) async {
-    // Whole seconds: the logger's clock and CSV times have no milliseconds.
+    // Whole seconds: the logger's times have no milliseconds.
     final ms = ((at ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000) * 1000;
-    await db.transaction((txn) async {
-      await _setSetting(txn, _meterResetKey, '$ms');
-      await _setSetting(txn, _meterPendingKey, '$ms');
-    });
+    await _setSetting(db, _meterResetKey, '$ms');
     _notify();
     return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
-  }
-
-  /// Takes the logger's reset time when the phone has none of its own (after
-  /// a reinstall, say). Nothing is queued: the logger already has it.
-  Future<void> adoptMeterReset(DateTime at) async {
-    await _setSetting(db, _meterResetKey, '${at.millisecondsSinceEpoch}');
-    _notify();
-  }
-
-  /// After the logger erased its files: its trip meter counts from [at] (its
-  /// clock), which becomes the phone's too, replacing any queued reset. If
-  /// the logger had no GPS time ([at] is null), the phone counts from now and
-  /// tells the logger at the next sync.
-  Future<DateTime> meterResetByLogger(DateTime? at) async {
-    if (at == null) return resetMeter();
-    await db.transaction((txn) async {
-      await _setSetting(txn, _meterResetKey, '${at.millisecondsSinceEpoch}');
-      await _setSetting(txn, _meterPendingKey, null);
-    });
-    _notify();
-    return at;
-  }
-
-  /// Called once the logger has accepted the reset sent at [sent]. A newer
-  /// reset made in the meantime stays queued.
-  Future<void> meterResetDelivered(DateTime sent) async {
-    final pending = await pendingMeterReset();
-    if (pending != null && pending.millisecondsSinceEpoch == sent.millisecondsSinceEpoch) {
-      await _setSetting(db, _meterPendingKey, null);
-      _notify();
-    }
   }
 
   /// The trip meter: everything since the last reset. A trip under way at the
@@ -565,4 +532,382 @@ class Repository {
         },
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
+
+  // ---- Logger data streams (protocol v5) ----------------------------------
+
+  static const _phoneIdKey = 'phone_id';
+  static const _buttonsKey = 'anglers_buttons';
+  static const _buttonsPendingKey = 'anglers_pending';
+
+  /// This phone's id for the logger's upload log: 16 random bytes, made once.
+  /// "Erase all data" makes a new one, so the logger sends everything again.
+  Future<Uint8List> phoneId() async {
+    final hex = await _setting(_phoneIdKey);
+    if (hex != null && hex.length == 32) {
+      return Uint8List.fromList([for (var i = 0; i < 32; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)]);
+    }
+    final rnd = Random.secure();
+    final id = Uint8List.fromList(List.generate(16, (_) => rnd.nextInt(256)));
+    await _setSetting(db, _phoneIdKey, id.map((b) => b.toRadixString(16).padLeft(2, '0')).join());
+    return id;
+  }
+
+  File _segmentFile(LogStream stream, int day) =>
+      File(p.join(logDir.path, 'streams', stream.name, day == 0 ? 'undated.csv' : '$day.csv'));
+
+  /// Stores a piece of a segment from the logger and reads its rows. Once
+  /// this returns, the piece is saved and may be acknowledged. Storing the
+  /// same piece twice is harmless.
+  Future<PieceResult> importPiece(ReceivedPiece piece) async {
+    final file = _segmentFile(piece.stream, piece.day);
+    await file.parent.create(recursive: true);
+    final seg = await db.query('segments',
+        where: 'stream = ? AND day = ?', whereArgs: [piece.stream.code, piece.day], limit: 1);
+    var parsed = seg.isEmpty ? 0 : seg.first['parsed'] as int;
+    final fileLen = await file.exists() ? await file.length() : 0;
+
+    // Write the bytes where they belong in the day's file.
+    final raf = await file.open(mode: FileMode.append);
+    try {
+      if (piece.offset > fileLen) {
+        // A gap (this phone's copy was lost): what's before it can't be read.
+        await raf.setPosition(fileLen);
+        await raf.writeFrom(Uint8List(piece.offset - fileLen)..fillRange(0, piece.offset - fileLen, 0x0A));
+      }
+      await raf.setPosition(piece.offset);
+      await raf.writeFrom(piece.bytes);
+      if (piece.offset == 0 && fileLen > piece.end) await raf.truncate(piece.end);
+      await raf.flush();
+    } finally {
+      await raf.close();
+    }
+    // Sent again from earlier (a FETCH): read it again from there.
+    if (piece.offset < parsed) parsed = piece.offset;
+
+    // Read whole rows from where reading stopped; a row cut at the piece's
+    // end waits for the next piece. Rows only ever start after a newline.
+    final all = await file.readAsBytes();
+    final lastNl = all.lastIndexOf(0x0A);
+    final upTo = lastNl < 0 ? 0 : lastNl + 1;
+    var from = parsed;
+    if (from > 0 && from < all.length && all[from - 1] != 0x0A) {
+      final nl = all.indexOf(0x0A, from);
+      from = nl < 0 ? upTo : nl + 1;
+    }
+    final text = from < upTo ? latin1.decode(all.sublist(from, upTo)) : '';
+    // The header, for a piece that starts mid-file.
+    final firstNl = all.indexOf(0x0A);
+    final header = firstNl > 0 ? latin1.decode(all.sublist(0, firstNl)) : '';
+    final lines = [if (from > 0 && Columns.isHeader(header)) header, ...text.split('\n')];
+
+    final result = PieceResult(piece.stream, piece.day, piece.bytes.length);
+    await db.transaction((txn) async {
+      switch (piece.stream) {
+        case LogStream.track:
+          final rows = readTrackRows(lines);
+          result.badRows = rows.bad;
+          final before = Sqflite.firstIntValue(await txn.rawQuery('SELECT COUNT(*) FROM points')) ?? 0;
+          final batch = txn.batch();
+          for (final pt in rows.rows) {
+            batch.insert('points', _pointRow(pt, null), conflictAlgorithm: ConflictAlgorithm.ignore);
+          }
+          await batch.commit(noResult: true);
+          result.newPoints = (Sqflite.firstIntValue(await txn.rawQuery('SELECT COUNT(*) FROM points')) ?? 0) - before;
+          result.times.addAll(rows.rows.map((e) => e.t));
+        case LogStream.events:
+          final rows = readEventRows(lines);
+          result.badRows = rows.bad;
+          final batch = txn.batch();
+          for (final e in rows.rows) {
+            batch.insert(
+                'events',
+                {
+                  'key': e.key,
+                  't': e.time?.millisecondsSinceEpoch,
+                  'boot': e.boot,
+                  'uptime_ms': e.uptimeMs,
+                  'type': e.type,
+                  'button': e.button,
+                  'person_id': e.personId,
+                  'name': e.name,
+                  'lat': e.lat,
+                  'lon': e.lon,
+                  'fix_age': e.fixAgeS,
+                  'detail': e.detail,
+                },
+                conflictAlgorithm: ConflictAlgorithm.ignore);
+          }
+          await batch.commit(noResult: true);
+          result.events = rows.rows.length;
+        case LogStream.power:
+          final rows = readPowerRows(lines);
+          result.badRows = rows.bad;
+          final batch = txn.batch();
+          for (final r in rows.rows) {
+            batch.insert(
+                'power',
+                {
+                  'boot': r.boot,
+                  'uptime_ms': r.uptimeMs,
+                  't': r.time?.millisecondsSinceEpoch,
+                  'mv': r.millivolts,
+                  'source': r.source,
+                  'mode': r.mode,
+                  'backlight': r.backlightPct,
+                },
+                conflictAlgorithm: ConflictAlgorithm.ignore);
+          }
+          await batch.commit(noResult: true);
+          result.power = rows.rows.length;
+      }
+      await txn.insert(
+          'segments',
+          {
+            'stream': piece.stream.code,
+            'day': piece.day,
+            'size': all.length,
+            'parsed': upTo,
+            'updated_at': DateTime.now().millisecondsSinceEpoch,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+    return result;
+  }
+
+  /// After a sync's pieces are stored: works out the catches from the events
+  /// and the people from the `anglers` events, then rebuilds the trips.
+  /// Returns the new catches and the trips touched.
+  Future<SyncedChanges> afterImport({Iterable<int> pointTimes = const []}) async {
+    await _learnPeople();
+    final catches = await refreshCatches();
+    final tripIds = await rebuildTrips();
+    final times = [...pointTimes, ...catches.added.map((c) => c.time?.millisecondsSinceEpoch).whereType<int>()];
+    final touched = <int>{};
+    if (times.isNotEmpty) {
+      final trips = await this.trips();
+      for (final t in times) {
+        for (final trip in trips) {
+          if (trip.stats.contains(t)) {
+            touched.add(trip.id);
+            break;
+          }
+        }
+      }
+    }
+    assert(tripIds.containsAll(touched));
+    _previewCache.clear();
+    _notify();
+    return SyncedChanges(
+      newCatches: catches.added.length,
+      undatedCatches: catches.added.where((c) => c.time == null).length,
+      undoneCatches: catches.removed,
+      tripIds: touched,
+    );
+  }
+
+  Future<List<LogEvent>> _events({List<String>? types}) async => [
+        for (final r in await db.query('events',
+            where: types == null ? null : 'type IN (${List.filled(types.length, '?').join(', ')})',
+            whereArgs: types,
+            orderBy: 'id'))
+          LogEvent(
+            key: r['key'] as String,
+            time: r['t'] == null ? null : DateTime.fromMillisecondsSinceEpoch(r['t'] as int, isUtc: true),
+            boot: r['boot'] as int?,
+            uptimeMs: r['uptime_ms'] as int?,
+            type: r['type'] as String,
+            button: r['button'] as int?,
+            personId: r['person_id'] as int?,
+            name: r['name'] as String?,
+            lat: (r['lat'] as num?)?.toDouble(),
+            lon: (r['lon'] as num?)?.toDouble(),
+            fixAgeS: r['fix_age'] as int?,
+            detail: r['detail'] as String,
+          )
+      ];
+
+  /// Brings the catches table in line with the events: adds new catches,
+  /// dates ones whose boot got GPS time later, renames them after their
+  /// person, and removes undone ones. Catches from older syncs (protocol v4
+  /// and before) are kept, and a migrated copy of one isn't added twice.
+  Future<({List<DerivedCatch> added, int removed})> refreshCatches() async {
+    final derived = deriveCatches(await _events(types: ['catch', 'undo', 'clock']));
+    final names = {for (final p in await people()) p.id: p.name};
+    final existing = {
+      for (final r in await db.query('catches', where: 'event_key IS NOT NULL')) r['event_key'] as String: r
+    };
+    final added = <DerivedCatch>[];
+    var removed = 0;
+    await db.transaction((txn) async {
+      final want = <String>{};
+      for (final c in derived) {
+        want.add(c.key);
+        final angler = (c.personId != null ? names[c.personId] : null) ?? c.name;
+        final row = {
+          't': c.time?.millisecondsSinceEpoch,
+          'angler': angler,
+          'lat': c.lat,
+          'lon': c.lon,
+          'fix_age': c.fixAgeS,
+          'event_key': c.key,
+          'person_id': c.personId,
+          'button': c.button,
+        };
+        final old = existing[c.key];
+        if (old != null) {
+          if (old['t'] != row['t'] || old['angler'] != angler || old['person_id'] != c.personId) {
+            await txn.update('catches', row, where: 'id = ?', whereArgs: [old['id']]);
+          }
+          continue;
+        }
+        // The same catch from an older sync (same time and angler): adopt it.
+        if (c.time != null) {
+          final same = await txn.query('catches',
+              where: 't = ? AND angler = ? AND event_key IS NULL',
+              whereArgs: [c.time!.millisecondsSinceEpoch, angler],
+              limit: 1);
+          if (same.isNotEmpty) {
+            await txn.update('catches', row, where: 'id = ?', whereArgs: [same.first['id']]);
+            continue;
+          }
+        }
+        final id = await txn.insert('catches', row, conflictAlgorithm: ConflictAlgorithm.ignore);
+        if (id != 0) added.add(c);
+      }
+      for (final e in existing.entries) {
+        if (want.contains(e.key)) continue;
+        await txn.delete('catches', where: 'id = ?', whereArgs: [e.value['id']]);
+        removed++;
+      }
+    });
+    return (added: added, removed: removed);
+  }
+
+  // ---- Anglers ----
+
+  /// Everyone the logger or this phone has known, by permanent person id.
+  Future<List<Person>> people() async => [
+        for (final r in await db.query('people', orderBy: 'id'))
+          Person(r['id'] as int, r['name'] as String, r['colour'] as int)
+      ];
+
+  /// Who is on each button, in button order: the list waiting to go to the
+  /// logger if there is one, otherwise the logger's latest. Empty before the
+  /// first sync.
+  Future<List<Person>> buttons() async {
+    final raw = await _setting(_buttonsPendingKey) ?? await _setting(_buttonsKey);
+    if (raw == null) return [];
+    return [for (final m in jsonDecode(raw) as List) Person.fromJson(m as Map<String, Object?>)];
+  }
+
+  /// A change to the buttons made on this phone, not yet on the logger.
+  Future<bool> buttonsPending() async => await _setting(_buttonsPendingKey) != null;
+
+  /// Sets who is on each button. It goes to the logger at the next sync.
+  /// Someone new has id 0 until the logger gives them one.
+  Future<void> setButtons(List<Person> list) async {
+    await _setSetting(db, _buttonsPendingKey, jsonEncode([for (final p in list) p.toJson()]));
+    _notify();
+  }
+
+  /// The logger's anglers, as it reported them in a sync. Clears a pending
+  /// change once the logger has it.
+  Future<void> anglersFromLogger(List<PersonEvent> list, {bool delivered = false}) async {
+    final buttons = [for (final e in list) Person(e.personId, e.name, e.colour)];
+    final renamed = await db.transaction((txn) async {
+      var renamed = false;
+      for (final p in buttons) {
+        final old = await txn.query('people', where: 'id = ?', whereArgs: [p.id]);
+        if (old.isNotEmpty && old.first['name'] != p.name) renamed = true;
+        await txn.insert('people', {'id': p.id, 'name': p.name, 'colour': p.colour},
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      await _setSetting(txn, _buttonsKey, jsonEncode([for (final p in buttons) p.toJson()]));
+      if (delivered) await _setSetting(txn, _buttonsPendingKey, null);
+      return renamed;
+    });
+    if (renamed) await _renameCatches();
+    _notify();
+  }
+
+  /// People from `anglers` events: anyone not yet known (an older name never
+  /// overwrites a newer one, since events are read in order and the logger's
+  /// own list in [anglersFromLogger] wins).
+  Future<void> _learnPeople() async {
+    final known = {for (final p in await people()) p.id};
+    final seen = <int, (String, int)>{};
+    for (final e in await _events(types: ['anglers'])) {
+      for (final a in parseAnglersDetail(e.detail)) {
+        final colour = loggerColourNames.indexOf(a.colour);
+        seen[a.personId] = (a.name, colour < 0 ? 0 : colour);
+      }
+    }
+    final batch = db.batch();
+    seen.forEach((id, v) {
+      if (!known.contains(id)) batch.insert('people', {'id': id, 'name': v.$1, 'colour': v.$2});
+    });
+    await batch.commit(noResult: true);
+  }
+
+  /// After a rename: every catch takes its person's current name.
+  Future<void> _renameCatches() async {
+    await db.execute('UPDATE catches SET angler = (SELECT name FROM people WHERE people.id = catches.person_id) '
+        'WHERE person_id IN (SELECT id FROM people)');
+    await db.delete('trips'); // their catch counts are by name
+    await rebuildTrips();
+    _previewCache.clear();
+  }
+
+  Map<String, Object?> _pointRow(TrackPoint pt, int? fileId) => {
+        't': pt.t,
+        'lat': pt.lat,
+        'lon': pt.lon,
+        'alt': pt.altM,
+        'speed': pt.speedKmh,
+        'course': pt.courseDeg,
+        'hdop': pt.hdop,
+        'sats': pt.sats,
+        'file_id': fileId,
+      };
+}
+
+/// Someone who fishes: the logger's permanent person id (0 for someone new
+/// the logger hasn't given an id yet), their name and logger colour number.
+class Person {
+  const Person(this.id, this.name, this.colour);
+  final int id;
+  final String name;
+  final int colour;
+
+  Map<String, Object?> toJson() => {'id': id, 'name': name, 'colour': colour};
+  factory Person.fromJson(Map<String, Object?> m) => Person(m['id'] as int, m['name'] as String, m['colour'] as int);
+}
+
+/// What one piece added.
+class PieceResult {
+  PieceResult(this.stream, this.day, this.bytes);
+  final LogStream stream;
+  final int day;
+  final int bytes;
+  int newPoints = 0;
+  int events = 0;
+  int power = 0;
+  int badRows = 0;
+
+  /// Times of the track points read, to find the trips they're in.
+  final List<int> times = [];
+}
+
+/// What a sync changed, once the catches and trips were worked out.
+class SyncedChanges {
+  const SyncedChanges({
+    required this.newCatches,
+    required this.undatedCatches,
+    required this.undoneCatches,
+    required this.tripIds,
+  });
+  final int newCatches;
+  final int undatedCatches;
+  final int undoneCatches;
+  final Set<int> tripIds;
 }

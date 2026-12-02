@@ -5,12 +5,16 @@
 #include <SD.h>
 #include <freertos/queue.h>
 
+#include <vector>
+
 #include "anglers.h"
-#include "config.h"
 #include "clock.h"
+#include "config.h"
 #include "crc32.h"
+#include "datalog.h"
+#include "fw_version.h"
 #include "storage.h"
-#include "track_logger.h"
+#include "syncstore.h"
 #include "trip_meter.h"
 
 namespace bletx {
@@ -20,53 +24,53 @@ static const char* kServiceUuid = "1f5f0001-56c8-49fb-9d0c-055269d0a2e3";
 static const char* kRxUuid = "1f5f0002-56c8-49fb-9d0c-055269d0a2e3";  // phone -> device (write)
 static const char* kTxUuid = "1f5f0003-56c8-49fb-9d0c-055269d0a2e3";  // device -> phone (notify)
 
-// v2 added METER and METER_RESET; v3 added ERASE_LOGS. Earlier messages are unchanged.
-static const uint8_t kProtocolVersion = 4;
-
-// ERASE_LOGS must carry these four bytes, "ERAS", so a stray write can't erase anything.
-static const uint8_t kEraseMagic[4] = {'E', 'R', 'A', 'S'};
+// v5: the data streams. The file commands of v1-v4 (LIST, GET, CONFIRM), the
+// trip meter (METER, METER_RESET) and ERASE_LOGS are gone: the logger never
+// deletes data, and the app works out trips for itself.
+static const uint8_t kProtocolVersion = 5;
 
 enum : uint8_t {
-  CMD_HELLO = 0x01,
-  CMD_LIST = 0x02,
-  CMD_GET = 0x03,
-  CMD_CONFIRM = 0x04,
+  CMD_HELLO = 0x01,        // [phone_id:16]
   CMD_ABORT = 0x05,
-  CMD_METER = 0x06,        // v2
-  CMD_METER_RESET = 0x07,  // v2
-  CMD_ERASE_LOGS = 0x08,   // v3
-  CMD_GET_ANGLERS = 0x09,  // v4
-  CMD_SET_ANGLER = 0x0A,   // v4
+  CMD_GET_ANGLERS = 0x09,
+  CMD_SET_ANGLER = 0x0A,   // v4 form, no person id
+  CMD_STATUS = 0x10,
+  CMD_SYNC = 0x11,
+  CMD_ACK = 0x12,          // stream:u8 day:u32 end:u32 crc:u32
+  CMD_FETCH = 0x13,        // streams:u8 from_day:u32 to_day:u32
+  CMD_INFO = 0x14,
+  CMD_SET_PERSON = 0x15,   // index:u8 count:u8 colour:u8 person_id:u16 name
 
   EVT_HELLO = 0x81,
-  EVT_FILE = 0x82,
-  EVT_LIST_END = 0x83,
-  EVT_BEGIN = 0x84,
-  EVT_END = 0x85,
-  EVT_CONFIRMED = 0x86,
-  EVT_METER = 0x87,        // v2
-  EVT_ERASED = 0x88,       // v3
-  EVT_ANGLER = 0x89,       // v4
-  EVT_DATA = 0x90,
+  EVT_ANGLER = 0x89,       // v4 form, to a client that didn't send a phone id
+  EVT_STREAM = 0x8A,       // STATUS: one per stream
+  EVT_STATUS_END = 0x8B,
+  EVT_SEGMENT = 0x8C,      // stream:u8 day:u32 offset:u32 length:u32
+  EVT_SEGMENT_END = 0x8D,  // stream:u8 day:u32 end:u32 crc:u32
+  EVT_SYNC_DONE = 0x8E,
+  EVT_ACKED = 0x8F,        // stream:u8 day:u32 end:u32
+  EVT_DATA = 0x90,         // offset:u32 then bytes
+  EVT_FETCHED = 0x91,      // segments:u16
+  EVT_INFO = 0x92,
+  EVT_PERSON = 0x93,       // index count buttons colour catches:u16 person_id:u16 name
   EVT_ERROR = 0xEE,
 };
 
 enum : uint8_t {
   ERR_UNKNOWN_COMMAND = 1,
-  ERR_BAD_NAME = 2,
-  ERR_NOT_FOUND = 3,
   ERR_BUSY = 4,
   ERR_SD = 5,
   ERR_READ = 6,
   ERR_CRC_MISMATCH = 7,
-  ERR_MOVE_FAILED = 8,
   ERR_BAD_LENGTH = 9,
-  ERR_BAD_MAGIC = 10,      // v3: ERASE_LOGS without the right confirmation bytes
-  ERR_BAD_ANGLERS = 11,    // v4: SET_ANGLER with a bad name, colour, count or order
+  ERR_BAD_ANGLERS = 11,
+  ERR_NO_PHONE_ID = 12,    // SYNC, ACK or FETCH before a HELLO with a phone id
+  ERR_NOT_SENT = 13,       // ACK for something that isn't the piece just sent
 };
 
 static const size_t kMaxCmd = 96;
-static const size_t kMaxChunk = 240;  // payload bytes per DATA notification at most
+static const size_t kMaxChunk = 240;          // payload bytes per DATA notification at most
+static const uint32_t kMaxPiece = 64 * 1024;  // a dropped link loses at most this much of a sync
 
 struct Cmd {
   uint8_t len;
@@ -84,16 +88,27 @@ static bool s_initialised = false;
 static NimBLEServer* s_server = nullptr;
 static NimBLECharacteristic* s_tx = nullptr;
 static Status s_status;
+static bool s_v5Client = false;  // sent HELLO with a phone id
 
+// The sync walks this list (built at the first SYNC of a connection).
+static std::vector<syncstore::Segment> s_segments;
+static size_t s_cursor = 0;
+static bool s_haveList = false;
+
+// The piece being sent.
 static File s_file;
+static uint8_t s_pieceStream = 0;
+static uint32_t s_pieceDay = 0;
+static uint32_t s_pieceStart = 0, s_pieceLen = 0;
 static uint32_t s_crc = 0;
 static uint8_t s_pending[5 + kMaxChunk];  // a chunk waiting for a free notify buffer
 static size_t s_pendingLen = 0;
-static uint32_t s_pendingBytes = 0;       // file bytes in s_pending
+static uint32_t s_pendingBytes = 0;
 
-// The CRC of the last file sent in full, so CONFIRM needn't reread it.
-static char s_doneName[32] = "";
-static uint32_t s_doneSize = 0, s_doneCrc = 0;
+// The last piece sent in full, which the phone's ACK must match.
+static bool s_haveDone = false;
+static uint8_t s_doneStream = 0;
+static uint32_t s_doneDay = 0, s_doneEnd = 0, s_doneCrc = 0;
 
 class ServerCallbacks : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer*, NimBLEConnInfo& info) override {
@@ -121,12 +136,20 @@ class RxCallbacks : public NimBLECharacteristicCallbacks {
 
 // ---- Helpers ----
 
+static void put16(uint8_t* p, uint32_t v) {
+  if (v > 0xFFFF) v = 0xFFFF;
+  p[0] = v & 0xFF;
+  p[1] = v >> 8;
+}
+
 static void put32(uint8_t* p, uint32_t v) {
   p[0] = v;
   p[1] = v >> 8;
   p[2] = v >> 16;
   p[3] = v >> 24;
 }
+
+static uint16_t get16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 
 static uint32_t get32(const uint8_t* p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -154,33 +177,7 @@ static void sendError(uint8_t code, const char* text) {
   Serial.printf("[ble] error %u: %s\n", code, text);
 }
 
-// Event with a u32 and a name: FILE and BEGIN.
-static void sendSizeName(uint8_t op, uint32_t size, const char* name) {
-  uint8_t buf[5 + 32];
-  buf[0] = op;
-  put32(buf + 1, size);
-  size_t n = strnlen(name, 32);
-  memcpy(buf + 5, name, n);
-  sendEvent(buf, 5 + n);
-}
-
-// Validates a file name sent by the phone: a root-level log file, no path.
-static bool readName(const uint8_t* p, size_t len, char* out, size_t outLen) {
-  if (len == 0 || len >= outLen) return false;
-  memcpy(out, p, len);
-  out[len] = 0;
-  for (size_t i = 0; i < len; i++) {
-    char c = out[i];
-    if (c == '/' || c == '\\' || c < 0x20 || c > 0x7E) return false;
-  }
-  return strstr(out, "..") == nullptr && storage::isLogFileName(out);
-}
-
-static void countFilesLeft() {
-  s_status.filesLeft = storage::listFiles("/", true, [](const char*, size_t) {});
-}
-
-static void closeTransfer() {
+static void closePiece() {
   if (s_file) s_file.close();
   s_status.sending = false;
   s_pendingLen = 0;
@@ -194,204 +191,240 @@ static size_t chunkSize() {
   return (size_t)c < kMaxChunk ? (size_t)c : kMaxChunk;
 }
 
-// ---- Command handlers ----
-
-static void handleHello() {
-  uint8_t buf[4];
-  buf[0] = EVT_HELLO;
-  buf[1] = kProtocolVersion;
-  uint16_t cs = (uint16_t)chunkSize();
-  buf[2] = cs & 0xFF;
-  buf[3] = cs >> 8;
-  sendEvent(buf, sizeof(buf));
+// "track 30 Nov" or "events undated", for the screen.
+static void describe(uint8_t stream, uint32_t day, char* out, size_t len) {
+  static const char* kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+  const char* name = datalog::name((datalog::Stream)stream);
+  uint32_t m = (day / 100) % 100;
+  if (day == 0 || m < 1 || m > 12) snprintf(out, len, "%s undated", name);
+  else snprintf(out, len, "%s %lu %s", name, (unsigned long)(day % 100), kMonths[m - 1]);
 }
 
-static void handleList() {
-  if (!storage::ensureMounted(millis())) return sendError(ERR_SD, "SD card not available");
-  int n = storage::listFiles("/", true, [](const char* name, size_t size) {
-    sendSizeName(EVT_FILE, (uint32_t)size, name);
-  });
-  if (n < 0) {
-    storage::markFailed();
-    return sendError(ERR_SD, "Can't read the card");
+// Bytes on the card that the phone hasn't acknowledged, over 's_segments'.
+static int32_t bytesLeft() {
+  uint64_t left = 0;
+  for (const auto& s : s_segments) {
+    uint32_t a = syncstore::acked(s.stream, s.day);
+    if (s.size > a) left += s.size - a;
   }
-  s_status.filesLeft = n;
-  uint8_t buf[3] = {EVT_LIST_END, (uint8_t)(n & 0xFF), (uint8_t)(n >> 8)};
-  sendEvent(buf, sizeof(buf));
+  return left > 0x7FFFFFFF ? 0x7FFFFFFF : (int32_t)left;
 }
 
-static void handleGet(const uint8_t* arg, size_t len) {
-  char name[32];
-  if (!readName(arg, len, name, sizeof(name))) return sendError(ERR_BAD_NAME, "Bad file name");
-  if (!storage::ensureMounted(millis())) return sendError(ERR_SD, "SD card not available");
-  char path[40];
-  snprintf(path, sizeof(path), "/%s", name);
-  s_file = SD.open(path, FILE_READ);
-  if (!s_file) return sendError(ERR_NOT_FOUND, "File not found");
-
-  snprintf(s_status.file, sizeof(s_status.file), "%s", name);
-  s_status.size = s_file.size();
-  s_status.sent = 0;
-  s_status.sending = true;
-  s_crc = 0;
-  s_pendingLen = 0;
-  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Sending %s", name);
-  Serial.printf("[ble] sending %s (%lu bytes)\n", name, (unsigned long)s_status.size);
-  sendSizeName(EVT_BEGIN, s_status.size, name);
-}
-
-static bool fileCrc(const char* name, uint32_t& size, uint32_t& crc) {
-  char path[40];
-  snprintf(path, sizeof(path), "/%s", name);
-  File f = SD.open(path, FILE_READ);
-  if (!f) return false;
-  size = f.size();
-  crc = 0;
-  uint8_t buf[512];
-  size_t n;
-  while ((n = f.read(buf, sizeof(buf))) > 0) crc = crc32Update(crc, buf, n);
-  f.close();
+static bool refreshList() {
+  if (!storage::ensureMounted(millis())) return false;
+  if (!syncstore::listSegments(s_segments)) return false;
+  s_cursor = 0;
+  s_haveList = true;
+  s_status.bytesLeft = syncstore::haveClient() ? bytesLeft() : -1;
   return true;
 }
 
-static void handleConfirm(const uint8_t* arg, size_t len) {
-  if (len < 5) return sendError(ERR_BAD_LENGTH, "CONFIRM needs crc + name");
-  uint32_t phoneCrc = get32(arg);
-  char name[32];
-  if (!readName(arg + 4, len - 4, name, sizeof(name))) return sendError(ERR_BAD_NAME, "Bad file name");
-  if (s_status.sending && strcmp(name, s_status.file) == 0) return sendError(ERR_BUSY, "Still sending that file");
-  if (!storage::ensureMounted(millis())) return sendError(ERR_SD, "SD card not available");
+// ---- Command handlers ----
 
-  // Use the CRC from the send if it's the file just sent and its size hasn't
-  // changed (nothing writes log files in Transfer mode); otherwise reread it.
-  uint32_t size = 0, crc = 0;
-  char path[40];
-  snprintf(path, sizeof(path), "/%s", name);
-  File f = SD.open(path, FILE_READ);
-  if (!f) return sendError(ERR_NOT_FOUND, "File not found");
-  size = f.size();
-  f.close();
-  if (strcmp(name, s_doneName) == 0 && size == s_doneSize) {
-    crc = s_doneCrc;
-  } else if (!fileCrc(name, size, crc)) {
-    return sendError(ERR_READ, "Read failed");
-  }
-
-  if (crc != phoneCrc) return sendError(ERR_CRC_MISMATCH, "CRC doesn't match; file kept");
-  if (!storage::moveToUploaded(name)) {
-    storage::markFailed();
-    return sendError(ERR_MOVE_FAILED, "Couldn't move to /uploaded");
-  }
-  Serial.printf("[ble] %s confirmed, moved to " UPLOADED_DIR "\n", name);
-  s_doneName[0] = 0;
-  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Saved %s", name);
-  countFilesLeft();
-
-  uint8_t buf[1 + 32];
-  buf[0] = EVT_CONFIRMED;
-  size_t n = strnlen(name, 32);
-  memcpy(buf + 1, name, n);
-  sendEvent(buf, 1 + n);
-}
-
-// METER: reset:u32, catches1:u16, catches2:u16, distance_m:u32, water_s:u32, flags:u8.
-// catches1 and catches2 are anglers 1 and 2 (v2 called them jase and matt);
-// ANGLER events carry every angler's count.
-static void sendMeter() {
-  const trip::Meter& m = trip::meter();
-  uint8_t buf[18];
-  buf[0] = EVT_METER;
-  put32(buf + 1, (uint32_t)m.resetUtc);
-  uint32_t c1 = anglers::count() > 0 ? m.catches[0] : 0;
-  uint32_t c2 = anglers::count() > 1 ? m.catches[1] : 0;
-  uint16_t j = c1 > 0xFFFF ? 0xFFFF : (uint16_t)c1;
-  uint16_t t = c2 > 0xFFFF ? 0xFFFF : (uint16_t)c2;
-  buf[5] = j & 0xFF;
-  buf[6] = j >> 8;
-  buf[7] = t & 0xFF;
-  buf[8] = t >> 8;
-  put32(buf + 9, (uint32_t)(m.distanceM + 0.5));
-  put32(buf + 13, m.waterS);
-  uint8_t flags = 0;
-  if (!m.complete) flags |= 0x01;   // card couldn't be read; the numbers may be short
-  if (!clk::isSet()) flags |= 0x02; // the logger hasn't had GPS time since boot
-  buf[17] = flags;
+// HELLO [phone_id:16] -> HELLO version:u8 chunk:u16 boot:u32 clock_set:u8
+static void handleHello(const uint8_t* arg, size_t len) {
+  uint8_t id[16] = {0};
+  if (len >= 16) memcpy(id, arg, 16);
+  closePiece();
+  s_haveDone = false;
+  s_haveList = false;
+  s_v5Client = false;
+  if (!syncstore::openClient(id)) return sendError(ERR_SD, "SD card not available");
+  s_v5Client = syncstore::haveClient();
+  uint8_t buf[9];
+  buf[0] = EVT_HELLO;
+  buf[1] = kProtocolVersion;
+  put16(buf + 2, (uint16_t)chunkSize());
+  put32(buf + 4, datalog::bootId());
+  buf[8] = clk::isSet() ? 1 : 0;
   sendEvent(buf, sizeof(buf));
 }
 
-static void handleMeterReset(const uint8_t* arg, size_t len) {
-  if (len < 4) return sendError(ERR_BAD_LENGTH, "METER_RESET needs a u32 time");
-  if (s_status.sending) return sendError(ERR_BUSY, "Busy sending");
-  uint32_t t = get32(arg);
-  tracklog::flush();  // the rebuild reads the files, so they must hold every row
-  trip::ResetResult r = trip::reset((time_t)t);
-  if (r == trip::ResetResult::SaveFailed) return sendError(ERR_SD, "Couldn't save the trip reset");
-  if (r == trip::ResetResult::Applied) snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Trip reset");
-  sendMeter();
+// STATUS -> one STREAM per stream, then STATUS_END.
+// STREAM: stream:u8 first_day:u32 last_day:u32 segments:u16 total:u32 unsynced:u32 (20 bytes)
+static void handleStatus() {
+  if (!refreshList()) return sendError(ERR_SD, "SD card not available");
+  for (uint8_t st = 0; st < datalog::kStreamCount; st++) {
+    uint32_t first = 0, last = 0, count = 0;
+    uint64_t total = 0, unsynced = 0;
+    for (const auto& s : s_segments) {
+      if (s.stream != st) continue;
+      if (s.day && (!first || s.day < first)) first = s.day;
+      if (s.day > last) last = s.day;
+      count++;
+      total += s.size;
+      uint32_t a = syncstore::acked(s.stream, s.day);
+      if (s.size > a) unsynced += s.size - a;
+    }
+    uint8_t buf[20];
+    buf[0] = EVT_STREAM;
+    buf[1] = st;
+    put32(buf + 2, first);
+    put32(buf + 6, last);
+    put16(buf + 10, count);
+    put32(buf + 12, total > 0xFFFFFFFF ? 0xFFFFFFFF : (uint32_t)total);
+    put32(buf + 16, unsynced > 0xFFFFFFFF ? 0xFFFFFFFF : (uint32_t)unsynced);
+    sendEvent(buf, sizeof(buf));
+  }
+  uint8_t end[1] = {EVT_STATUS_END};
+  sendEvent(end, sizeof(end));
 }
 
-static void put16(uint8_t* p, int v) {
-  uint16_t u = v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : (uint16_t)v;
-  p[0] = u & 0xFF;
-  p[1] = u >> 8;
+// SYNC -> the next piece the phone doesn't have (SEGMENT, DATA..., SEGMENT_END),
+// or SYNC_DONE when it has everything.
+static void handleSync() {
+  if (!syncstore::haveClient()) return sendError(ERR_NO_PHONE_ID, "Send HELLO with a phone id first");
+  if (!s_haveList && !refreshList()) return sendError(ERR_SD, "SD card not available");
+  while (s_cursor < s_segments.size()) {
+    const syncstore::Segment& seg = s_segments[s_cursor];
+    uint32_t from = syncstore::acked(seg.stream, seg.day);
+    char path[48];
+    if (!syncstore::segmentPath(seg.stream, seg.day, path, sizeof(path))) {
+      s_cursor++;
+      continue;
+    }
+    File f = SD.open(path, FILE_READ);
+    if (!f) {
+      s_cursor++;
+      continue;
+    }
+    uint32_t size = f.size();  // may have grown since the list was made (power rows)
+    if (size <= from) {
+      f.close();
+      s_cursor++;
+      continue;
+    }
+    if (from > 0 && !f.seek(from)) {
+      f.close();
+      storage::markFailed();
+      return sendError(ERR_READ, "Read failed");
+    }
+    uint32_t len = size - from;
+    if (len > kMaxPiece) len = kMaxPiece;  // the rest comes at the next SYNC
+    s_file = f;
+    s_pieceStream = seg.stream;
+    s_pieceDay = seg.day;
+    s_pieceStart = from;
+    s_pieceLen = len;
+    s_crc = 0;
+    s_pendingLen = 0;
+    s_status.sending = true;
+    s_status.sent = 0;
+    s_status.size = len;
+    describe(seg.stream, seg.day, s_status.segment, sizeof(s_status.segment));
+    snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Syncing");
+    uint8_t buf[14];
+    buf[0] = EVT_SEGMENT;
+    buf[1] = seg.stream;
+    put32(buf + 2, seg.day);
+    put32(buf + 6, from);
+    put32(buf + 10, len);
+    sendEvent(buf, sizeof(buf));
+    return;
+  }
+  s_haveList = false;  // a later SYNC looks again, for anything logged since
+  s_status.bytesLeft = 0;
+  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Up to date");
+  uint8_t done[1] = {EVT_SYNC_DONE};
+  sendEvent(done, sizeof(done));
 }
 
-// ERASE_LOGS "ERAS": deletes every log file, zeroes the trip meter.
-// Replies ERASED (deleted:u16, failed:u16, flags:u8), then METER.
-static void handleEraseLogs(const uint8_t* arg, size_t len) {
-  if (len < 4) return sendError(ERR_BAD_LENGTH, "ERASE_LOGS needs the 4-byte code");
-  if (memcmp(arg, kEraseMagic, 4) != 0) return sendError(ERR_BAD_MAGIC, "Wrong erase code; nothing erased");
-  if (s_status.sending) return sendError(ERR_BUSY, "Busy sending");
-  tracklog::EraseResult r = tracklog::eraseAllLogs();
-  if (!r.cardOk) return sendError(ERR_SD, "SD card not available; nothing erased");
-  s_doneName[0] = 0;
-  countFilesLeft();
-  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Erased %d log file(s)", r.deleted);
-  uint8_t buf[6];
-  buf[0] = EVT_ERASED;
-  put16(buf + 1, r.deleted);
-  put16(buf + 3, r.failed);
-  buf[5] = r.tripSaved ? 0 : 0x01;  // bit 0: /trip.txt couldn't be written
+// ACK stream:u8 day:u32 end:u32 crc:u32 -> ACKED, after recording it in the upload log.
+static void handleAck(const uint8_t* arg, size_t len) {
+  if (len < 13) return sendError(ERR_BAD_LENGTH, "ACK needs stream, day, end, crc");
+  if (!syncstore::haveClient()) return sendError(ERR_NO_PHONE_ID, "Send HELLO with a phone id first");
+  uint8_t stream = arg[0];
+  uint32_t day = get32(arg + 1), end = get32(arg + 5), crc = get32(arg + 9);
+  // Only the piece just sent can be acknowledged; its CRC covers exactly what was sent.
+  if (!s_haveDone || stream != s_doneStream || day != s_doneDay || end != s_doneEnd)
+    return sendError(ERR_NOT_SENT, "That isn't the piece just sent");
+  if (crc != s_doneCrc) return sendError(ERR_CRC_MISMATCH, "CRC doesn't match; send SYNC again");
+  if (!syncstore::recordAck(stream, day, end)) return sendError(ERR_SD, "Couldn't save the upload log");
+  s_haveDone = false;
+  if (s_status.bytesLeft > 0) s_status.bytesLeft = bytesLeft();
+  uint8_t buf[10];
+  buf[0] = EVT_ACKED;
+  buf[1] = stream;
+  put32(buf + 2, day);
+  put32(buf + 6, end);
+  sendEvent(buf, 10);
+}
+
+// FETCH streams:u8 from_day:u32 to_day:u32 -> FETCHED segments:u16. The next
+// SYNC sends those days again from the start.
+static void handleFetch(const uint8_t* arg, size_t len) {
+  if (len < 9) return sendError(ERR_BAD_LENGTH, "FETCH needs streams, from, to");
+  if (!syncstore::haveClient()) return sendError(ERR_NO_PHONE_ID, "Send HELLO with a phone id first");
+  int n = syncstore::forget(arg[0], get32(arg + 1), get32(arg + 5));
+  if (n < 0) return sendError(ERR_SD, "Couldn't save the upload log");
+  s_haveList = false;
+  s_haveDone = false;
+  uint8_t buf[3];
+  buf[0] = EVT_FETCHED;
+  put16(buf + 1, (uint32_t)n);
   sendEvent(buf, sizeof(buf));
-  sendMeter();
 }
 
-// ---- Anglers (v4) ----
+// INFO -> card_mb:u32 free_mb:u32 boot:u32 buttons:u8 then the firmware version (ASCII).
+static void handleInfo() {
+  uint8_t buf[14 + 24];
+  buf[0] = EVT_INFO;
+  uint64_t total = storage::totalBytes(), used = storage::usedBytes();
+  put32(buf + 1, (uint32_t)(total >> 20));
+  put32(buf + 5, (uint32_t)((total - used) >> 20));
+  put32(buf + 9, datalog::bootId());
+  buf[13] = (uint8_t)anglers::buttons();
+  const char* fw = FW_VERSION;
+  size_t n = strlen(fw);
+  if (n > 24) n = 24;
+  memcpy(buf + 14, fw, n);
+  sendEvent(buf, 14 + n);
+}
+
+// ---- Anglers ----
 
 static bool s_anglersChanged = false;
-// SET_ANGLER messages collect here until the last one arrives.
+// SET_ANGLER / SET_PERSON messages collect here until the last one arrives.
 static anglers::Angler s_staged[MAX_ANGLERS];
 static int s_stagedCount = 0;  // the set's size; 0 = nothing staged
 static int s_stagedNext = 0;   // the index expected next
 
-// ANGLER: index:u8, count:u8, buttons:u8, colour:u8, catches:u16, name. At most 19 bytes.
+// To a v5 client, PERSON: index count buttons colour catches:u16 person_id:u16 name.
+// To a v4 client, ANGLER: the same without the person id.
 static void sendAnglers() {
   const trip::Meter& m = trip::meter();
   int n = anglers::count();
   for (int i = 0; i < n; i++) {
     const anglers::Angler& a = anglers::get(i);
-    uint8_t buf[7 + ANGLER_NAME_MAX];
-    buf[0] = EVT_ANGLER;
+    uint8_t buf[9 + ANGLER_NAME_MAX];
+    buf[0] = s_v5Client ? EVT_PERSON : EVT_ANGLER;
     buf[1] = (uint8_t)i;
     buf[2] = (uint8_t)n;
     buf[3] = (uint8_t)anglers::buttons();
     buf[4] = a.colour;
-    put16(buf + 5, m.catches[i] > 0xFFFF ? 0xFFFF : (int)m.catches[i]);
+    put16(buf + 5, m.catches[i]);
+    size_t at = 7;
+    if (s_v5Client) {
+      put16(buf + 7, a.id);
+      at = 9;
+    }
     size_t len = strlen(a.name);
-    memcpy(buf + 7, a.name, len);
-    sendEvent(buf, 7 + len);
+    memcpy(buf + at, a.name, len);
+    sendEvent(buf, at + len);
   }
 }
 
-// SET_ANGLER: index:u8, count:u8, colour:u8, name. Send index 0 to count-1 in
-// order; the last one applies the whole set, then the logger sends every
-// ANGLER and a METER. Nothing changes until then, or if any part is bad.
-static void handleSetAngler(const uint8_t* arg, size_t len) {
-  if (len < 4) return sendError(ERR_BAD_LENGTH, "SET_ANGLER needs index, count, colour, name");
+// SET_ANGLER index count colour name, or SET_PERSON index count colour person_id:u16 name.
+// Send index 0 to count-1 in order; the last one applies the whole set, then
+// the logger sends every angler back. Nothing changes until then, or if any part is bad.
+static void handleSetAngler(const uint8_t* arg, size_t len, bool withId) {
+  size_t head = withId ? 5 : 3;
+  if (len < head + 1) return sendError(ERR_BAD_LENGTH, "Needs index, count, colour, (id,) name");
   if (s_status.sending) return sendError(ERR_BUSY, "Busy sending");
   int index = arg[0], count = arg[1], colour = arg[2];
-  const char* name = (const char*)(arg + 3);
-  size_t nameLen = len - 3;
+  uint16_t id = withId ? get16(arg + 3) : 0;
+  const char* name = (const char*)(arg + head);
+  size_t nameLen = len - head;
   if (index == 0) {
     s_stagedCount = count;
     s_stagedNext = 0;
@@ -406,6 +439,7 @@ static void handleSetAngler(const uint8_t* arg, size_t len) {
     snprintf(why, sizeof(why), "Bad name or colour for angler %d", index + 1);
     return sendError(ERR_BAD_ANGLERS, why);
   }
+  s_staged[index].id = id;  // 0: the logger keeps a person's id by name, or assigns a new one
   memcpy(s_staged[index].name, name, nameLen);
   s_staged[index].name[nameLen] = 0;
   s_staged[index].colour = (uint8_t)colour;
@@ -418,12 +452,9 @@ static void handleSetAngler(const uint8_t* arg, size_t len) {
   anglers::SetResult r = anglers::set(s_staged, n, why, sizeof(why));
   if (r == anglers::SetResult::Invalid) return sendError(ERR_BAD_ANGLERS, why);
   if (r == anglers::SetResult::SaveFailed) return sendError(ERR_SD, why);
-  tracklog::flush();   // the rebuild reads the files, so they must hold every row
-  trip::rebuildNow();  // catches are counted by name
   s_anglersChanged = true;
   snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Anglers set");
   sendAnglers();
-  sendMeter();
 }
 
 bool anglersChanged() {
@@ -436,30 +467,32 @@ static void handleCommand(const Cmd& c) {
   if (c.len == 0) return;
   const uint8_t* arg = c.data + 1;
   size_t argLen = c.len - 1;
-  switch (c.data[0]) {
+  uint8_t op = c.data[0];
+  // While a piece is streaming, only ABORT, INFO and GET_ANGLERS are taken.
+  if (s_status.sending && op != CMD_ABORT && op != CMD_INFO && op != CMD_GET_ANGLERS)
+    return sendError(ERR_BUSY, "Busy sending");
+  switch (op) {
     case CMD_HELLO:
-      return handleHello();
-    case CMD_LIST:
-      if (s_status.sending) return sendError(ERR_BUSY, "Busy sending");
-      return handleList();
-    case CMD_GET:
-      if (s_status.sending) return sendError(ERR_BUSY, "Busy sending");
-      return handleGet(arg, argLen);
-    case CMD_CONFIRM:
-      return handleConfirm(arg, argLen);
-    case CMD_METER:
-      return sendMeter();
-    case CMD_METER_RESET:
-      return handleMeterReset(arg, argLen);
-    case CMD_ERASE_LOGS:
-      return handleEraseLogs(arg, argLen);
+      return handleHello(arg, argLen);
+    case CMD_STATUS:
+      return handleStatus();
+    case CMD_SYNC:
+      return handleSync();
+    case CMD_ACK:
+      return handleAck(arg, argLen);
+    case CMD_FETCH:
+      return handleFetch(arg, argLen);
+    case CMD_INFO:
+      return handleInfo();
     case CMD_GET_ANGLERS:
       return sendAnglers();
     case CMD_SET_ANGLER:
-      return handleSetAngler(arg, argLen);
+      return handleSetAngler(arg, argLen, false);
+    case CMD_SET_PERSON:
+      return handleSetAngler(arg, argLen, true);
     case CMD_ABORT:
       if (s_status.sending) {
-        closeTransfer();
+        closePiece();
         snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Cancelled");
       }
       return;
@@ -468,18 +501,19 @@ static void handleCommand(const Cmd& c) {
   }
 }
 
-// Sends as many DATA chunks as NimBLE will take right now, then END.
+// Sends the piece's DATA in chunks, then SEGMENT_END.
 static void pumpTransfer() {
   if (!s_status.sending) return;
   for (int burst = 0; burst < 16; burst++) {
     if (s_pendingLen == 0) {
-      if (s_status.sent >= s_status.size) break;
+      if (s_status.sent >= s_pieceLen) break;
       size_t want = chunkSize();
+      if (want > s_pieceLen - s_status.sent) want = s_pieceLen - s_status.sent;
       s_pending[0] = EVT_DATA;
-      put32(s_pending + 1, s_status.sent);
+      put32(s_pending + 1, s_pieceStart + s_status.sent);
       int n = s_file.read(s_pending + 5, want);
       if (n <= 0) {
-        closeTransfer();
+        closePiece();
         storage::markFailed();
         snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Read error");
         return sendError(ERR_READ, "Read failed");
@@ -493,17 +527,21 @@ static void pumpTransfer() {
     s_pendingLen = 0;
   }
 
-  if (s_pendingLen == 0 && s_status.sent >= s_status.size) {
-    uint8_t buf[9];
-    buf[0] = EVT_END;
-    put32(buf + 1, s_status.size);
-    put32(buf + 5, s_crc);
-    snprintf(s_doneName, sizeof(s_doneName), "%s", s_status.file);
-    s_doneSize = s_status.size;
+  if (s_pendingLen == 0 && s_status.sent >= s_pieceLen) {
+    uint32_t end = s_pieceStart + s_pieceLen;
+    uint8_t buf[14];
+    buf[0] = EVT_SEGMENT_END;
+    buf[1] = s_pieceStream;
+    put32(buf + 2, s_pieceDay);
+    put32(buf + 6, end);
+    put32(buf + 10, s_crc);
+    s_haveDone = true;
+    s_doneStream = s_pieceStream;
+    s_doneDay = s_pieceDay;
+    s_doneEnd = end;
     s_doneCrc = s_crc;
-    closeTransfer();
-    snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Sent %s", s_status.file);
-    Serial.printf("[ble] sent %s, crc %08lx\n", s_status.file, (unsigned long)s_doneCrc);
+    closePiece();
+    Serial.printf("[ble] sent %s to %lu, crc %08lx\n", s_status.segment, (unsigned long)end, (unsigned long)s_crc);
     sendEvent(buf, sizeof(buf));
   }
 }
@@ -513,7 +551,7 @@ static void pumpTransfer() {
 static void initBle() {
   s_cmdQueue = xQueueCreate(8, sizeof(Cmd));
   NimBLEDevice::init(BLE_DEVICE_NAME);
-  NimBLEDevice::setMTU(247);  // a 240-byte chunk + headers fits; Chrome on Android accepts this
+  NimBLEDevice::setMTU(247);  // a 240-byte chunk + headers fits; Android accepts this
   s_server = NimBLEDevice::createServer();
   s_server->setCallbacks(new ServerCallbacks());
   s_server->advertiseOnDisconnect(true);
@@ -525,7 +563,7 @@ static void initBle() {
   s_tx = svc->createCharacteristic(kTxUuid, NIMBLE_PROPERTY::NOTIFY, 5 + kMaxChunk);
   // NimBLE 2.x starts the GATT server (and its services) when advertising starts.
 
-  // 128-bit UUID in the advert (so the page can filter on it), name in the scan response.
+  // 128-bit UUID in the advert (so the app can filter on it), name in the scan response.
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   NimBLEAdvertisementData advData;
   advData.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
@@ -538,9 +576,17 @@ static void initBle() {
   s_initialised = true;
 }
 
+static void endSession() {
+  closePiece();
+  syncstore::closeClient();
+  s_v5Client = false;
+  s_haveList = false;
+  s_haveDone = false;
+  s_status.bytesLeft = -1;
+}
+
 void start() {
   if (!s_initialised) initBle();
-  countFilesLeft();
   if (!NimBLEDevice::getAdvertising()->isAdvertising()) NimBLEDevice::startAdvertising();
   s_status.advertising = true;
   Serial.println("[ble] advertising");
@@ -548,7 +594,7 @@ void start() {
 
 void stop() {
   if (!s_initialised) return;
-  closeTransfer();
+  endSession();
   s_server->advertiseOnDisconnect(false);
   NimBLEDevice::stopAdvertising();
   if (s_connected) s_server->disconnect(s_connHandle);
@@ -564,8 +610,8 @@ void loop(uint32_t) {
   bool wasConnected = s_status.connected;
   s_status.connected = s_connected;
   if (wasConnected && !s_connected) {
-    if (s_status.sending) snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Disconnected mid-file");
-    closeTransfer();
+    if (s_status.sending) snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Disconnected mid-sync");
+    endSession();
     xQueueReset(s_cmdQueue);
     Serial.println("[ble] phone disconnected");
   } else if (!wasConnected && s_connected) {
@@ -574,8 +620,6 @@ void loop(uint32_t) {
   if (!s_connected) return;
 
   Cmd c;
-  // Don't start a new command while a file is streaming, except ABORT/CONFIRM,
-  // which handleCommand deals with.
   while (xQueueReceive(s_cmdQueue, &c, 0) == pdTRUE) handleCommand(c);
   pumpTransfer();
 }

@@ -1,46 +1,22 @@
 #include "track_logger.h"
 
 #include <Arduino.h>
-#include <SD.h>
+#include <esp_sleep.h>
+#include <esp_system.h>
 
 #include "anglers.h"
+#include "battery.h"
 #include "clock.h"
 #include "config.h"
-#include "log_reader.h"
+#include "datalog.h"
+#include "fw_version.h"
 #include "move_meter.h"
-#include "storage.h"
+#include "st7789.h"
 #include "trip_meter.h"
 
 namespace tracklog {
 
-static const char* kHeader =
-    "type,time_utc,lat,lon,alt_m,speed_kmh,course_deg,hdop,sats_tracked,sats_visible,"
-    "fix_quality,fix_mode,fix_age_s,comment\n";
-
-// A catch made before the GPS has given us the date goes in this file.
-static const char* kNoDate = "nodate";
-
-struct Row {
-  char day[9];  // local YYYYMMDD, or "nodate"
-  char text[LOG_ROW_MAX];
-};
-
-static Row s_rows[LOG_BUFFER_ROWS];
-static uint32_t s_count = 0;
-static uint32_t s_dropped = 0;
-static bool s_lastWriteOk = true;
-static uint32_t s_lastFlushMs = 0;
-
-static DayStats s_stats;
-static bool s_needRebuild = false;
-// Catches made before the clock was set. They count towards the first day the clock shows.
-static uint32_t s_noDate[MAX_ANGLERS] = {};
-static char s_noDateDay[9] = "";
-
 static_assert(MAX_HDOP == movemeter::kMaxHdop, "the GPS filter and the movement rule must agree");
-
-// Today's distance: the movement rule over today's logged points.
-static movemeter::Meter s_dayMove;
 
 // The log rule runs the movement rule over every good fix (not just the logged
 // ones) to decide whether we're moving.
@@ -50,231 +26,102 @@ static uint32_t s_lastLogMs = 0;
 static bool s_haveMove = false;
 static uint32_t s_lastMoveMs = 0;
 
-static void fileFor(const char* day, char* path, size_t len) {
-  snprintf(path, len, "/gps%s.csv", day);
-}
+static bool s_clockLogged = false;
+static bool s_powerLogged = false;
+static uint32_t s_lastPowerMs = 0;
 
-static void appendField(char*& p, char* end, const char* s) {
-  int n = snprintf(p, end - p, "%s", s);
-  if (n > 0) p += (n < end - p) ? n : (end - p - 1);
-}
+// ---- Formatting ----
 
-static void appendNum(char*& p, char* end, bool valid, double v, int decimals) {
-  if (valid) {
+struct Out {
+  char* p;
+  char* end;
+  void str(const char* s) {
+    int n = snprintf(p, end - p, "%s", s);
+    if (n > 0) p += (n < end - p) ? n : (end - p - 1);
+  }
+  void comma() { str(","); }
+  void num(bool valid, double v, int decimals) {
+    if (!valid) return;
     char tmp[24];
     snprintf(tmp, sizeof(tmp), "%.*f", decimals, v);
-    appendField(p, end, tmp);
+    str(tmp);
   }
-}
-
-// Builds one CSV row (with trailing newline). 'fix' may be invalid (blank position).
-static void formatRow(char* out, size_t len, const char* type, time_t utc, const GoodFix& fix,
-                      long ageS, const char* comment) {
-  char* p = out;
-  char* end = out + len - 1;  // room for '\n'
-  char tmp[32];
-
-  appendField(p, end, type);
-  appendField(p, end, ",");
-  if (utc) {
+  void u(uint32_t v) {
+    char tmp[12];
+    snprintf(tmp, sizeof(tmp), "%lu", (unsigned long)v);
+    str(tmp);
+  }
+  void time(time_t utc) {
+    if (!utc) return;
+    char tmp[24];
     clk::formatIsoUtc(utc, tmp, sizeof(tmp));
-    appendField(p, end, tmp);
+    str(tmp);
   }
-  appendField(p, end, ",");
-  appendNum(p, end, fix.valid, fix.lat, 6);
-  appendField(p, end, ",");
-  appendNum(p, end, fix.valid, fix.lng, 6);
-  appendField(p, end, ",");
-  appendNum(p, end, fix.valid && fix.altValid, fix.altM, 2);
-  appendField(p, end, ",");
-  appendNum(p, end, fix.valid && fix.speedValid, fix.speedKmh, 2);
-  appendField(p, end, ",");
-  appendNum(p, end, fix.valid && fix.courseValid, fix.courseDeg, 2);
-  appendField(p, end, ",");
-  appendNum(p, end, fix.valid, fix.hdop, 1);
-  appendField(p, end, ",");
-  appendNum(p, end, fix.valid, fix.satsTracked, 0);
-  appendField(p, end, ",");
-  appendNum(p, end, fix.valid, fix.satsVisible, 0);
-  appendField(p, end, ",");
-  appendNum(p, end, fix.valid, fix.quality, 0);
-  appendField(p, end, ",");
-  if (fix.valid) {
-    tmp[0] = fix.mode ? fix.mode : 'N';
-    tmp[1] = 0;
-    appendField(p, end, tmp);
-  }
-  appendField(p, end, ",");
-  appendNum(p, end, ageS >= 0, (double)ageS, 0);
-  appendField(p, end, ",");
-  appendField(p, end, comment);
-  *p++ = '\n';
-  *p = 0;
-}
-
-static void push(const char* day, const char* text) {
-  if (s_count == LOG_BUFFER_ROWS) flush();
-  if (s_count == LOG_BUFFER_ROWS) {
-    // Card still failing: drop the oldest row rather than the newest.
-    memmove(&s_rows[0], &s_rows[1], sizeof(Row) * (LOG_BUFFER_ROWS - 1));
-    s_count--;
-    s_dropped++;
-  }
-  Row& r = s_rows[s_count++];
-  snprintf(r.day, sizeof(r.day), "%s", day);
-  snprintf(r.text, sizeof(r.text), "%s", text);
-}
-
-bool flush() {
-  s_lastFlushMs = millis();
-  if (s_count == 0) return true;
-  if (!storage::ensureMounted(millis())) {
-    s_lastWriteOk = false;
-    return false;
-  }
-
-  uint32_t written = 0;
-  bool ok = true;
-  while (written < s_count && ok) {
-    // Rows for the same file are next to each other almost always; write a run at a time.
-    uint32_t runEnd = written + 1;
-    while (runEnd < s_count && strcmp(s_rows[runEnd].day, s_rows[written].day) == 0) runEnd++;
-
-    char path[32];
-    fileFor(s_rows[written].day, path, sizeof(path));
-    File f = SD.open(path, FILE_APPEND);
-    if (!f) {
-      ok = false;
-      break;
+  // Free text: commas and line breaks would break the CSV, so they become spaces.
+  void text(const char* s) {
+    while (*s && p < end - 1) {
+      char c = *s++;
+      *p++ = (c == ',' || c == '\n' || c == '\r') ? ' ' : c;
     }
-    if (f.size() == 0 && f.print(kHeader) != strlen(kHeader)) ok = false;
-    for (uint32_t i = written; i < runEnd && ok; i++) {
-      size_t n = strlen(s_rows[i].text);
-      if (f.write((const uint8_t*)s_rows[i].text, n) != n) ok = false;
-    }
-    f.close();
-    if (ok) {
-      Serial.printf("[log] wrote %u row(s) to %s\n", (unsigned)(runEnd - written), path);
-      written = runEnd;
-    }
+    *p = 0;
   }
+};
 
-  if (written > 0) {
-    memmove(&s_rows[0], &s_rows[written], sizeof(Row) * (s_count - written));
-    s_count -= written;
-  }
-  if (!ok) storage::markFailed();
-  s_lastWriteOk = ok;
-  return ok;
-}
+static time_t nowUtc() { return clk::isSet() ? clk::now() : 0; }
 
-// A value as the log writes it, so the live meters see exactly what a rebuild
-// (or the phone app) reads back from the file.
+// A value as the log writes it, so the live meter sees exactly what a reader of the file sees.
 static double asLogged(double v, int decimals) {
   char tmp[24];
   snprintf(tmp, sizeof(tmp), "%.*f", decimals, v);
   return atof(tmp);
 }
 
-// ---- Rebuilding today's numbers from the card ----
-
-// The card's last track point, to seed the last good fix.
-struct ScanState {
-  bool havePrev;
-  double prevLat, prevLng;
-  time_t prevUtc;
-};
-
-static void scanDayFile(const char* path, ScanState& st) {
-  forEachLogRow(path, [&st](char** f) {
-    if (strcmp(f[COL_TYPE], "track") == 0) {
-      if (!*f[COL_LAT] || !*f[COL_LON]) return;
-      double lat = atof(f[COL_LAT]), lng = atof(f[COL_LON]);
-      time_t t = clk::parseIsoUtc(f[COL_TIME]);
-      s_stats.points++;
-      if (t != 0 && *f[COL_HDOP]) {
-        s_dayMove.add(t, lat, lng, atof(f[COL_HDOP]));
-        s_stats.distanceM = s_dayMove.distanceM();
-      }
-      st.havePrev = true;
-      st.prevLat = lat;
-      st.prevLng = lng;
-      st.prevUtc = t;
-    } else if (strcmp(f[COL_TYPE], "catch") == 0) {
-      char name[ANGLER_NAME_MAX + 2];
-      int a = anglers::parseCatch(f[COL_COMMENT], name, sizeof(name)) ? anglers::find(name) : -1;
-      if (a >= 0) s_stats.catches[a]++;
-    } else if (strcmp(f[COL_TYPE], "undo") == 0) {
-      // Today's count only drops for a catch made today (or one with no time).
-      char name[ANGLER_NAME_MAX + 2];
-      time_t catchUtc;
-      if (!anglers::parseUndo(f[COL_COMMENT], name, sizeof(name), catchUtc)) return;
-      int a = anglers::find(name);
-      char day[9] = "";
-      if (catchUtc) clk::localDateStamp(catchUtc, day);
-      if (a >= 0 && s_stats.catches[a] > 0 && (!catchUtc || strcmp(day, s_stats.date) == 0))
-        s_stats.catches[a]--;
-    }
-  });
-}
-
-static void rebuild(const char* day) {
-  s_stats = DayStats();
-  snprintf(s_stats.date, sizeof(s_stats.date), "%s", day);
-  s_stats.known = true;
-  s_dayMove.clear();
-
-  if (!storage::mounted()) {
-    s_needRebuild = true;  // try again once the card is back
+// Writes an events row: time_utc,boot,uptime_ms,type,button,person_id,name,lat,lon,fix_age_s,detail
+// button is 0-based here (-1: none) and 1-based in the file.
+static bool writeEvent(time_t utc, uint32_t uptimeMs, const char* type, int button, const GoodFix* fix, long ageS,
+                       const char* detail) {
+  char row[LOG_ROW_MAX];
+  Out o{row, row + sizeof(row)};
+  row[0] = 0;
+  o.time(utc);
+  o.comma();
+  o.u(datalog::bootId());
+  o.comma();
+  o.u(uptimeMs);
+  o.comma();
+  o.str(type);
+  o.comma();
+  if (button >= 0) {
+    const anglers::Angler& a = anglers::get(button);
+    o.u(button + 1);
+    o.comma();
+    o.u(a.id);
+    o.comma();
+    o.str(a.name);
   } else {
-    s_needRebuild = false;
-    ScanState st = {false, 0, 0, 0};
-    char path[48];
-    // Earlier transfers today moved part of the day to /uploaded.
-    snprintf(path, sizeof(path), UPLOADED_DIR "/gps%s.csv", day);
-    scanDayFile(path, st);
-    fileFor(day, path, sizeof(path));
-    scanDayFile(path, st);
-
-    // Seed the last good fix so a catch made before the first fix still has a position.
-    if (st.havePrev && !gpsrx::lastGoodFix().valid) {
-      GoodFix g;
-      g.valid = true;
-      g.lat = st.prevLat;
-      g.lng = st.prevLng;
-      g.utc = st.prevUtc;
-      g.atMs = 0;
-      gpsrx::setLastGoodFix(g);
-    }
+    o.comma();  // empty button, person_id and name
+    o.comma();
   }
-  bool anyNoDate = false;
-  for (uint32_t n : s_noDate) anyNoDate |= n > 0;
-  if (anyNoDate) {
-    if (!s_noDateDay[0]) snprintf(s_noDateDay, sizeof(s_noDateDay), "%s", day);
-    if (strcmp(s_noDateDay, day) == 0)
-      for (int i = 0; i < MAX_ANGLERS; i++) s_stats.catches[i] += s_noDate[i];
-  }
-  Serial.printf("[log] today %s: %lu points, %.0f m,", s_stats.date, (unsigned long)s_stats.points,
-                s_stats.distanceM);
-  for (int i = 0; i < anglers::count(); i++)
-    Serial.printf(" %s %lu", anglers::get(i).name, (unsigned long)s_stats.catches[i]);
-  Serial.printf("%s\n", s_needRebuild ? " (card not mounted)" : "");
-}
-
-// Makes sure s_stats is for the current local day.
-static void ensureDay() {
-  if (!clk::isSet()) return;
-  char today[9];
-  clk::localDateStamp(clk::now(), today);
-  if (!s_stats.known || strcmp(today, s_stats.date) != 0) {
-    flush();  // so the file includes everything buffered
-    rebuild(today);
-  }
+  o.comma();
+  bool pos = fix && fix->valid;
+  o.num(pos, pos ? fix->lat : 0, 6);
+  o.comma();
+  o.num(pos, pos ? fix->lng : 0, 6);
+  o.comma();
+  o.num(ageS >= 0, (double)ageS, 0);
+  o.comma();
+  o.text(detail ? detail : "");
+  return datalog::append(datalog::Events, utc, row);
 }
 
 // ---- Public ----
 
-void begin() { s_lastFlushMs = millis(); }
+void begin(const char* mode) {
+  trip::start(millis(), 0);
+  char detail[96];
+  snprintf(detail, sizeof(detail), "fw %s reset %d mode %s", FW_VERSION, (int)esp_reset_reason(), mode);
+  writeEvent(0, millis(), "boot", -1, nullptr, -1, detail);
+}
 
 // The log rule (docs/metrics.md, "Logging"). Called for every good fix.
 static bool shouldLog(const GoodFix& fix, uint32_t nowMs) {
@@ -291,157 +138,166 @@ static bool shouldLog(const GoodFix& fix, uint32_t nowMs) {
 }
 
 void onLocation(const GoodFix& fix, uint32_t nowMs) {
-  if (!fix.valid || fix.utc == 0) return;  // track points need a date for the file name
-  ensureDay();
+  if (!fix.valid || fix.utc == 0) return;  // track points always have a time
   if (!shouldLog(fix, nowMs)) return;
 
-  char day[9];
-  clk::localDateStamp(fix.utc, day);
+  // time_utc,lat,lon,alt_m,speed_kmh,course_deg,hdop,sats_tracked,sats_visible,fix_quality,fix_mode
   char row[LOG_ROW_MAX];
-  formatRow(row, sizeof(row), "track", fix.utc, fix, -1, "");
-  push(day, row);
+  Out o{row, row + sizeof(row)};
+  row[0] = 0;
+  o.time(fix.utc);
+  o.comma();
+  o.num(true, fix.lat, 6);
+  o.comma();
+  o.num(true, fix.lng, 6);
+  o.comma();
+  o.num(fix.altValid, fix.altM, 2);
+  o.comma();
+  o.num(fix.speedValid, fix.speedKmh, 2);
+  o.comma();
+  o.num(fix.courseValid, fix.courseDeg, 2);
+  o.comma();
+  o.num(true, fix.hdop, 1);
+  o.comma();
+  o.u(fix.satsTracked);
+  o.comma();
+  o.u(fix.satsVisible);
+  o.comma();
+  o.u((uint32_t)fix.quality);
+  o.comma();
+  char m[2] = {fix.mode ? fix.mode : 'N', 0};
+  o.str(m);
+  datalog::append(datalog::Track, fix.utc, row);
 
-  double lat = asLogged(fix.lat, 6), lng = asLogged(fix.lng, 6), hdop = asLogged(fix.hdop, 1);
-  if (strcmp(day, s_stats.date) == 0) {
-    s_stats.points++;
-    s_dayMove.add(fix.utc, lat, lng, hdop);
-    s_stats.distanceM = s_dayMove.distanceM();
-  }
-  trip::onTrackPoint(fix.utc, lat, lng, hdop);
+  trip::onTrackPoint(fix.utc, asLogged(fix.lat, 6), asLogged(fix.lng, 6), asLogged(fix.hdop, 1));
   s_haveLogged = true;
   s_lastLogMs = nowMs;
 }
 
-bool logCatch(int angler, uint32_t nowMs) {
-  if (angler < 0 || angler >= anglers::count()) return false;
-  ensureDay();
+bool logCatch(int button, uint32_t nowMs) {
+  if (button < 0 || button >= anglers::count()) return false;
   GoodFix cur;
   bool fresh = gpsrx::currentGoodFix(cur, nowMs);
   const GoodFix& fix = fresh ? cur : gpsrx::lastGoodFix();
-  time_t nowUtc = clk::isSet() ? clk::now() : 0;
+  time_t utc = nowUtc();
 
   long ageS = -1;
   if (fresh) {
     ageS = 0;
   } else if (fix.valid) {
     if (fix.atMs) ageS = (long)((nowMs - fix.atMs) / 1000);
-    else if (fix.utc && nowUtc) ageS = (long)(nowUtc - fix.utc);
+    else if (fix.utc && utc) ageS = (long)(utc - fix.utc);
   }
 
-  char comment[ANGLER_NAME_MAX + 8];
-  snprintf(comment, sizeof(comment), "%s catch", anglers::get(angler).name);
-  char row[LOG_ROW_MAX];
-  formatRow(row, sizeof(row), "catch", nowUtc, fix, ageS, comment);
-
-  char day[9];
-  if (nowUtc) {
-    clk::localDateStamp(nowUtc, day);
-  } else {
-    snprintf(day, sizeof(day), "%s", kNoDate);
-    s_noDate[angler]++;
-  }
-  s_stats.catches[angler]++;
-  push(day, row);
-  trip::onCatch(angler, nowUtc);
-  Serial.printf("[log] %s (fix %s, age %ld s)\n", comment,
+  bool ok = writeEvent(utc, nowMs, "catch", button, &fix, ageS, "");
+  trip::CatchRef ref;
+  ref.boot = datalog::bootId();
+  ref.uptimeMs = nowMs;
+  ref.utc = utc;
+  trip::onCatch(button, ref);
+  Serial.printf("[log] %s catch, button %d (fix %s, age %ld s)\n", anglers::get(button).name, button + 1,
                 fresh ? "current" : (fix.valid ? "last good" : "none"), ageS);
-  return flush();
+  return ok;
 }
 
-UndoResult logUndo(int angler, uint32_t nowMs) {
-  if (angler < 0 || angler >= anglers::count()) return UndoResult::NothingToUndo;
-  time_t catchUtc;
-  if (!trip::lastCatch(angler, catchUtc)) return UndoResult::NothingToUndo;
-  ensureDay();
-  time_t nowUtc = clk::isSet() ? clk::now() : 0;
+UndoResult logUndo(int button, uint32_t nowMs) {
+  if (button < 0 || button >= anglers::count()) return UndoResult::NothingToUndo;
+  trip::CatchRef c;
+  if (!trip::lastCatch(button, c)) return UndoResult::NothingToUndo;
+  // The detail names the catch by boot and uptime: "catch 12:345678".
+  char detail[40];
+  snprintf(detail, sizeof(detail), "catch %lu:%lu", (unsigned long)c.boot, (unsigned long)c.uptimeMs);
+  bool ok = writeEvent(nowUtc(), nowMs, "undo", button, nullptr, -1, detail);
+  trip::onUndo(button);
+  Serial.printf("[log] %s undo, button %d (%s)\n", anglers::get(button).name, button + 1, detail);
+  return ok ? UndoResult::Undone : UndoResult::NotSaved;
+}
 
-  // "<name> undo <time of the catch>", or "<name> undo" for a catch with no time.
-  char comment[ANGLER_NAME_MAX + 32];
-  int n = snprintf(comment, sizeof(comment), "%s undo", anglers::get(angler).name);
-  if (catchUtc) {
-    char iso[24];
-    clk::formatIsoUtc(catchUtc, iso, sizeof(iso));
-    snprintf(comment + n, sizeof(comment) - n, " %s", iso);
-  }
-  GoodFix none;  // an undo row has no position
+void logMode(bool transfer, uint32_t nowMs) {
+  writeEvent(nowUtc(), nowMs, "mode", -1, nullptr, -1, transfer ? "transfer" : "logging");
+  // A trip ends on entering Transfer mode; the next one starts from zero.
+  if (transfer) trip::start(nowMs, nowUtc());
+}
+
+void logAnglers(uint32_t nowMs) {
+  char detail[LOG_ROW_MAX - 64];
+  anglers::describe(detail, sizeof(detail));
+  writeEvent(nowUtc(), nowMs, "anglers", -1, nullptr, -1, detail);
+}
+
+void logEvent(const char* type, const char* detail, uint32_t nowMs) {
+  writeEvent(nowUtc(), nowMs, type, -1, nullptr, -1, detail);
+}
+
+static void logPower(uint32_t nowMs, bool transfer, uint8_t backlightPct) {
+  // time_utc,boot,uptime_ms,battery_mv,source,mode,backlight_pct
+  const char* src = battery::source() == battery::Source::Battery    ? "battery"
+                    : battery::source() == battery::Source::External ? "external"
+                                                                     : "unknown";
   char row[LOG_ROW_MAX];
-  formatRow(row, sizeof(row), "undo", nowUtc, none, -1, comment);
-
-  char day[9];
-  if (nowUtc) clk::localDateStamp(nowUtc, day);
-  else snprintf(day, sizeof(day), "%s", kNoDate);
-  push(day, row);
-
-  // Today's count drops if the catch was made today, or before the clock was set.
-  char catchDay[9] = "";
-  if (catchUtc) clk::localDateStamp(catchUtc, catchDay);
-  if (!catchUtc) {
-    if (s_noDate[angler]) s_noDate[angler]--;
-    if (s_stats.catches[angler]) s_stats.catches[angler]--;
-  } else if (strcmp(catchDay, s_stats.date) == 0 && s_stats.catches[angler]) {
-    s_stats.catches[angler]--;
-  }
-  trip::onUndo(angler);
-  Serial.printf("[log] %s\n", comment);
-  return flush() ? UndoResult::Undone : UndoResult::NotSaved;
+  Out o{row, row + sizeof(row)};
+  row[0] = 0;
+  time_t utc = nowUtc();
+  o.time(utc);
+  o.comma();
+  o.u(datalog::bootId());
+  o.comma();
+  o.u(nowMs);
+  o.comma();
+  o.u(battery::millivolts());
+  o.comma();
+  o.str(src);
+  o.comma();
+  o.str(transfer ? "transfer" : "logging");
+  o.comma();
+  o.u(backlightPct);
+  datalog::append(datalog::Power, utc, row);
 }
 
-void anglersChanged() {
-  if (!s_stats.known) return;
-  flush();
-  char day[9];
-  snprintf(day, sizeof(day), "%s", s_stats.date);
-  rebuild(day);
+// The safe shutdown (config.h BATT_SHUTDOWN_MV; off while it's 0).
+static void checkShutdown(uint32_t nowMs) {
+  static bool s_low = false;
+  static uint32_t s_lowSinceMs = 0;
+  bool low = BATT_SHUTDOWN_MV > 0 && battery::source() == battery::Source::Battery &&
+             battery::millivolts() <= BATT_SHUTDOWN_MV;
+  if (!low) {
+    s_low = false;
+    return;
+  }
+  if (!s_low) {
+    s_low = true;
+    s_lowSinceMs = nowMs;
+  }
+  if (nowMs - s_lowSinceMs < BATT_SHUTDOWN_HOLD_MS) return;
+  char detail[32];
+  snprintf(detail, sizeof(detail), "battery %u mV", battery::millivolts());
+  writeEvent(nowUtc(), nowMs, "shutdown", -1, nullptr, -1, detail);
+  Serial.printf("[power] %s: shutting down until the power switch is cycled\n", detail);
+  Serial.flush();
+  lcdSetBacklight(0);
+  esp_deep_sleep_start();  // no wake source: only a power cycle restarts
 }
 
-void tick(uint32_t nowMs) {
-  ensureDay();
-  if (s_needRebuild && storage::mounted()) {
-    flush();
-    char day[9];
-    snprintf(day, sizeof(day), "%s", s_stats.date);
-    rebuild(day);
+void tick(uint32_t nowMs, bool transfer, uint8_t backlightPct) {
+  if (!s_clockLogged && clk::isSet()) {
+    // Gives every undated row of this boot its time: utc - (uptime_ms - row's uptime_ms) / 1000.
+    s_clockLogged = true;
+    time_t utc = clk::now();
+    trip::clockSet(utc, nowMs);
+    writeEvent(utc, nowMs, "clock", -1, nullptr, -1, "");
   }
-  if (trip::needsRebuild() && storage::mounted()) {
-    flush();
-    trip::tick();
+  // On a low battery, log more often, so the data shows closely when the logger
+  // finally browns out. Nothing stops the logger early: runs to empty are what
+  // the app learns the battery curve from.
+  bool low = battery::source() == battery::Source::Battery && battery::millivolts() <= BATT_LOW_MV;
+  uint32_t interval = low ? POWER_LOG_LOW_INTERVAL_MS : POWER_LOG_INTERVAL_MS;
+  if (!s_powerLogged || nowMs - s_lastPowerMs >= interval) {
+    s_powerLogged = true;
+    s_lastPowerMs = nowMs;
+    logPower(nowMs, transfer, backlightPct);
   }
-  if (nowMs - s_lastFlushMs >= FLUSH_INTERVAL_MS) flush();
+  datalog::tick(nowMs);
+  checkShutdown(nowMs);
 }
-
-EraseResult eraseAllLogs() {
-  EraseResult r;
-  if (!storage::ensureMounted(millis())) return r;
-
-  // Nothing here flushes, so deleting the files before dropping the buffer is
-  // safe, and a card that can't be read leaves everything as it was.
-  r.cardOk = storage::eraseLogFiles(r.deleted, r.failed);
-  if (!r.cardOk) {
-    storage::markFailed();
-    return r;
-  }
-
-  // Drop what's buffered, so nothing erased is written straight back.
-  s_count = 0;
-  s_dropped = 0;
-  for (uint32_t& n : s_noDate) n = 0;
-  s_noDateDay[0] = 0;
-  s_dayMove.clear();
-  bool known = s_stats.known;
-  char date[9];
-  snprintf(date, sizeof(date), "%s", s_stats.date);
-  s_stats = DayStats();
-  s_stats.known = known;
-  snprintf(s_stats.date, sizeof(s_stats.date), "%s", date);
-  s_needRebuild = false;
-
-  r.tripSaved = trip::resetAfterErase(clk::isSet() ? clk::now() : 0) == trip::ResetResult::Applied;
-  return r;
-}
-
-const DayStats& stats() { return s_stats; }
-uint32_t buffered() { return s_count; }
-uint32_t droppedRows() { return s_dropped; }
-bool lastWriteOk() { return s_lastWriteOk; }
 
 }  // namespace tracklog

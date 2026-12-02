@@ -1,6 +1,5 @@
 #pragma once
-// Bluetooth LE file transfer to the phone page (web/index.html).
-// Protocol: docs/ble-protocol.md.
+// Bluetooth LE sync with the phone app. Protocol: docs/ble-protocol.md (v5).
 //
 // NimBLE callbacks only queue requests; all SD access and notifications
 // happen in loop(), on the main task.
@@ -13,11 +12,11 @@ struct Status {
   bool advertising = false;
   bool connected = false;
   bool sending = false;
-  char file[32] = "";       // file being sent, or last file sent
-  uint32_t sent = 0;        // bytes of 'file' sent so far
+  char segment[24] = "";    // piece being sent, or last sent, e.g. "track 30 Nov"
+  uint32_t sent = 0;        // bytes of that piece sent so far
   uint32_t size = 0;
-  int filesLeft = -1;       // log files still in the root folder; -1 = unknown
-  char lastMsg[48] = "";    // e.g. "Saved gps20261111.csv"
+  int32_t bytesLeft = -1;   // bytes the connected phone doesn't have yet; -1 = unknown
+  char lastMsg[48] = "";    // e.g. "Up to date"
 };
 
 // Turns Bluetooth on (first call) and starts advertising.
@@ -29,8 +28,8 @@ void loop(uint32_t nowMs);
 
 const Status& status();
 
-// True once after the phone changed the anglers (SET_ANGLER). The trip meter
-// has already been rebuilt; the caller updates today's numbers and the screen.
+// True once after the phone changed the anglers (SET_ANGLER). The caller logs
+// the change and updates the screen.
 bool anglersChanged();
 
 }  // namespace bletx

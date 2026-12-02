@@ -1,6 +1,7 @@
 #include "anglers.h"
 
 #include <Arduino.h>
+#include <Preferences.h>
 #include <SD.h>
 
 #include "clock.h"
@@ -26,10 +27,34 @@ static bool s_fromCard = false;  // false: defaults, because the card couldn't b
 
 static void setDefaults() {
   s_count = 2;
+  s_list[0].id = 1;
   snprintf(s_list[0].name, sizeof(s_list[0].name), "Jase");
   s_list[0].colour = Blue;
+  s_list[1].id = 2;
   snprintf(s_list[1].name, sizeof(s_list[1].name), "Matt");
   s_list[1].colour = Orange;
+}
+
+// The next unused person id, kept in NVS so ids are never reused. Never less
+// than one past the highest id in 'list'.
+static uint16_t nextId(const Angler* list, int n) {
+  uint16_t next = 3;  // after the defaults
+  Preferences p;
+  if (p.begin("logger", true)) {
+    next = p.getUShort("nextPerson", 3);
+    p.end();
+  }
+  for (int i = 0; i < n; i++)
+    if (list[i].id >= next) next = list[i].id + 1;
+  return next;
+}
+
+static void saveNextId(uint16_t next) {
+  Preferences p;
+  if (p.begin("logger", false)) {
+    p.putUShort("nextPerson", next);
+    p.end();
+  }
 }
 
 const char* colourName(uint8_t c) { return c < kColourCount ? kColours[c].name : "blue"; }
@@ -72,6 +97,10 @@ static bool check(const Angler* list, int n, char* why, size_t whyLen) {
         snprintf(why, whyLen, "Anglers %d and %d have the same name", j + 1, i + 1);
         return false;
       }
+      if (list[i].id && list[i].id == list[j].id) {
+        snprintf(why, whyLen, "Anglers %d and %d have the same id", j + 1, i + 1);
+        return false;
+      }
     }
   }
   return true;
@@ -90,21 +119,36 @@ static bool readFile(const char* path, Angler* out, int& n) {
     while (len && (line[len - 1] == '\r' || line[len - 1] == ' ')) line[--len] = 0;
     len = 0;
     if (!line[0] || line[0] == '#') return;
+    // "id,name,colour", or "name,colour" from before ids.
     char* comma = strchr(line, ',');
     if (!comma || n >= MAX_ANGLERS) {
       bad = true;
       return;
     }
+    char* name = line;
+    long id = n + 1;
+    char* comma2 = strchr(comma + 1, ',');
+    if (comma2) {
+      char* end;
+      id = strtol(line, &end, 10);
+      if (end != comma || id < 1 || id > 65535) {
+        bad = true;
+        return;
+      }
+      name = comma + 1;
+      comma = comma2;
+    }
     *comma = 0;
     const char* colour = comma + 1;
     while (*colour == ' ') colour++;
     int c = colourByName(colour);
-    size_t nameLen = strlen(line);
-    if (c < 0 || !validName(line, nameLen)) {
+    size_t nameLen = strlen(name);
+    if (c < 0 || !validName(name, nameLen)) {
       bad = true;
       return;
     }
-    snprintf(out[n].name, sizeof(out[n].name), "%s", line);
+    out[n].id = (uint16_t)id;
+    snprintf(out[n].name, sizeof(out[n].name), "%s", name);
     out[n].colour = (uint8_t)c;
     n++;
   };
@@ -134,7 +178,8 @@ static void load() {
   }
   s_fromCard = true;
   Serial.printf("[anglers] %d:", s_count);
-  for (int i = 0; i < s_count; i++) Serial.printf(" %s (%s)", s_list[i].name, colourName(s_list[i].colour));
+  for (int i = 0; i < s_count; i++)
+    Serial.printf(" %u %s (%s)", s_list[i].id, s_list[i].name, colourName(s_list[i].colour));
   Serial.println();
 }
 
@@ -165,25 +210,58 @@ static bool save(const Angler* list, int n) {
   if (!storage::ensureMounted(millis())) return false;
   File f = SD.open(ANGLERS_TMP_FILE, FILE_WRITE);
   if (!f) return false;
-  bool ok = f.print("# Anglers, in button order: name,colour. Set by the phone app.\n") > 0;
-  for (int i = 0; i < n && ok; i++) ok = f.printf("%s,%s\n", list[i].name, colourName(list[i].colour)) > 0;
+  bool ok = f.print("# Anglers, in button order: person_id,name,colour. Set by the phone app.\n") > 0;
+  for (int i = 0; i < n && ok; i++)
+    ok = f.printf("%u,%s,%s\n", list[i].id, list[i].name, colourName(list[i].colour)) > 0;
   f.close();
   if (!ok) return false;
   if (SD.exists(ANGLERS_FILE) && !SD.remove(ANGLERS_FILE)) return false;
   return SD.rename(ANGLERS_TMP_FILE, ANGLERS_FILE);
 }
 
-SetResult set(const Angler* list, int n, char* why, size_t whyLen) {
-  if (!check(list, n, why, whyLen)) return SetResult::Invalid;
+SetResult set(const Angler* in, int n, char* why, size_t whyLen) {
+  if (!check(in, n, why, whyLen)) return SetResult::Invalid;
+  // Fill in missing ids: the same person (by name) keeps theirs, anyone new gets the next one.
+  Angler list[MAX_ANGLERS];
+  for (int i = 0; i < n; i++) list[i] = in[i];
+  uint16_t next = nextId(s_list, s_count);
+  uint16_t nextIn = nextId(list, n);
+  if (nextIn > next) next = nextIn;
+  bool usedNew = false;
+  for (int i = 0; i < n; i++) {
+    if (list[i].id) continue;
+    int same = find(list[i].name);
+    bool taken = false;
+    if (same >= 0)
+      for (int j = 0; j < n; j++) taken |= list[j].id == s_list[same].id;
+    if (same >= 0 && !taken) {
+      list[i].id = s_list[same].id;
+    } else {
+      list[i].id = next++;
+      usedNew = true;
+    }
+  }
   if (!save(list, n)) {
     storage::markFailed();
     snprintf(why, whyLen, "Couldn't save the anglers");
     return SetResult::SaveFailed;
   }
+  if (usedNew) saveNextId(next);
   for (int i = 0; i < n; i++) s_list[i] = list[i];
   s_count = n;
   s_fromCard = true;
   return SetResult::Applied;
+}
+
+void describe(char* out, size_t len) {
+  size_t used = 0;
+  out[0] = 0;
+  for (int i = 0; i < s_count && used < len; i++) {
+    int w = snprintf(out + used, len - used, "%s%d:%u:%s:%s", i ? "|" : "", i + 1, s_list[i].id, s_list[i].name,
+                     colourName(s_list[i].colour));
+    if (w < 0) break;
+    used += (size_t)w;
+  }
 }
 
 // ---- Log comments ----

@@ -1,6 +1,6 @@
 # Catch Log: the Android app
 
-Catch Log is the phone companion for the logger. It syncs the logger's files over Bluetooth LE, turns them into trips, and shows each trip on a map with a replay, the catches per angler, matching gallery photos and the conditions at each catch. It's phase 1 of [premium-proposal.md](premium-proposal.md).
+Catch Log is the phone companion for the logger. It syncs the logger's data over Bluetooth LE, works out trips and catches from it, and shows each trip on a map with a replay, the catches per angler, matching gallery photos and the conditions at each catch. It's phase 1 of [premium-proposal.md](premium-proposal.md).
 
 - Flutter, Android only for now. Nothing in the code rules out iOS later.
 - Local-first: SQLite on the phone, no account, no cloud.
@@ -12,24 +12,15 @@ The code is in [`app/`](../app).
 
 1. Put the logger's switch on **Transfer** (IO3 to GND). Its screen says "Waiting for phone".
 2. Open Catch Log and tap **Sync**. The first time, Android asks for **Nearby devices**. That permission is Bluetooth only: the scan is declared `neverForLocation`.
-3. The app finds the logger, then downloads each file. For each file it checks the size and CRC-32, saves it, and only then sends CONFIRM, so the logger moves the file to `/uploaded`. A file that fails or is interrupted stays on the logger and comes across next time.
+3. The app finds the logger and brings across everything this phone doesn't have yet: GPS track, catches and other events, and battery readings ([data-format.md](data-format.md)). It comes in pieces of up to 64 KB. Each piece is checked (CRC-32), saved, and only then acknowledged, so the logger's upload log for this phone never runs ahead of what the phone has. A piece that fails or is interrupted comes again next time. Nothing on the logger is deleted, and the app never mentions files.
 4. Trips appear on the home screen. Tap one for the map, replay, catches and conditions.
-5. The **trip meter** at the top of the home screen counts catches, distance and time on the water since you last tapped **Reset**. The **All time** card below it never resets.
+5. The **trip meter** at the top of the home screen counts catches, distance and time on the water since you last tapped **Reset**. It's the phone's own: the logger's screen has a separate trip, from power-on. The **All time** card below it never resets.
+
+**Anglers on the buttons** (⋮ menu) says who is on each catch button, with a name and one of the logger's six colours. The logger stores the list and writes each catch with the button, the person's permanent id and their name, so a button can change hands over the years without mixing anyone's catches up. Pick someone the logger already knows from the person button beside the name, so they keep their id. A change is saved on the phone and sent at the next sync (protocol `SET_PERSON`); until then the screen says it's waiting. If the logger refuses it (a bad name, two the same), the sync carries on and the change stays queued. Renaming someone renames all their catches. The logger has 2 buttons, so a third or fourth angler shows on its screen but can't log a catch yet.
 
 **Add sample trips** (⋮ menu, or the button on the empty screen) loads two days of made-up Sydney Harbour trips, for trying the app before the logger has had a GPS fix outdoors. They're dated 52 weeks back so they can't clash with real logs. **Remove sample trips** deletes only them, with their cached weather, and leaves real trips, the trip meter and settings alone.
 
-**Erase all data…** (⋮ menu) starts again from scratch, after two confirmations: a list of what goes, then typing ERASE. It deletes every trip (real and sample), catch, received log file, cached weather and tide, the trip meter's reset and any reset still waiting for the logger, so the trip meter and totals read zero. Other settings are kept, and photos stay in the gallery. Afterwards the app is in its first-run state, with **Try it with sample trips** on the empty screen. It doesn't touch the logger. It offers to erase the logger straight away instead.
-
-**Erase logger files…** (⋮ menu, and offered after Erase all data) deletes the log files on the logger's card, on a live connection only:
-1. It connects (the logger's switch on Transfer) and lists the files not yet synced, which are the ones that would be lost.
-2. It waits for confirmation, then sends ERASE_LOGS (protocol version 3, "Erasing the logs" in [ble-protocol.md](ble-protocol.md)). The logger deletes every `gps*.csv` in its root folder and in `/uploaded`, and replies with how many files it deleted and how many it couldn't.
-3. If some couldn't be deleted, the app lists the root folder again and names the files still there. Files left in `/uploaded` can only be counted, because LIST doesn't show that folder.
-4. The logger's meter restarts at zero from its own clock. The phone's trip meter takes the same reset time, replacing any reset queued for the logger. If the logger had no GPS time, it resets to 0, so the phone resets to now and sends that at the next sync.
-5. If the logger is busy (ERROR 4) or has no card (ERROR 5), nothing is erased, and the screen says so.
-6. An erase is never queued for a later sync, because it could delete trips logged in the meantime.
-7. A logger on protocol version 2 is told to update its firmware, and nothing is sent after HELLO.
-
-The command is in [logger_eraser.dart](../app/lib/sync/logger_eraser.dart) (`BleLoggerEraser`). It isn't on the sync screen, because opening that screen starts downloading files.
+**Erase all data…** (⋮ menu) starts again from scratch, after two confirmations: a list of what goes, then typing ERASE. It deletes every trip (real and sample), catch, event, battery reading, the received data, cached weather and tides, and the trip meter's reset. The phone also gets a new phone id, so the next sync brings the logger's whole history across again. The anglers and other settings are kept, and photos stay in the gallery. Nothing on the logger changes; there's no way to erase the logger from the app.
 
 ## Building and running
 
@@ -78,11 +69,13 @@ flutter analyze
 
 The tests use the sample CSVs in `app/test/fixtures`. To regenerate those, run `python tool/make_fixtures.py` from `app/`.
 
-`test/erase_test.dart` covers Remove sample trips, Erase all data and the database state after each, and the logger erase flow against the fake logger, which implements ERASE_LOGS as the spec describes. That includes the spec's example bytes, files that won't delete, a logger with no GPS time, and busy or no card.
+`test/protocol_test.dart` covers the v5 codec (the doc's example bytes) and the session against `test/support/fake_logger.dart`, a pretend logger that implements protocol v5 with an upload log per phone, and injects faults: dropped chunks, corrupted bytes, disconnects and refused ACKs.
+
+`test/streams_test.dart` covers the check column, reading each stream's rows (including firmware a0e22d2's short event rows), working out catches (dating undated ones from the clock event, undos by key, by time and migrated ones), and whole syncs through `SyncController.runSession` against the fake logger: only new data the second time, pieces cut mid-row, a dropped link, a refused ACK, anglers sent and refused, renames, and Erase all data.
 
 `test/metrics_test.dart` reads the shared fixtures in `test-data/` and checks the app gives the same figures as `tools/metrics.py` and the logger: 0 m and 0 s for `stationary-desk.csv`, and 6667 m and 11 205 s for `moving-noisy.csv`. It also checks the trip meter with a reset part way through a trip. The figures match exactly. The logger reports whole metres, so distances are compared rounded to the metre.
 
-`test/layout_test.dart` renders the home screen, every sync screen state, the erase flow and every erase logger state, the trip stats, the catch cards and the replay banner at the S21's size (360 × 800 dp). It does this at font scales 1.0, 1.1 (the S21's setting), 1.3, 1.5 and 2.0, and fails on any overflow. The test font is wider than Roboto, so it's stricter than the phone. The trip screen as a whole isn't covered, because its map is a platform view.
+`test/layout_test.dart` renders the home screen, every sync screen state, the erase flow, the anglers screen, the trip stats, the catch cards and the replay banner at the S21's size (360 × 800 dp). It does this at font scales 1.0, 1.1 (the S21's setting), 1.3, 1.5 and 2.0, and fails on any overflow. The test font is wider than Roboto, so it's stricter than the phone. The trip screen as a whole isn't covered, because its map is a platform view.
 
 ### Build settings that differ from Flutter's template
 
@@ -96,7 +89,9 @@ The tests use the sample CSVs in `app/test/fixtures`. To regenerate those, run `
 app/lib/
   core/            pure Dart, unit tested
     crc32.dart       CRC-32 (zlib), the same as the firmware and web page
-    log_csv.dart     the logger CSV -> TrackPoint / CatchEvent
+    streams.dart     the data streams' rows, the check column, dating undated rows
+    catch_events.dart  catches from the events stream, less undos
+    log_csv.dart     the old single-file CSV (sample trips only) -> TrackPoint / CatchEvent
     trips.dart       trip splitting, route segments, stats, replay interpolation
     gpx.dart         GPX 1.1 export (matches the web page's output)
     photo_match.dart photos -> nearest catch by timestamp
@@ -119,7 +114,9 @@ app/lib/
 
 `LoggerSession` speaks [the protocol](ble-protocol.md) over a `LoggerTransport`. The real transport is Bluetooth LE through [universal_ble](https://pub.dev/packages/universal_ble), which is BSD licensed. The tests use `test/support/fake_logger.dart`, a pretend logger that also injects faults: dropped chunks, corrupted bytes, disconnects and stalls.
 
-Connecting asks for MTU 247 and high connection priority, which gives 239-byte chunks. The session waits for END before it checks the size and the CRC. A 15 s stall watchdog sends ABORT.
+Connecting asks for MTU 247 and high connection priority, which gives 239-byte chunks. After HELLO (with this phone's 16-byte id, made once and kept in `settings`), the sync sends any change to the anglers or reads the logger's, asks for STATUS (how many bytes this phone is missing), then repeats SYNC, receive, check, save, ACK until SYNC_DONE. A piece is saved by `Repository.importPiece`: its bytes go into the day's copy under `logs/streams/<stream>/`, at their offset, and the rows are read from where reading last stopped up to the last newline, so a piece that ends mid-row is finished by the next one. A 15 s stall watchdog sends ABORT. A logger older than protocol v5 is told to update its firmware.
+
+After the pieces, `Repository.afterImport` works out the people from `anglers` events, the catches from the events (`catch_events.dart`) and the trips. Catches keep their database ids from one sync to the next (photos hang off them), keyed by `event_key`: `boot:uptime_ms`, or the row for a migrated catch. A catch already stored by an older sync with the same time and angler is adopted rather than added twice.
 
 `SyncController` runs the whole flow as a set of states, and each state has its own screen:
 
@@ -128,21 +125,25 @@ Connecting asks for MTU 247 and high connection priority, which gives 239-byte c
 | needs permission, permission blocked | Nearby devices isn't allowed yet, or Android won't ask again |
 | Bluetooth off | It carries on by itself once Bluetooth is on |
 | scanning, not found | Searches for 12 s, then shows tips if nothing turned up |
-| connecting, listing | |
-| transferring | Progress for each file, the speed and the time left |
-| done | Shows what arrived, and offers "View trip" |
-| failed | What went wrong and what was kept |
+| connecting, checking | Connecting, then the anglers and STATUS |
+| transferring | Progress over everything to come, the piece being received, the speed and the time left |
+| done | What arrived, and "View trip" |
+| failed | What went wrong; everything received before it is kept |
 
 ### Data
 
 | Table | What |
 |---|---|
-| `files` | One row per received file, keyed by (name, CRC). The raw CSV is kept in the app's documents folder (`logs/`), exactly as received |
-| `points` | Track points, keyed by time in ms. Importing the same rows again does nothing, which matters because the logger re-sends a day's later rows as a new file with the same name |
-| `catches` | Unique on (time, angler). Catches with no date have a null time and are shown apart from trips |
+| `files` | Files from protocol v4 and earlier, and the sample trips, keyed by (name, CRC). The raw CSV is kept in `logs/` |
+| `segments` | Schema version 4. For each stream and day: the bytes this phone has and how far its rows have been read. The bytes themselves are in `logs/streams/` |
+| `events` | Schema version 4. Every events row, unique on the row itself |
+| `power` | Schema version 4. Every battery reading, keyed by (boot, uptime). For the battery features to come |
+| `people` | Schema version 4. Everyone the logger or the phone has known, by permanent person id. Who is on the buttons is in `settings` |
+| `points` | Track points, keyed by time in ms. Importing the same rows again does nothing |
+| `catches` | Unique on (time, angler). Catches with no date have a null time and are shown apart from trips. Schema version 4 added `event_key`, `person_id` and `button` |
 | `trips` | Derived after every import. A trip is a run of records with no gap longer than 45 min. Its id is its start time. Schema version 3 added `water_s` (time on the water); `moving_s` and, in databases upgraded from version 2, `logged_s` are no longer used |
 | `trip_conditions` | The Open-Meteo responses for each trip, cached so a trip opens offline |
-| `settings` | Key-value settings, added in schema version 2: the trip meter's reset time, and a reset still to be sent to the logger |
+| `settings` | Key-value settings, added in schema version 2: the trip meter's reset time, the phone id, and the anglers on the buttons (the logger's, and a change waiting to go) |
 
 How trip stats are worked out:
 
@@ -161,25 +162,10 @@ How trip stats are worked out:
 
 The top of the home screen works like a car's trip meter. It shows catches per angler, distance and time on the water since the last **Reset**. The card below it shows the all-time totals: catches per angler, distance, time on the water, trips, and fish in all.
 
-- The reset time is stored in the `settings` table (added in schema version 2) as UTC milliseconds, rounded to the second. The meter is worked out from the synced data, so a reset works with no logger in reach.
+- The reset time is stored in the `settings` table (added in schema version 2) as UTC milliseconds, rounded to the second. The meter is worked out from the synced data and lives on the phone only. Protocol v5 dropped the logger's copy of it.
 - Trips that started after the reset count in full. A trip under way at the reset counts only from the reset on: its stats are recomputed from the points and catches after it.
-- Distance and time on the water use the movement rule above, as the logger does, so the two meters agree. For a trip under way at the reset, the first point at or after the reset starts a new stretch, as [metrics.md](metrics.md) says.
-- The totals include catches the logger made before it had the time. The meter leaves those out, because it can't tell whether they came before or after the reset. The logger counts them live, so its meter can be higher by those catches.
-
-#### Keeping the logger's meter in step
-
-The logger keeps its own meter for its screen. Protocol version 2 adds METER and METER_RESET (see the "Trip meter (v2)" section of [ble-protocol.md](ble-protocol.md)). [logger_meter.dart](../app/lib/sync/logger_meter.dart) implements them as `BleLoggerMeter`. At each sync, after LIST and before the downloads, `syncLoggerMeter` does one of these:
-
-| Situation | What happens |
-|---|---|
-| Logger on protocol v1 | Nothing is sent. A reset stays queued until the firmware is updated |
-| A reset made on the phone is queued | METER_RESET with that time. The queue clears only when the logger's reply carries the same time |
-| Nothing queued, both count from the same time | METER only, to read the logger's meter |
-| Nothing queued, the logger counts from a different time (a fresh card, say) | The phone's reset is sent again, since the phone is the source of truth |
-| The phone was never reset but the logger was (after a reinstall, say) | The phone takes the logger's reset time |
-| ERROR 5 (card not writable), a wrong reply, or a timeout | The reset stays queued. The sync carries on |
-
-Moving files to `/uploaded` doesn't change the logger's meter, so the reading taken before the downloads still holds afterwards. The sync's done screen shows the logger's meter, and whether it matches the phone's meter, which by then includes the new files. Catches must match exactly. Distance may differ by up to 50 m or 2%, and time on the water by up to 2 minutes or 2%. The panel also shows the logger's flags: an incomplete card read, or no GPS time since it started.
+- Distance and time on the water use the movement rule above, as the logger does. For a trip under way at the reset, the first point at or after the reset starts a new stretch, as [metrics.md](metrics.md) says.
+- The totals include catches the logger made before it had the time. The meter leaves those out, because it can't tell whether they came before or after the reset.
 
 ### Map and replay
 

@@ -7,7 +7,6 @@ import '../main.dart';
 import '../sync/permissions.dart';
 import '../sync/sync_controller.dart';
 import 'format.dart';
-import 'meter_cards.dart';
 
 class SyncScreen extends StatefulWidget {
   const SyncScreen({super.key});
@@ -48,7 +47,7 @@ class _SyncScreenState extends State<SyncScreen> {
 
   void _onChange() {
     if (_sync.phase != _lastPhase) {
-      if (_sync.phase == SyncPhase.done && _sync.summary.files > 0) HapticFeedback.mediumImpact();
+      if (_sync.phase == SyncPhase.done && _sync.summary.anythingNew) HapticFeedback.mediumImpact();
       _lastPhase = _sync.phase;
     }
   }
@@ -66,7 +65,7 @@ class _SyncScreenState extends State<SyncScreen> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Stop syncing?'),
-        content: const Text('Files already synced are safe. The file being downloaded stays on the logger '
+        content: const Text('Everything received so far is saved. The rest stays on the logger '
             'and comes across next time.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep going')),
@@ -115,7 +114,7 @@ class _SyncScreenState extends State<SyncScreen> {
 
   /// Groups phases that share a layout, so the visual doesn't flash between them.
   String _phaseKey() => switch (_sync.phase) {
-        SyncPhase.idle || SyncPhase.scanning || SyncPhase.connecting || SyncPhase.listing => 'search',
+        SyncPhase.idle || SyncPhase.scanning || SyncPhase.connecting || SyncPhase.checking => 'search',
         final p => p.name,
       };
 
@@ -125,10 +124,10 @@ class _SyncScreenState extends State<SyncScreen> {
       case SyncPhase.idle:
       case SyncPhase.scanning:
       case SyncPhase.connecting:
-      case SyncPhase.listing:
+      case SyncPhase.checking:
         final (title, body) = switch (s.phase) {
           SyncPhase.connecting => ('Connecting…', 'Found ${s.deviceName ?? 'the logger'}.'),
-          SyncPhase.listing => ('Checking for new files…', 'Connected to ${s.deviceName ?? 'the logger'}.'),
+          SyncPhase.checking => ('Checking for new data…', 'Connected to ${s.deviceName ?? 'the logger'}.'),
           _ => (
               'Looking for your logger…',
               'Put its switch on Transfer and keep the phone within a few metres.'
@@ -183,7 +182,7 @@ class _SyncScreenState extends State<SyncScreen> {
           bodyWidget: const _Tips([
             'Put the logger\'s switch on Transfer. Its screen says "Waiting for phone".',
             'Keep the phone within a few metres of it.',
-            'Only one phone can connect at a time. Close the web page on any other phone.',
+            'Only one phone can connect at a time. Close Catch Log on any other phone nearby.',
           ]),
           actions: [FilledButton(onPressed: s.start, child: const Text('Try again'))],
         );
@@ -197,9 +196,8 @@ class _SyncScreenState extends State<SyncScreen> {
       case SyncPhase.failed:
         return _Centered(
           visual: const _IconBubble(Icons.sync_problem_rounded, error: true),
-          title: s.files.any((f) => f.state == FileState.done) ? 'Sync interrupted' : 'Sync failed',
+          title: s.summary.anythingNew ? 'Sync interrupted' : 'Sync failed',
           body: s.error ?? 'Something went wrong.',
-          bodyWidget: s.files.isEmpty ? null : _FileList(files: s.files),
           actions: [
             FilledButton(onPressed: s.start, child: const Text('Try again')),
           ],
@@ -377,7 +375,6 @@ class _Transferring extends StatelessWidget {
     final frac = total == 0 ? 0.0 : got / total;
     final speed = sync.speed;
     final eta = speed != null && speed > 0 ? Duration(seconds: ((total - got) / speed).round()) : null;
-    final idx = sync.currentIndex;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(28, 8, 28, 24),
       child: Column(children: [
@@ -407,8 +404,11 @@ class _Transferring extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 24),
-        Text('Downloading ${idx + 1} of ${sync.files.length}',
-            style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        Text('Syncing', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        if (sync.current != null) ...[
+          const SizedBox(height: 4),
+          Text(sync.current!, textAlign: TextAlign.center, style: t.bodyMedium),
+        ],
         const SizedBox(height: 8),
         Text(
           [
@@ -418,9 +418,8 @@ class _Transferring extends StatelessWidget {
           style: t.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
         ),
         const SizedBox(height: 24),
-        _FileList(files: sync.files),
-        const SizedBox(height: 16),
-        Text('Keep the phone near the logger. Each file is checked, saved, and only then removed from the logger.',
+        Text('Keep the phone near the logger. Each piece is checked and saved here before the logger counts it '
+            'as synced. Nothing is deleted from the logger.',
             textAlign: TextAlign.center, style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
       ]),
     );
@@ -456,50 +455,6 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(_RingPainter old) => old.v != v || old.color != color;
 }
 
-class _FileList extends StatelessWidget {
-  const _FileList({required this.files});
-  final List<FileProgress> files;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final t = Theme.of(context).textTheme;
-    return Container(
-      decoration: BoxDecoration(color: cs.surfaceContainer, borderRadius: BorderRadius.circular(16)),
-      child: Column(children: [
-        for (final f in files)
-          ListTile(
-            dense: true,
-            leading: switch (f.state) {
-              FileState.done => Icon(Icons.check_circle_rounded, color: cs.primary),
-              FileState.failed => Icon(Icons.error_rounded, color: cs.error),
-              FileState.waiting => Icon(Icons.schedule_rounded, color: cs.onSurfaceVariant),
-              _ => const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
-            },
-            title: Text(_label(f.name), style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-            subtitle: Text(switch (f.state) {
-              FileState.waiting => Fmt.bytes(f.size),
-              FileState.downloading => '${Fmt.bytes(f.received)} of ${Fmt.bytes(f.size)}',
-              FileState.saving => 'Saving…',
-              FileState.confirming => 'Removing from the logger…',
-              FileState.done => f.alreadyHad
-                  ? 'Already on this phone · removed from the logger'
-                  : 'Synced · ${Fmt.bytes(f.size)}',
-              FileState.failed => f.error ?? 'Failed',
-            }),
-          ),
-      ]),
-    );
-  }
-
-  /// gps20261108.csv -> Sat 8 Nov
-  String _label(String name) {
-    final m = RegExp(r'gps(\d{4})(\d{2})(\d{2})\.csv').firstMatch(name);
-    if (m == null) return name == 'gpsnodate.csv' ? 'Catches without a date' : name;
-    return Fmt.dayShort(DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!)));
-  }
-}
-
 class _Done extends StatelessWidget {
   const _Done({required this.sync});
   final SyncController sync;
@@ -509,39 +464,45 @@ class _Done extends StatelessWidget {
     final s = sync.summary;
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
-    final meter = sync.meterSync == null
+    final notes = <String>[
+      if (sync.anglers == AnglersOutcome.sent) 'The logger has your new anglers.',
+      if (sync.anglers == AnglersOutcome.failed)
+        'The anglers didn\'t reach the logger (${sync.anglersError}). They\'re kept for the next sync.',
+      if (s.undatedCatches > 0)
+        '${s.undatedCatches} ${s.undatedCatches == 1 ? 'catch was' : 'catches were'} logged before the GPS had the time.',
+      if (s.undoneCatches > 0) '${s.undoneCatches} ${s.undoneCatches == 1 ? 'catch was' : 'catches were'} undone on the logger.',
+      if (s.badRows > 0) '${s.badRows} damaged ${s.badRows == 1 ? 'row was' : 'rows were'} skipped (cut off by a power switch-off).',
+    ];
+    final noteWidget = notes.isEmpty
         ? null
-        : LoggerMeterPanel(result: sync.meterSync!, comparison: sync.meterComparison);
-    if (s.files == 0 && s.failures.isEmpty) {
+        : Column(children: [
+            for (final n in notes)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(n, textAlign: TextAlign.center, style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+              ),
+          ]);
+    if (!s.anythingNew) {
       return _Centered(
         visual: const _IconBubble(Icons.check_rounded),
         title: 'All caught up',
-        body: 'The logger has no new files. You can put its switch back on Logging.',
-        bodyWidget: meter,
+        body: 'This phone already has everything the logger has logged. You can put it back on Logging.',
+        bodyWidget: noteWidget,
         actions: [FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done'))],
       );
     }
     final trips = s.tripIds.toList()..sort();
+    final days = s.trackDays.where((d) => d != 0).length;
     return _Centered(
       visual: const _IconBubble(Icons.check_rounded),
-      title: s.failures.isEmpty ? 'Synced' : 'Synced, with problems',
+      title: 'Synced',
       body: [
-        '${s.files} ${s.files == 1 ? 'file' : 'files'}',
+        Fmt.bytes(s.bytes),
+        if (days > 0) '$days ${days == 1 ? 'day' : 'days'} of track',
         if (trips.isNotEmpty) '${trips.length} ${trips.length == 1 ? 'trip' : 'trips'}',
         '${s.newCatches} new ${s.newCatches == 1 ? 'catch' : 'catches'}',
       ].join(' · '),
-      bodyWidget: Column(children: [
-        if (s.undatedCatches > 0)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-                '${s.undatedCatches} ${s.undatedCatches == 1 ? 'catch was' : 'catches were'} made before the GPS knew the date.',
-                textAlign: TextAlign.center,
-                style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-          ),
-        _FileList(files: sync.files),
-        if (meter != null) ...[const SizedBox(height: 16), meter],
-      ]),
+      bodyWidget: noteWidget,
       actions: [
         if (trips.isNotEmpty)
           FilledButton(

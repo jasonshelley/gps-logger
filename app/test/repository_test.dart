@@ -77,13 +77,9 @@ void main() {
     expect((await repo.undatedCatches()).map((c) => c.angler), ['Jase', 'Matt']);
   });
 
-  test('confirm and conditions cache', () async {
+  test('conditions cache', () async {
     final bytes = File('test/fixtures/gps20261108.csv').readAsBytesSync();
-    final crc = Crc32.of(bytes);
-    await repo.importLog('gps20261108.csv', bytes, crc);
-    await repo.markConfirmed('gps20261108.csv', crc);
-    final row = (await repo.db.query('files')).single;
-    expect(row['confirmed_at'], isNotNull);
+    await repo.importLog('gps20261108.csv', bytes, Crc32.of(bytes));
 
     final id = (await repo.trips()).single.id;
     expect(await repo.cachedConditions(id), isNull);

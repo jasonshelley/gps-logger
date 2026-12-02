@@ -9,6 +9,7 @@
 #include "ble_transfer.h"
 #include "clock.h"
 #include "config.h"
+#include "datalog.h"
 #include "fw_version.h"  // generated at build time by tools/fw_version.py
 #include "gps.h"
 #include "st7789.h"
@@ -61,7 +62,7 @@ static lv_obj_t* s_bleLabel;
 static lv_obj_t* s_fileLabel;
 static lv_obj_t* s_progressBar;
 static lv_obj_t* s_progressLabel;
-static lv_obj_t* s_filesLeftLabel;
+static lv_obj_t* s_leftLabel;
 static lv_obj_t* s_lastMsgLabel;
 
 static const lv_color_t kWhite = lv_color_hex(0xFFFFFF);
@@ -188,6 +189,19 @@ static void buildCatches() {
   }
 }
 
+// Centre the battery label on the screen if that leaves at least kGap px either
+// side, otherwise centre it in the space between the state words and the clock.
+static void placeBattery() {
+  const int kGap = 6;
+  lv_obj_update_layout(s_loggerBox);
+  int left = lv_obj_get_x(s_stateLabel) + lv_obj_get_width(s_stateLabel);
+  int right = lv_obj_get_x(s_clockLabel);
+  int w = lv_obj_get_width(s_battLabel);
+  int x = (lv_obj_get_content_width(s_loggerBox) - w) / 2;
+  if (x < left + kGap || x + w > right - kGap) x = (left + right - w) / 2;
+  if (lv_obj_get_x(s_battLabel) != x) lv_obj_set_x(s_battLabel, x);
+}
+
 static void buildLogger() {
   s_loggerScreen = lv_obj_create(nullptr);
   s_loggerBox = makeBox(s_loggerScreen);
@@ -202,9 +216,9 @@ static void buildLogger() {
   lv_obj_align(s_stateDot, LV_ALIGN_TOP_LEFT, 12, 17);
   s_stateLabel = makeLabel(s_loggerBox, &lv_font_montserrat_14, LV_ALIGN_TOP_LEFT, 25, 12, "No GPS");
   s_clockLabel = makeLabel(s_loggerBox, &lv_font_montserrat_14, LV_ALIGN_TOP_RIGHT, -12, 12, "--:--");
-  // Centred in the gap between the state ("SD error" is the longest, to x ~81) and the
-  // clock (from x ~124): "3.85V" in the 12 px font is about 32 px wide.
-  s_battLabel = makeLabel(s_loggerBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 16, 14, "");
+  // Placed by placeBattery() each refresh: centred on the screen, or in the gap
+  // between the state words and the clock when longer words ("SD error") are in the way.
+  s_battLabel = makeLabel(s_loggerBox, &lv_font_montserrat_12, LV_ALIGN_TOP_LEFT, 0, 14, "");
 
   // Cards: catches, trip, then speed and GPS side by side. Positions are inside
   // the box's border; cards are kCardX from each side.
@@ -258,7 +272,7 @@ static void buildLogger() {
   lv_obj_set_style_bg_opa(s_details, LV_OPA_COVER, 0);
   makeLabel(s_details, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 10, "Details", kGrey);
   static const char* kCaptions[kDetailRows] = {"Date", "Time",  "Satellites", "HDOP",  "Lat",     "Lon",
-                                               "Points today", "Card", "Battery", "Reset", "Firmware"};
+                                               "Trip points", "Card", "Battery", "Trip start", "Firmware"};
   // Each value gets the row's width left over after its caption, right-aligned, and is cut
   // short with "..." rather than drawn over the caption if it's ever too long.
   const lv_coord_t kMargin = 12, kGap = 8;
@@ -286,7 +300,7 @@ static void buildTransfer() {
   s_bleLabel = makeLabel(s_transferBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 52, "");
   makeSeparator(s_transferBox, 80);
 
-  makeLabel(s_transferBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 90, "File", kGrey);
+  makeLabel(s_transferBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 90, "Sending", kGrey);
   s_fileLabel = makeLabel(s_transferBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 106);
 
   s_progressBar = lv_bar_create(s_transferBox);
@@ -297,14 +311,14 @@ static void buildTransfer() {
   s_progressLabel = makeLabel(s_transferBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 150, "");
 
   makeSeparator(s_transferBox, 175);
-  s_filesLeftLabel = makeLabel(s_transferBox, &lv_font_montserrat_20, LV_ALIGN_TOP_MID, 0, 186, "");
+  s_leftLabel = makeLabel(s_transferBox, &lv_font_montserrat_20, LV_ALIGN_TOP_MID, 0, 186, "");
   s_lastMsgLabel = makeLabel(s_transferBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 222, "");
   lv_label_set_long_mode(s_lastMsgLabel, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(s_lastMsgLabel, 150);
   lv_obj_set_style_text_align(s_lastMsgLabel, LV_TEXT_ALIGN_CENTER, 0);
 
   lv_obj_t* hint = makeLabel(s_transferBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 272,
-                             "Open the logger page\nin Chrome on Android", kGrey);
+                             "Sync from the\nCatch Log app", kGrey);
   lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
 }
 
@@ -364,14 +378,13 @@ static void refreshDetails(uint32_t nowMs) {
     setText(s_detailValue[5], "--");
   }
 
-  const DayStats& st = tracklog::stats();
-  if (st.known) snprintf(buf, sizeof(buf), "%lu", (unsigned long)st.points);
-  else snprintf(buf, sizeof(buf), "--");
+  const trip::Meter& tm = trip::meter();
+  snprintf(buf, sizeof(buf), "%lu", (unsigned long)tm.points);
   setText(s_detailValue[6], buf);
 
   if (!storage::mounted()) snprintf(buf, sizeof(buf), "not mounted");
-  else if (!tracklog::lastWriteOk()) snprintf(buf, sizeof(buf), "write failed");
-  else if (tracklog::buffered()) snprintf(buf, sizeof(buf), "OK, %lu waiting", (unsigned long)tracklog::buffered());
+  else if (!datalog::lastWriteOk()) snprintf(buf, sizeof(buf), "write failed");
+  else if (datalog::queued()) snprintf(buf, sizeof(buf), "OK, %lu waiting", (unsigned long)datalog::queued());
   else snprintf(buf, sizeof(buf), "OK");
   setText(s_detailValue[7], buf);
 
@@ -383,14 +396,13 @@ static void refreshDetails(uint32_t nowMs) {
   }
   setText(s_detailValue[8], buf);
 
-  const trip::Meter& tm = trip::meter();
-  if (tm.resetUtc) {
-    time_t t = tm.resetUtc;
+  if (tm.startUtc) {
+    time_t t = tm.startUtc;
     struct tm lt;
     localtime_r(&t, &lt);
-    strftime(buf, sizeof(buf), "%d %b %Y", &lt);
+    strftime(buf, sizeof(buf), "%H:%M %d %b", &lt);
   } else {
-    snprintf(buf, sizeof(buf), "never reset");
+    snprintf(buf, sizeof(buf), "no GPS time");
   }
   setText(s_detailValue[9], buf);
   setText(s_detailValue[10], FW_VERSION);
@@ -400,7 +412,7 @@ void refreshLogger(uint32_t nowMs, bool) {
   TinyGPSPlus& gps = gpsrx::parser();
   bool comms = gpsrx::commsOk(nowMs);
   bool lock = gpsrx::hasLock(nowMs);
-  bool cardOk = storage::mounted() && tracklog::lastWriteOk();
+  bool cardOk = storage::mounted() && datalog::lastWriteOk();
   char buf[40];
 
   // Health: the border and the strip's dot and words.
@@ -416,7 +428,7 @@ void refreshLogger(uint32_t nowMs, bool) {
     snprintf(buf, sizeof(buf), "No fix");
   } else {
     health = LV_PALETTE_GREEN;
-    snprintf(buf, sizeof(buf), "GPS fix");
+    snprintf(buf, sizeof(buf), "GPS");
   }
   setBorder(s_loggerBox, palette(health));
   setBgColour(s_stateDot, palette(health));
@@ -448,8 +460,10 @@ void refreshLogger(uint32_t nowMs, bool) {
   }
   setText(s_battLabel, buf);
   setTextColour(s_battLabel, battColour);
+  placeBattery();
 
-  // Trip meter: catches, distance and time on the water since the app last reset it.
+  // Trip meter: catches, distance and time on the water since the logger was
+  // switched on or last left Transfer mode.
   const trip::Meter& tm = trip::meter();
   for (int i = 0; i < MAX_ANGLERS; i++) {
     if (!s_anglerCount[i]) continue;
@@ -458,8 +472,7 @@ void refreshLogger(uint32_t nowMs, bool) {
   }
   char dist[20];
   formatDistance(tm.distanceM, dist, sizeof(dist));
-  snprintf(buf, sizeof(buf), "%s%s", dist, tm.complete ? "" : " ?");  // ?: the card couldn't be read
-  setText(s_tripDistance, buf);
+  setText(s_tripDistance, dist);
   unsigned long mins = tm.waterS / 60;
   snprintf(buf, sizeof(buf), "%lu:%02lu", mins / 60, mins % 60);
   setText(s_tripTime, buf);
@@ -572,17 +585,19 @@ void refreshTransfer(uint32_t) {
   else snprintf(buf, sizeof(buf), LV_SYMBOL_BLUETOOTH " Off");
   setText(s_bleLabel, buf);
 
-  setText(s_fileLabel, st.file[0] ? st.file : "--");
+  setText(s_fileLabel, st.segment[0] ? st.segment : "--");
   int permille = st.size ? (int)((uint64_t)st.sent * 1000 / st.size) : 0;
   if (lv_bar_get_value(s_progressBar) != permille) lv_bar_set_value(s_progressBar, permille, LV_ANIM_OFF);
   if (st.size) snprintf(buf, sizeof(buf), "%.1f / %.1f KB", st.sent / 1024.0, st.size / 1024.0);
   else buf[0] = 0;
   setText(s_progressLabel, buf);
 
-  if (st.filesLeft < 0) snprintf(buf, sizeof(buf), "-- files left");
-  else if (st.filesLeft == 1) snprintf(buf, sizeof(buf), "1 file left");
-  else snprintf(buf, sizeof(buf), "%d files left", st.filesLeft);
-  setText(s_filesLeftLabel, buf);
+  // How much the connected phone doesn't have yet.
+  if (st.bytesLeft < 0) snprintf(buf, sizeof(buf), "--");
+  else if (st.bytesLeft == 0) snprintf(buf, sizeof(buf), "Up to date");
+  else if (st.bytesLeft < 1024 * 1024) snprintf(buf, sizeof(buf), "%.0f KB to go", st.bytesLeft / 1024.0);
+  else snprintf(buf, sizeof(buf), "%.1f MB to go", st.bytesLeft / 1048576.0);
+  setText(s_leftLabel, buf);
   setText(s_lastMsgLabel, st.lastMsg);
 }
 
