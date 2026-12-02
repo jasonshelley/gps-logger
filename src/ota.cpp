@@ -135,6 +135,9 @@ void selfTest(uint32_t nowMs) {
   if (s_decided || !s_trial) return;
   if (nowMs < OTA_SELFTEST_MS) return;
   s_decided = true;
+  // TEMPORARY (stage 4 rollback test): this build always fails its self-test.
+  // Reverted in the next commit.
+  return rollBack("self-test: deliberate failure (rollback test)");
   if (!storage::mounted()) return rollBack("self-test: no SD card");
   if (!gpsrx::commsOk(nowMs)) return rollBack("self-test: no GPS data");
   esp_ota_mark_app_valid_cancel_rollback();
