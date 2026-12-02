@@ -26,4 +26,9 @@ void showDetails(uint32_t nowMs);
 
 void refreshTransfer(uint32_t nowMs);
 
+// A full-screen notice over either screen (switching off, the auto-off
+// warning, a flat battery). 'line2' may be empty. hideNotice() removes it.
+void showNotice(const char* line1, const char* line2);
+void hideNotice();
+
 }  // namespace ui

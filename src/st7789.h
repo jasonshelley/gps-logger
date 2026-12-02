@@ -17,3 +17,5 @@ void lcdDrawWindow(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, const uin
 
 // 0-100 %.
 void lcdSetBacklight(uint8_t percent);
+// Display off and sleep-in, for the soft power-off. lcdInit() wakes it again.
+void lcdSleep();

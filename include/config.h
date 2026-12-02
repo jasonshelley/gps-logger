@@ -31,16 +31,23 @@
 #define PIN_GPS_RX        19  // ESP RX  <- GPS TX
 #define PIN_GPS_TX        18  // ESP TX  -> GPS RX
 #define GPS_BAUD          9600
+// GPS power switch (docs/battery-poc.md, "GPS power switch"): a PNP transistor
+// (BC327) with emitter on 3V3, collector to GPS VCC, base to this pin through 1k,
+// and 10k from base to 3V3. The pull-up keeps the GPS off whenever the pin isn't driven:
+// at reset, in deep sleep and on a board without the switch fitted the pin is
+// just unconnected. Driving it LOW turns the GPS on. GPIO 23 is the last spare
+// header pin (GPIO 20 is kept for the charger's PGOOD) and isn't a strapping pin.
+#define PIN_GPS_POWER     23
 
 // ---- Buttons and switch: active low to GND, internal pull-ups ----
 // GPIO 1-3 are on header U2, have nothing else attached, and aren't strapping pins.
 // Catch buttons, in angler order: button 1 is angler 1 (see /anglers.txt).
 // More buttons go here when there are pins for them (up to MAX_ANGLERS).
 #define ANGLER_BUTTON_PINS { 1, 2 }
-// Optional: the old mode switch. Closing or opening it still changes the mode,
-// and so does holding BOOT; whichever happened last wins. Without a switch the
-// pull-up reads open, so the logger boots in Logging mode.
-#define PIN_MODE_SWITCH   3   // LOW (closed to GND) = Transfer, HIGH (open) = Logging
+// Power button (soft power-off, docs/battery-poc.md "Soft power-off"): a push
+// button from GPIO 3 to GND. GPIO 3 is one of the C6's LP pins (0-7), the only
+// ones that can wake it from deep sleep. It replaces the old mode switch input.
+#define PIN_POWER_BUTTON  3
 // The board's BOOT button. Held at reset it starts the ROM bootloader; after
 // boot it's a plain input (external pull-up): a press wakes the screen and
 // shows the details page, a hold switches between Logging and Transfer.
@@ -48,7 +55,17 @@
 
 #define BUTTON_DEBOUNCE_MS    50
 #define BUTTON_HOLD_MS        2000  // a catch button held this long undoes that angler's last catch
-#define SWITCH_DEBOUNCE_MS    250
+// Power button: hold this long to switch off. Pressed briefly, it does what a
+// BOOT press does (wakes the screen, shows the details page).
+#define POWER_OFF_HOLD_MS     3000
+// Switched off, a press only turns the logger on if the button is still down
+// this long after the chip wakes; a knock in a bag goes straight back to sleep.
+#define POWER_ON_HOLD_MS      1000
+// Auto-off: on battery, with no movement (the movement rule), no button press
+// and no phone for this long, the logger switches itself off. The screen warns
+// for AUTO_OFF_WARN_MS first, and any button keeps it on. 0 = never.
+#define AUTO_OFF_MS           (2UL * 60 * 60 * 1000)
+#define AUTO_OFF_WARN_MS      60000
 // Transfer mode goes back to Logging after this long without a phone connected,
 // so a logger left in Transfer doesn't miss a day's fishing.
 #define TRANSFER_IDLE_MS      600000
@@ -118,10 +135,13 @@
 #define BATT_LOW_MV           3500      // shown orange at or below this
 #define BATT_CRITICAL_MV      3350      // shown red: the 3.3 V rail is about to sag
 // Safe shutdown: on battery at or below this for BATT_SHUTDOWN_HOLD_MS, the
-// logger saves a "shutdown" event and sleeps until the power switch is cycled.
+// logger switches itself off (the same soft-off as the power button). Woken on
+// a flat battery, it shows "Battery flat" and goes straight back to sleep.
 // 0 = off: for now the logger runs until it browns out, so the power stream
 // shows the whole of each run. Set a limit once the logged runs show a safe one.
-// (The GPS stays powered in that sleep; there's no switch for it.)
+// Off, the logger draws about 0.5-2.5 mA (estimate): the GPS is cut by its
+// transistor switch (PIN_GPS_POWER), the screen sleeps and the chip is in deep
+// sleep. Without the switch fitted, the GPS keeps drawing about 40 mA.
 #define BATT_SHUTDOWN_MV      0
 #define BATT_SHUTDOWN_HOLD_MS 60000
 

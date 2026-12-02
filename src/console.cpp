@@ -36,6 +36,7 @@ static void printHelp() {
       "  rm *                 delete every file in / except readme.txt and anglers.txt (asks first)\n"
       "  erase-logs           bench only: delete all logged data (/data and /legacy) (asks first)\n"
       "  df                   card size and free space\n"
+      "  gps on|off           bench only: switch the GPS's power (to measure its current)\n"
       "  anglers              list the anglers (button order) and their catches this trip\n"
       "  anglers <name,colour> ...  set 1-4 anglers, e.g. anglers Jase,blue Matt,orange\n"
       "                       (names without spaces here; colours: blue orange green purple teal pink)\n"
@@ -51,8 +52,9 @@ static bool needCard() {
 static void cmdStatus() {
   uint32_t now = millis();
   TinyGPSPlus& gps = gpsrx::parser();
-  Serial.printf("GPS comms: %s, lock: %s, fix mode: %c, quality: %d\n",
-                gpsrx::commsOk(now) ? "OK" : "none", gpsrx::hasLock(now) ? "yes" : "no",
+  Serial.printf("GPS power: %s, comms: %s, lock: %s, fix mode: %c, quality: %d\n",
+                gpsrx::powered() ? "on" : "OFF", gpsrx::commsOk(now) ? "OK" : "none",
+                gpsrx::hasLock(now) ? "yes" : "no",
                 (char)gps.location.Mode(), (int)gps.location.Quality());
   Serial.printf("Satellites tracked %u, visible %u, HDOP %.1f\n", gps.satellitesStats.nrSatsTracked(),
                 gps.satellitesStats.nrSatsVisible(), gpsrx::hdop());
@@ -288,6 +290,14 @@ static void runLine(char* line) {
     Serial.println("Delete ALL logged data (/data and /legacy)? This can't be undone. Type 'yes' to confirm:");
     s_awaitConfirmErase = true;
   }
+  else if (!strcmp(cmd, "gps") && n >= 2 && !strcmp(tokens[1], "on")) {
+    gpsrx::begin();
+    Serial.println("GPS power on");
+  } else if (!strcmp(cmd, "gps") && n >= 2 && !strcmp(tokens[1], "off")) {
+    gpsrx::powerOff();
+    Serial.println("GPS power off (logging pauses until 'gps on' or a restart)");
+  } else if (!strcmp(cmd, "gps"))
+    Serial.printf("GPS power is %s. Usage: gps on|off\n", gpsrx::powered() ? "on" : "off");
   else if (!strcmp(cmd, "cat") && n >= 2) cmdCat(tokens[1]);
   else if (!strcmp(cmd, "tail") && n >= 2) cmdTail(tokens[1], n >= 3 ? atoi(tokens[2]) : 10);
   else if (!strcmp(cmd, "rm") && n >= 2) cmdRm(tokens[1]);
