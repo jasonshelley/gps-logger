@@ -44,6 +44,11 @@
 // Catch buttons, in angler order: button 1 is angler 1 (see /anglers.txt).
 // More buttons go here when there are pins for them (up to MAX_ANGLERS).
 #define ANGLER_BUTTON_PINS { 1, 2 }
+// Each catch button's colour on the screen, to match the membrane switch:
+// button 1 yellow, button 2 green (its red button is the power button). The
+// screen shows a button's angler in this colour whatever colour the app gave
+// that person. 0xRRGGBB, one per entry in ANGLER_BUTTON_PINS.
+#define ANGLER_BUTTON_COLOURS { 0xFFD600, 0x00C853 }
 // Power button (soft power-off, docs/battery-poc.md "Soft power-off"): a push
 // button from GPIO 3 to GND. GPIO 3 is one of the C6's LP pins (0-7), the only
 // ones that can wake it from deep sleep. It replaces the old mode switch input.

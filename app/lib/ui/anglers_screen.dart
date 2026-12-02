@@ -152,8 +152,9 @@ class _AnglersScreenState extends State<AnglersScreen> {
                 ),
               const SizedBox(height: 8),
               Text(
-                'The logger has 2 catch buttons. A third or fourth angler shows on its screen but can\'t log '
-                'a catch until more buttons are fitted.',
+                'The logger has 2 catch buttons, yellow and green, and its screen shows each button\'s angler in '
+                'that colour. A third or fourth angler shows on its screen but can\'t log a catch until more '
+                'buttons are fitted.',
                 style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
             ]),
@@ -170,7 +171,22 @@ class _AnglersScreenState extends State<AnglersScreen> {
         padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text('Button ${i + 1}', style: t.labelLarge?.copyWith(fontWeight: FontWeight.w700))),
+            if (i < AnglerStyle.loggerButtons.length) ...[
+              Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(color: Color(AnglerStyle.loggerButtons[i].$2), shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: Text(
+                i < AnglerStyle.loggerButtons.length
+                    ? 'Button ${i + 1} (${AnglerStyle.loggerButtons[i].$1})'
+                    : 'Button ${i + 1}',
+                style: t.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
             if (i > 0)
               IconButton(
                 tooltip: 'Move up',

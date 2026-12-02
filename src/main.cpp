@@ -27,6 +27,9 @@
 static const uint8_t kButtonPins[] = ANGLER_BUTTON_PINS;
 static const int kButtons = sizeof(kButtonPins) / sizeof(kButtonPins[0]);
 static_assert(kButtons <= MAX_ANGLERS, "more catch buttons than anglers");
+static const uint32_t kButtonColours[] = ANGLER_BUTTON_COLOURS;
+static_assert(sizeof(kButtonColours) / sizeof(kButtonColours[0]) == kButtons,
+              "ANGLER_BUTTON_COLOURS needs one colour per catch button");
 static Button* s_catchButtons[kButtons];
 
 // BOOT: press for the details page, hold to switch between Logging and Transfer.
