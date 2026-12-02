@@ -5,7 +5,7 @@
 #include <FS.h>
 #include <functional>
 
-#define UPLOADED_DIR "/uploaded"
+#define UPLOADED_DIR "/uploaded"  // the old logs' folder, read only by the migration
 
 namespace storage {
 
@@ -24,16 +24,14 @@ bool isLogFileName(const char* name);
 // If logOnly, only log files are listed. Returns the number listed, or -1 on error.
 int listFiles(const char* dir, bool logOnly, const std::function<void(const char*, size_t)>& fn);
 
-// Moves /<name> to /uploaded/<name>. If /uploaded/<name> already exists (the
-// same day was transferred earlier), the new file's rows are appended to it
-// without the header line, and /<name> is removed.
-bool moveToUploaded(const char* name);
+// Calls fn(name, size, isDir) for each entry in 'dir'. Returns the number
+// listed, or -1 if the folder couldn't be opened.
+int listEntries(const char* dir, const std::function<void(const char*, size_t, bool)>& fn);
 
-// Deletes every log file (gps*.csv) in / and in /uploaded. Other files, such as
-// readme.txt and trip.txt, stay. Counts the files deleted and the ones that
-// couldn't be. Returns false if the root folder couldn't be read (a missing
-// /uploaded is fine).
-bool eraseLogFiles(int& deleted, int& failed);
+
+// Bench only (the console's erase-logs): deletes 'dir' and everything in it.
+// Adds to 'deleted' and 'failed' (files only). A missing folder is fine.
+void removeTree(const char* dir, int& deleted, int& failed);
 
 // Builds an absolute path: "x" -> "/x", "/x" -> "/x".
 void absPath(const char* in, char* out, size_t len);

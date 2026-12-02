@@ -96,31 +96,50 @@ int listFiles(const char* dir, bool logOnly, const std::function<void(const char
   return count;
 }
 
-bool eraseLogFiles(int& deleted, int& failed) {
-  deleted = failed = 0;
-  if (!s_mounted) return false;
-  const char* dirs[] = {"/", UPLOADED_DIR};
-  for (const char* dir : dirs) {
-    // Collect the names first: deleting while walking the folder isn't safe.
-    std::vector<std::string> names;
-    int n = listFiles(dir, true, [&](const char* name, size_t) { names.emplace_back(name); });
-    if (n < 0) {
-      if (strcmp(dir, "/") == 0) return false;
-      continue;  // no /uploaded yet
-    }
-    for (const std::string& name : names) {
-      char path[64];
-      snprintf(path, sizeof(path), "%s/%s", strcmp(dir, "/") == 0 ? "" : dir, name.c_str());
-      if (SD.remove(path)) {
-        deleted++;
-      } else {
-        failed++;
-        Serial.printf("[sd] couldn't delete %s\n", path);
-      }
+int listEntries(const char* dir, const std::function<void(const char*, size_t, bool)>& fn) {
+  if (!s_mounted) return -1;
+  File root = SD.open(dir);
+  if (!root || !root.isDirectory()) {
+    if (root) root.close();
+    return -1;
+  }
+  int count = 0;
+  for (File e = root.openNextFile(); e; e = root.openNextFile()) {
+    fn(baseName(e.name()), e.isDirectory() ? 0 : e.size(), e.isDirectory());
+    count++;
+    e.close();
+  }
+  root.close();
+  return count;
+}
+
+void removeTree(const char* dir, int& deleted, int& failed) {
+  if (!s_mounted) return;
+  File root = SD.open(dir);
+  if (!root) return;
+  if (!root.isDirectory()) {
+    root.close();
+    return;
+  }
+  // Collect the names first: deleting while walking the folder isn't safe.
+  std::vector<std::pair<std::string, bool>> entries;
+  for (File e = root.openNextFile(); e; e = root.openNextFile()) {
+    entries.emplace_back(baseName(e.name()), e.isDirectory());
+    e.close();
+  }
+  root.close();
+  for (const auto& e : entries) {
+    std::string path = std::string(dir) + "/" + e.first;
+    if (e.second) {
+      removeTree(path.c_str(), deleted, failed);
+    } else if (SD.remove(path.c_str())) {
+      deleted++;
+    } else {
+      failed++;
+      Serial.printf("[sd] couldn't delete %s\n", path.c_str());
     }
   }
-  Serial.printf("[sd] erased %d log file(s), %d failed\n", deleted, failed);
-  return true;
+  if (!SD.rmdir(dir)) Serial.printf("[sd] couldn't remove %s\n", dir);
 }
 
 void absPath(const char* in, char* out, size_t len) {
@@ -128,49 +147,6 @@ void absPath(const char* in, char* out, size_t len) {
     snprintf(out, len, "%s", in);
   else
     snprintf(out, len, "/%s", in);
-}
-
-bool moveToUploaded(const char* name) {
-  if (!s_mounted) return false;
-  char src[64], dst[80];
-  snprintf(src, sizeof(src), "/%s", name);
-  snprintf(dst, sizeof(dst), UPLOADED_DIR "/%s", name);
-  if (!SD.exists(src)) return false;
-  if (!SD.exists(UPLOADED_DIR) && !SD.mkdir(UPLOADED_DIR)) return false;
-
-  if (!SD.exists(dst)) return SD.rename(src, dst);
-
-  // Append, skipping the source's header line.
-  File in = SD.open(src, FILE_READ);
-  File out = SD.open(dst, FILE_APPEND);
-  if (!in || !out) {
-    if (in) in.close();
-    if (out) out.close();
-    return false;
-  }
-  bool skipping = true;
-  bool ok = true;
-  uint8_t buf[512];
-  size_t n;
-  while ((n = in.read(buf, sizeof(buf))) > 0) {
-    size_t start = 0;
-    if (skipping) {
-      while (start < n && buf[start] != '\n') start++;
-      if (start < n) {
-        start++;  // past the newline
-        skipping = false;
-      } else {
-        continue;  // header longer than this chunk
-      }
-    }
-    if (start < n && out.write(buf + start, n - start) != n - start) {
-      ok = false;
-      break;
-    }
-  }
-  in.close();
-  out.close();
-  return ok && SD.remove(src);
 }
 
 uint64_t totalBytes() { return s_mounted ? SD.totalBytes() : 0; }

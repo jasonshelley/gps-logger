@@ -1,18 +1,20 @@
 #pragma once
-// The anglers: up to MAX_ANGLERS names and colours, in button order (button 1
-// is angler 1). The phone app sets them (BLE SET_ANGLER); they're kept on the
-// card in /anglers.txt, which is readable and editable by hand:
+// The anglers: who is on each button, up to MAX_ANGLERS, in button order
+// (button 1 is angler 1). The phone app sets them (BLE SET_ANGLER); they're
+// kept on the card in /anglers.txt, which is readable and editable by hand:
 //
-//   # Anglers, in button order: name,colour
-//   Jase,blue
-//   Matt,orange
+//   # Anglers, in button order: person_id,name,colour
+//   1,Jase,blue
+//   2,Matt,orange
 //
-// Without the file (or with the card missing) the defaults are Jase (blue) and
-// Matt (orange), as before anglers could be set.
+// Each person has a permanent id. A catch is logged with the button, the
+// person's id and their name at the time (docs/data-format.md), so button 1
+// can be different people over the years and a rename doesn't split anyone's
+// history. Ids are never reused: the next one is kept in NVS.
 //
-// The logs name the angler in the comment ("Jase catch"), so a catch belongs to
-// whichever angler has that name now. Renaming an angler starts their count on
-// the logger again; the old name's catches stay in the logs under the old name.
+// An older file without ids ("Jase,blue") still loads; its anglers get ids 1, 2, ...
+// in order. Without the file (or with the card missing) the defaults are
+// Jase (1, blue) and Matt (2, orange).
 
 #include <stddef.h>
 #include <stdint.h>
@@ -25,6 +27,7 @@ namespace anglers {
 enum Colour : uint8_t { Blue, Orange, Green, Purple, Teal, Pink, kColourCount };
 
 struct Angler {
+  uint16_t id = 0;  // permanent person id; 0 = not assigned yet (set() assigns one)
   char name[ANGLER_NAME_MAX + 1] = "";
   uint8_t colour = Blue;
 };
@@ -52,11 +55,17 @@ bool validName(const char* s, size_t len);
 
 enum class SetResult { Applied, Invalid, SaveFailed };
 // Checks the list (1 to MAX_ANGLERS anglers, valid and different names, known
-// colours), saves it to the card and applies it. On Invalid, 'why' says what's
-// wrong and nothing changes. On SaveFailed nothing changes either.
+// colours, different ids), saves it to the card and applies it. An angler with
+// id 0 keeps the id of a current angler with the same name (ignoring case), or
+// gets a new one. On Invalid, 'why' says what's wrong and nothing changes. On
+// SaveFailed nothing changes either.
 SetResult set(const Angler* list, int n, char* why, size_t whyLen);
 
-// ---- Log comments ----
+// One line for the events stream's "anglers" row: "1:3:Jase:blue|2:7:Matt:orange"
+// (button:person_id:name:colour, in button order).
+void describe(char* out, size_t len);
+
+// ---- Comments in the old gps*.csv logs (read only by the migration) ----
 // A catch row's comment is "<name> catch". An undo row's comment is
 // "<name> undo <time_utc of the catch>", or "<name> undo" when the undone
 // catch had no time (made before the GPS gave the date).

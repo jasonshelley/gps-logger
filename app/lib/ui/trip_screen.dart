@@ -398,7 +398,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
           children: [
             Text(Fmt.tripName(s.startMs), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
             Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final e in {'Jase': 0, 'Matt': 0, ...s.catchesByAngler}.entries) AnglerCount(e.key, e.value),
+              for (final e in withShownAnglers(s.catchesByAngler).entries) AnglerCount(e.key, e.value),
             ]),
           ],
         ),

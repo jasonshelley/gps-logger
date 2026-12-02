@@ -9,14 +9,18 @@
 #include "clock.h"
 #include "config.h"
 #include "console.h"
+#include "datalog.h"
 #include "gps.h"
 #include "inputs.h"
 #include "lvgl_port.h"
+#include "migrate.h"
+#include "power.h"
 #include "st7789.h"
 #include "storage.h"
 #include "track_logger.h"
-#include "trip_meter.h"
 #include "ui.h"
+
+#include <lvgl.h>
 
 // Catch buttons, in angler order. Press: a catch. Hold: undo that angler's last catch.
 static const uint8_t kButtonPins[] = ANGLER_BUTTON_PINS;
@@ -25,8 +29,10 @@ static_assert(kButtons <= MAX_ANGLERS, "more catch buttons than anglers");
 static Button* s_catchButtons[kButtons];
 
 // BOOT: press for the details page, hold to switch between Logging and Transfer.
+// (It's inside the box once that's built; the power button does the press too.)
 static Button s_boot(PIN_BTN_BOOT, BUTTON_DEBOUNCE_MS, BUTTON_HOLD_MS);
-static ModeSwitch s_modeSwitch(PIN_MODE_SWITCH, SWITCH_DEBOUNCE_MS);
+// Power button: press for the details page (like BOOT), hold to switch off.
+static Button s_power(PIN_POWER_BUTTON, BUTTON_DEBOUNCE_MS, POWER_OFF_HOLD_MS);
 static Mode s_mode = Mode::Logging;
 static uint32_t s_transferActiveAt = 0;  // entering Transfer, or the phone last connected
 
@@ -47,12 +53,55 @@ static void updateBacklight(uint32_t now) {
   }
 }
 
+// ---- Auto-off: no movement, no button and no phone for AUTO_OFF_MS ----
+static uint32_t s_lastActivity = 0;
+static bool s_autoOffWarning = false;
+
+static void noteActivity(uint32_t now) {
+  s_lastActivity = now;
+  if (s_autoOffWarning) {
+    s_autoOffWarning = false;
+    ui::hideNotice();
+    Serial.println("[power] auto-off cancelled");
+  }
+}
+
+static void checkAutoOff(uint32_t now) {
+  if (AUTO_OFF_MS == 0) return;
+  // Only on battery: on a charger or USB there's no battery to save.
+  if (battery::source() != battery::Source::Battery) {
+    noteActivity(now);
+    return;
+  }
+  uint32_t moved = tracklog::lastMoveMs();
+  if (moved && (int32_t)(moved - s_lastActivity) > 0) noteActivity(moved);
+  uint32_t idle = now - s_lastActivity;
+  if (idle >= AUTO_OFF_MS) {
+    char why[32];
+    snprintf(why, sizeof(why), "no movement for %lu min", (unsigned long)(AUTO_OFF_MS / 60000));
+    power::off(why);  // never returns
+  }
+  if (idle >= AUTO_OFF_MS - AUTO_OFF_WARN_MS) {
+    static uint32_t s_lastShown = 0;
+    uint32_t left = (AUTO_OFF_MS - idle + 999) / 1000;
+    if (!s_autoOffWarning || left != s_lastShown) {
+      if (!s_autoOffWarning) Serial.println("[power] auto-off warning");
+      s_autoOffWarning = true;
+      s_lastShown = left;
+      char line[40];
+      snprintf(line, sizeof(line), "Switching off in %lu s", (unsigned long)left);
+      ui::showNotice(line, "No movement for a while. Press the power button to keep logging.");
+      wakeScreen(now);
+    }
+  }
+}
+
 static void enterMode(Mode m, const char* why) {
   if (m == s_mode) return;
   s_mode = m;
   Serial.printf("[mode] %s (%s)\n", modeName(m), why);
+  tracklog::logMode(m == Mode::Transfer, millis());  // entering Transfer ends the trip
   if (m == Mode::Transfer) {
-    tracklog::flush();  // Q5: write on every mode switch
     bletx::start();
     s_transferActiveAt = millis();
   } else {
@@ -83,6 +132,9 @@ static void handleCatchButton(int i, uint32_t now) {
 }
 
 void setup() {
+  // Switched off and woken by a knock on the power button: back to sleep before
+  // starting anything.
+  power::checkWake();
   setCpuFrequencyMhz(CPU_FREQ_MHZ);  // before anything sets up clocks or baud rates
   // Starting the USB console never waits for a computer to connect.
   console::begin();
@@ -96,16 +148,26 @@ void setup() {
     s_catchButtons[i] = new Button(kButtonPins[i], BUTTON_DEBOUNCE_MS, BUTTON_HOLD_MS);
     s_catchButtons[i]->begin();
   }
-  s_modeSwitch.begin();  // reads the switch now, so we boot straight into its mode
-  s_mode = s_modeSwitch.mode();
+  s_power.begin();  // held down from turning on: its release reports nothing
   s_boot.begin();
 
   battery::begin();
   clk::begin();
   storage::begin();
-  anglers::begin();  // before the meters, which count catches by angler name
-  tracklog::begin();
-  trip::begin();  // reads /trip.txt and rebuilds the meter from the logs
+  anglers::begin();
+  datalog::begin();                // this boot's number, for the events and power rows
+  tracklog::begin(s_mode == Mode::Transfer ? "transfer" : "logging");  // the boot event; starts the trip
+  if (power::wokeByButton()) tracklog::logEvent("power_on", "button", millis());
+  // Turned on with a flat battery: say so, and go back to sleep.
+  if (BATT_SHUTDOWN_MV > 0 && battery::source() == battery::Source::Battery &&
+      battery::millivolts() <= BATT_SHUTDOWN_MV) {
+    ui::showNotice("Battery flat", "Charge it, then press the power button");
+    lv_refr_now(nullptr);
+    delay(3000);
+    power::off("battery flat");
+  }
+  migrate::run();                  // old gps*.csv logs into the data streams, once
+  tracklog::logAnglers(millis());  // who is on each button, as of this boot
   ui::begin(s_mode);
   gpsrx::begin();
 
@@ -115,6 +177,7 @@ void setup() {
     s_transferActiveAt = millis();
   }
   wakeScreen(millis());
+  noteActivity(millis());
   Serial.printf("CPU %lu MHz. Ready. Type 'help' for console commands.\n", (unsigned long)getCpuFrequencyMhz());
 }
 
@@ -124,22 +187,25 @@ void loop() {
   console::poll(now);
   battery::poll(now);
   for (Button* b : s_catchButtons) b->update(now);
-  s_modeSwitch.update(now);
+  s_power.update(now);
   s_boot.update(now);
 
-  // The mode follows whichever happened last: the switch moving, or BOOT held.
-  if (s_modeSwitch.takeChange()) enterMode(s_modeSwitch.mode(), "switch");
+  // Any button keeps the logger on (and cancels an auto-off warning).
+  bool anyDown = s_power.isDown() || s_boot.isDown();
+  for (Button* b : s_catchButtons) anyDown |= b->isDown();
+  if (anyDown) noteActivity(now);
+
+  if (s_power.takeHold()) power::off("power button");  // never returns
   if (s_boot.takeHold())
     enterMode(s_mode == Mode::Logging ? Mode::Transfer : Mode::Logging, "BOOT held");
-  if (s_boot.takePress()) {
+  if (s_boot.takePress() | s_power.takePress()) {
     wakeScreen(now);
     if (s_mode == Mode::Logging) ui::showDetails(now);
   }
 
   // The anglers were read with the card missing; the card is back.
   if (anglers::reloadIfNeeded()) {
-    tracklog::anglersChanged();
-    trip::rebuildNow();
+    tracklog::logAnglers(now);
     ui::anglersChanged();
   }
 
@@ -154,7 +220,6 @@ void loop() {
       if (gpsrx::currentGoodFix(fix, now)) tracklog::onLocation(fix, now);
     }
     for (int i = 0; i < kButtons; i++) handleCatchButton(i, now);
-    tracklog::tick(now);
 
     bool slow = now - s_lastSlowUi >= UI_SLOW_REFRESH_MS || s_lastSlowUi == 0;
     if (slow || now - s_lastFastUi >= UI_FAST_REFRESH_MS) {
@@ -172,12 +237,13 @@ void loop() {
     }
     bletx::loop(now);
     if (bletx::anglersChanged()) {
-      tracklog::anglersChanged();
+      tracklog::logAnglers(now);
       ui::anglersChanged();
     }
     fastLoop = bletx::status().sending;
     if (bletx::status().connected) {
       wakeScreen(now);  // stay readable while the phone is talking to us
+      noteActivity(now);
       s_transferActiveAt = now;
     }
     // Signed: s_transferActiveAt can be a millisecond after 'now' when enterMode() set it this pass.
@@ -188,6 +254,10 @@ void loop() {
       s_lastFastUi = now;
     }
   }
+
+  // Both modes: the clock event, power rows, and retrying rows after a card error.
+  tracklog::tick(now, s_mode == Mode::Transfer, s_backlight);
+  checkAutoOff(now);
 
   updateBacklight(now);
   lvglTask();

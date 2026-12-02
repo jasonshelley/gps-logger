@@ -1,7 +1,7 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
-const int schemaVersion = 3;
+const int schemaVersion = 4;
 
 /// Opens (and creates or upgrades) the app's SQLite database.
 /// [factory] lets tests pass the in-memory FFI factory.
@@ -16,6 +16,7 @@ Future<Database> openAppDatabase({DatabaseFactory? factory, String? path}) async
       onCreate: (db, _) async {
         await _create(db);
         await _createSettings(db);
+        await _createStreams(db);
       },
       onUpgrade: (db, from, to) async {
         if (from < 2) await _createSettings(db);
@@ -26,6 +27,7 @@ Future<Database> openAppDatabase({DatabaseFactory? factory, String? path}) async
           // database keeps its unused logged_s column.
           await db.execute('ALTER TABLE trips ADD COLUMN water_s INTEGER');
         }
+        if (from < 4) await _createStreams(db);
       },
     ),
   );
@@ -106,3 +108,67 @@ Future<void> _create(Database db) async {
 /// Version 2: small key-value settings, such as the trip meter's reset time.
 Future<void> _createSettings(Database db) =>
     db.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+
+/// Version 4: the logger's data streams (docs/data-format.md), synced with
+/// protocol v5. Catches are worked out from the events and kept in
+/// `catches`, keyed by `event_key` so their ids (which photos hang off) stay
+/// put from one sync to the next.
+Future<void> _createStreams(Database db) async {
+  final b = db.batch();
+  // How much of each day's file this phone has, and how far its rows have
+  // been read (up to the last whole row). The bytes themselves are kept in
+  // the app's files, under logs/streams.
+  b.execute('''
+    CREATE TABLE IF NOT EXISTS segments (
+      stream INTEGER NOT NULL,
+      day INTEGER NOT NULL,
+      size INTEGER NOT NULL,
+      parsed INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (stream, day)
+    )''');
+  // Every events row. key is the row as written (less its check), so the
+  // same row arriving twice is stored once.
+  b.execute('''
+    CREATE TABLE IF NOT EXISTS events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      key TEXT NOT NULL UNIQUE,
+      t INTEGER,
+      boot INTEGER,
+      uptime_ms INTEGER,
+      type TEXT NOT NULL,
+      button INTEGER,
+      person_id INTEGER,
+      name TEXT,
+      lat REAL,
+      lon REAL,
+      fix_age INTEGER,
+      detail TEXT NOT NULL
+    )''');
+  b.execute('CREATE INDEX IF NOT EXISTS events_type ON events(type)');
+  b.execute('''
+    CREATE TABLE IF NOT EXISTS power (
+      boot INTEGER NOT NULL,
+      uptime_ms INTEGER NOT NULL,
+      t INTEGER,
+      mv INTEGER NOT NULL,
+      source TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      backlight INTEGER,
+      PRIMARY KEY (boot, uptime_ms)
+    )''');
+  // The people who fish, by the logger's permanent person id. The list on
+  // the buttons is in settings (anglers_buttons).
+  b.execute('''
+    CREATE TABLE IF NOT EXISTS people (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      colour INTEGER NOT NULL
+    )''');
+  final have = {for (final r in await db.rawQuery('PRAGMA table_info(catches)')) r['name'] as String};
+  for (final (col, type) in [('event_key', 'TEXT'), ('person_id', 'INTEGER'), ('button', 'INTEGER')]) {
+    if (!have.contains(col)) b.execute('ALTER TABLE catches ADD COLUMN $col $type');
+  }
+  b.execute('CREATE UNIQUE INDEX IF NOT EXISTS catches_event_key ON catches(event_key)');
+  await b.commit(noResult: true);
+}

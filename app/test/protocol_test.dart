@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:catch_log/ble/protocol.dart';
@@ -27,111 +26,189 @@ void main() {
   });
 
   group('codec', () {
-    test('CONFIRM is opcode, little-endian CRC, then name', () {
-      final b = encodeConfirm(0x1c291ca3, 'gps20261110.csv');
-      expect(b.sublist(0, 5), [0x04, 0xa3, 0x1c, 0x29, 0x1c]);
-      expect(ascii.decode(b.sublist(5)), 'gps20261110.csv');
+    test('HELLO carries the 16-byte phone id', () {
+      final id = Uint8List.fromList(List.generate(16, (i) => i + 1));
+      expect(encodeHello(id), [0x01, ...id]);
+      expect(() => encodeHello(Uint8List(4)), throwsArgumentError);
     });
-    test('GET carries the name', () {
-      expect(encodeGet('gps1.csv'), [0x03, ...ascii.encode('gps1.csv')]);
+    test('ACK is stream, day, end, CRC, little-endian', () {
+      expect(encodeAck(LogStream.track, 20261130, 51234, 0x1c291ca3),
+          [0x12, 0, 0x0A, 0x29, 0x35, 0x01, 0x22, 0xC8, 0, 0, 0xa3, 0x1c, 0x29, 0x1c]);
     });
-    test('decodes HELLO, FILE, END, ERROR', () {
-      final hello = decodeEvent(Uint8List.fromList([0x81, 1, 239, 0])) as HelloEvent;
-      expect((hello.version, hello.chunk), (1, 239));
-      final file = decodeEvent(Uint8List.fromList([0x82, 0x22, 0xC8, 0, 0, ...ascii.encode('gps20261110.csv')]))
-          as FileEvent;
-      expect((file.size, file.name), (51234, 'gps20261110.csv'));
-      final end = decodeEvent(Uint8List.fromList([0x85, 0x22, 0xC8, 0, 0, 0xa3, 0x1c, 0x29, 0x1c])) as EndEvent;
-      expect((end.size, end.crc), (51234, 0x1c291ca3));
+    test('FETCH takes a stream mask', () {
+      expect(encodeFetch({LogStream.track, LogStream.power}, 0, 20261130),
+          [0x13, 0x05, 0, 0, 0, 0, 0x0A, 0x29, 0x35, 0x01]);
+    });
+    test('SET_PERSON matches the doc example', () {
+      expect(encodeSetPerson(0, 2, 0, 1, 'Jase'), [0x15, 0, 2, 0, 1, 0, ...ascii.encode('Jase')]);
+      expect(encodeSetPerson(1, 2, 2, 7, 'Sam'), [0x15, 1, 2, 2, 7, 0, ...ascii.encode('Sam')]);
+    });
+    test('decodes HELLO, STREAM, SEGMENT, SEGMENT_END, PERSON, ERROR', () {
+      final hello = decodeEvent(Uint8List.fromList([0x81, 5, 239, 0, 42, 0, 0, 0, 1])) as HelloEvent;
+      expect((hello.version, hello.chunk, hello.boot, hello.clockSet), (5, 239, 42, true));
+      final st = decodeEvent(Uint8List.fromList(
+              [0x8A, 1, 0x0A, 0x29, 0x35, 0x01, 0x0B, 0x29, 0x35, 0x01, 3, 0, 0x2C, 0x03, 0, 0, 0x10, 0, 0, 0]))
+          as StreamEvent;
+      expect((st.stream, st.firstDay, st.lastDay, st.segments, st.total, st.unsynced),
+          (LogStream.events, 20261130, 20261131, 3, 812, 16));
+      final seg = decodeEvent(Uint8List.fromList([0x8C, 0, 0x0A, 0x29, 0x35, 0x01, 0, 0, 0, 0, 0x22, 0xC8, 0, 0]))
+          as SegmentEvent;
+      expect((seg.stream, seg.day, seg.offset, seg.length), (LogStream.track, 20261130, 0, 51234));
+      final end = decodeEvent(
+              Uint8List.fromList([0x8D, 0, 0x0A, 0x29, 0x35, 0x01, 0x22, 0xC8, 0, 0, 0xa3, 0x1c, 0x29, 0x1c]))
+          as SegmentEndEvent;
+      expect((end.end, end.crc), (51234, 0x1c291ca3));
+      final person = decodeEvent(Uint8List.fromList([0x93, 0, 2, 2, 0, 3, 0, 1, 0, ...ascii.encode('Jase')]))
+          as PersonEvent;
+      expect((person.index, person.count, person.catches, person.personId, person.name), (0, 2, 3, 1, 'Jase'));
       final err = decodeEvent(Uint8List.fromList([0xEE, 7, ...ascii.encode('crc')])) as ErrorEvent;
       expect(err.code, 7);
-      expect(err.message, contains('kept'));
     });
     test('short messages throw', () {
-      expect(() => decodeEvent(Uint8List.fromList([0x85, 1, 2])), throwsA(isA<ProtocolException>()));
+      expect(() => decodeEvent(Uint8List.fromList([0x8D, 1, 2])), throwsA(isA<ProtocolException>()));
       expect(() => decodeEvent(Uint8List(0)), throwsA(isA<ProtocolException>()));
+    });
+    test('day numbers', () {
+      expect(dayNumber(DateTime.utc(2026, 11, 30, 23)), 20261130);
+      expect(dayDate(20261130), DateTime.utc(2026, 11, 30));
+      expect(dayDate(0), isNull);
+    });
+    test('angler names', () {
+      expect(validAnglerName('Jase'), isTrue);
+      expect(validAnglerName("O'Brien-Sm."), isTrue);
+      expect(validAnglerName(' Jase'), isFalse);
+      expect(validAnglerName('Thirteen chrs'), isFalse);
+      expect(validAnglerName('Zoë'), isFalse);
+      expect(validAnglerName(''), isFalse);
     });
   });
 
   group('session against a fake logger', () {
-    final csv = File('test/fixtures/gps20261108.csv').readAsBytesSync();
+    final phone = Uint8List.fromList(List.generate(16, (i) => 0xA0 + i));
 
-    test('hello, list, get, confirm moves the file', () async {
-      final logger = FakeLogger({'gps20261108.csv': csv, 'gps20261109.csv': [1, 2, 3]});
+    FakeLogger withDay({int maxPiece = 64 * 1024}) {
+      final l = FakeLogger(maxPiece: maxPiece);
+      l.addRows(LogStream.track, 20261130, [
+        for (var i = 0; i < 400; i++)
+          '2026-11-30T01:${(i ~/ 60).toString().padLeft(2, '0')}:${(i % 60).toString().padLeft(2, '0')}Z,'
+              '-33.86${i.toString().padLeft(4, '0')},151.209900,12.34,5.20,123.45,1.2,9,14,1,A',
+      ]);
+      l.addRows(LogStream.events, 0, [',42,489,boot,,,,,,,fw a0e22d2 reset 1 mode logging']);
+      return l;
+    }
+
+    test('hello, status, pieces in order, ack moves on, then SYNC_DONE', () async {
+      final logger = withDay();
       final s = LoggerSession(logger);
-      final h = await s.hello();
-      expect(h.chunk, 239);
-      final files = await s.list();
-      expect(files.map((f) => f.name), ['gps20261108.csv', 'gps20261109.csv']);
-      var progressCalls = 0;
-      final got = await s.get('gps20261108.csv', onProgress: (r, n) => progressCalls++);
-      expect(got.bytes, csv);
-      expect(got.crc, Crc32.of(csv));
-      expect(progressCalls, greaterThan(100));
-      await s.confirm(got.name, got.crc);
-      expect(logger.uploaded.keys, ['gps20261108.csv']);
-      expect(logger.files.keys, ['gps20261109.csv']);
+      final h = await s.hello(phone);
+      expect((h.version, h.boot), (5, 42));
+      final st = await s.status();
+      expect(st.map((e) => e.stream), LogStream.values);
+      final track = st.firstWhere((e) => e.stream == LogStream.track);
+      expect(track.unsynced, logger.segments[(LogStream.track, 20261130)]!.length);
+
+      final first = await s.syncPiece();
+      expect((first!.stream, first.day), (LogStream.events, 0)); // undated first
+      await s.ack(first);
+      final second = await s.syncPiece();
+      expect((second!.stream, second.day, second.offset), (LogStream.track, 20261130, 0));
+      expect(second.bytes, logger.segments[(LogStream.track, 20261130)]);
+      await s.ack(second);
+      expect(await s.syncPiece(), isNull);
+      expect((await s.status()).every((e) => e.unsynced == 0), isTrue);
       s.dispose();
     });
 
-    test('works with the default 23-byte MTU (15-byte chunks)', () async {
-      final logger = FakeLogger({'gps20261108.csv': csv}, chunk: 15);
+    test('an unacknowledged piece comes again', () async {
+      final logger = withDay();
       final s = LoggerSession(logger);
-      await s.hello();
-      final got = await s.get('gps20261108.csv');
-      expect(got.bytes, csv);
+      await s.hello(phone);
+      final a = await s.syncPiece();
+      final b = await s.syncPiece();
+      expect((b!.stream, b.day, b.offset), (a!.stream, a.day, a.offset));
       s.dispose();
     });
 
-    test('a missing chunk fails and nothing is confirmed', () async {
-      final logger = FakeLogger({'gps20261108.csv': csv})..dropChunkAt = 239 * 3;
+    test('a long segment comes in several pieces', () async {
+      final logger = withDay(maxPiece: 4000);
       final s = LoggerSession(logger);
-      await expectLater(s.get('gps20261108.csv'),
-          throwsA(isA<TransferException>().having((e) => e.message, 'message', contains('out of order'))));
-      expect(logger.sent.last, Cmd.abort);
-      expect(logger.uploaded, isEmpty);
+      await s.hello(phone);
+      await s.ack((await s.syncPiece())!); // events
+      final got = <int>[];
+      var pieces = 0;
+      while (true) {
+        final p = await s.syncPiece();
+        if (p == null) break;
+        expect(p.offset, got.length);
+        got.addAll(p.bytes);
+        pieces++;
+        await s.ack(p);
+      }
+      expect(got, logger.segments[(LogStream.track, 20261130)]);
+      expect(pieces, greaterThan(5));
       s.dispose();
     });
 
-    test('corrupted data fails the CRC check', () async {
-      final logger = FakeLogger({'gps20261108.csv': csv})..corruptByteAt = 5000;
+    test('a corrupted byte fails the CRC and nothing is acknowledged', () async {
+      final logger = withDay()..corruptByteAt = 30;
       final s = LoggerSession(logger);
-      await expectLater(s.get('gps20261108.csv'),
-          throwsA(isA<TransferException>().having((e) => e.message, 'message', contains('CRC mismatch'))));
+      await s.hello(phone);
+      await expectLater(s.syncPiece(), throwsA(isA<TransferException>()));
+      expect(logger.sent, contains(Cmd.abort));
+      final again = await s.syncPiece(); // the same piece, intact this time
+      expect(again!.offset, 0);
       s.dispose();
     });
 
-    test('a disconnect mid-file fails cleanly', () async {
-      final logger = FakeLogger({'gps20261108.csv': csv})..disconnectAfterBytes = 2000;
+    test('a dropped chunk is caught', () async {
+      final logger = withDay()..dropChunkAt = 0;
       final s = LoggerSession(logger);
-      await expectLater(s.get('gps20261108.csv'),
-          throwsA(isA<TransferException>().having((e) => e.message, 'message', contains('disconnected'))));
-      await expectLater(s.list(), throwsA(isA<TransferException>()));
+      await s.hello(phone);
+      await expectLater(s.syncPiece(), throwsA(isA<TransferException>()));
       s.dispose();
     });
 
-    test('a stalled transfer times out', () async {
-      final logger = FakeLogger({'gps20261108.csv': csv})..silentAfterBegin = true;
-      final s = LoggerSession(logger, stallTimeout: const Duration(milliseconds: 200));
-      await expectLater(s.get('gps20261108.csv'),
-          throwsA(isA<TransferException>().having((e) => e.message, 'message', contains('stalled'))));
+    test('an older logger is refused with a clear message', () async {
+      final s = LoggerSession(FakeLogger(version: 4));
+      await expectLater(
+          s.hello(phone), throwsA(isA<TransferException>().having((e) => e.message, 'message', contains('too old'))));
       s.dispose();
     });
 
-    test('logger errors are reported in plain words', () async {
-      final logger = FakeLogger({});
+    test('anglers: read, and set with new people given ids', () async {
+      final logger = FakeLogger();
       final s = LoggerSession(logger);
-      await expectLater(s.get('gps20990101.csv'),
-          throwsA(isA<TransferException>().having((e) => e.message, 'message', contains('no longer'))));
-      await expectLater(s.confirm('gps20990101.csv', 1), throwsA(isA<TransferException>()));
+      await s.hello(phone);
+      final now = await s.anglers();
+      expect(now.map((p) => (p.personId, p.name)), [(1, 'Jase'), (2, 'Matt')]);
+      final set = await s.setAnglers([(1, 'Jase', 0), (0, 'Sam', 2)]);
+      expect(set.map((p) => (p.personId, p.name, p.colour)), [(1, 'Jase', 0), (3, 'Sam', 2)]);
+      await expectLater(s.setAnglers([(0, 'Sam', 0), (0, 'sam', 1)]),
+          throwsA(isA<TransferException>().having((e) => e.loggerError, 'code', 11)));
       s.dispose();
     });
 
-    test('CONFIRM with a wrong CRC keeps the file', () async {
-      final logger = FakeLogger({'gps20261108.csv': csv});
+    test('FETCH makes the logger send a day again', () async {
+      final logger = withDay();
       final s = LoggerSession(logger);
-      await expectLater(s.confirm('gps20261108.csv', 0xdeadbeef), throwsA(isA<TransferException>()));
-      expect(logger.files.keys, ['gps20261108.csv']);
+      await s.hello(phone);
+      while (true) {
+        final p = await s.syncPiece();
+        if (p == null) break;
+        await s.ack(p);
+      }
+      expect(await s.fetch({LogStream.track}, 20261130, 20261130), 1);
+      final p = await s.syncPiece();
+      expect((p!.stream, p.offset), (LogStream.track, 0));
+      s.dispose();
+    });
+
+    test('a disconnect fails what is waiting', () async {
+      final logger = withDay()..disconnectAfterBytes = 1000;
+      final s = LoggerSession(logger);
+      await s.hello(phone);
+      await s.ack((await s.syncPiece())!);
+      await expectLater(s.syncPiece(), throwsA(isA<TransferException>()));
       s.dispose();
     });
   });

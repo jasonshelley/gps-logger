@@ -4,12 +4,9 @@ import 'package:catch_log/core/crc32.dart';
 import 'package:catch_log/data/database.dart';
 import 'package:catch_log/data/repository.dart';
 import 'package:catch_log/main.dart';
-import 'package:catch_log/ble/protocol.dart';
-import 'package:catch_log/sync/logger_meter.dart';
 import 'package:catch_log/sync/sync_controller.dart';
-import 'package:catch_log/sync/logger_eraser.dart';
 import 'package:catch_log/ui/catch_card.dart';
-import 'package:catch_log/ui/erase.dart';
+import 'package:catch_log/ui/anglers_screen.dart';
 import 'package:catch_log/ui/home_screen.dart';
 import 'package:catch_log/ui/meter_cards.dart';
 import 'package:catch_log/ui/sync_screen.dart';
@@ -39,14 +36,6 @@ class _IdleSync extends SyncController {
   @override
   Future<void> start() async {}
   void show(SyncPhase p) {
-    phase = p;
-    notifyListeners();
-  }
-}
-
-/// An erase controller that only shows the state it's given.
-class _ShownErase extends EraseLoggerController {
-  void show(EraseLoggerPhase p) {
     phase = p;
     notifyListeners();
   }
@@ -172,34 +161,23 @@ void main() {
       for (final p in SyncPhase.values) {
         sync.deviceName = 'GPS Logger';
         sync.error = p == SyncPhase.failed
-            ? 'The connection to the logger dropped. Files already synced are safe; the rest are still on the logger.'
+            ? 'The logger disconnected. Everything received so far is saved; the rest comes at the next sync.'
             : null;
-        sync.files = [
-          FileProgress('gps20261108.csv', 48211)..state = FileState.done,
-          FileProgress('gps20261109.csv', 683)
-            ..state = FileState.done
-            ..alreadyHad = true,
-          FileProgress('gps20261110.csv', 120344)
-            ..state = FileState.downloading
-            ..received = 40000,
-          FileProgress('gps20261111.csv', 9000)
-            ..state = FileState.failed
-            ..error = 'CRC mismatch: the file was damaged on the way. It stays on the logger.',
-          FileProgress('gpsnodate.csv', 120),
-        ];
-        sync.currentIndex = 2;
-        sync.meterSync = const MeterSyncResult(MeterSyncOutcome.sent,
-            MeterEvent(resetUtcSeconds: 1794384000, jase: 12, matt: 9, distanceM: 48211, waterS: 15300, flags: 1));
-        sync.meterComparison = MeterComparison(
-            const MeterReading(catchesByAngler: {'Jase': 11, 'Matt': 9}, distanceM: 48000, onWater: Duration(seconds: 15200), trips: 2),
-            sync.meterSync!.logger!);
+        sync.totalBytes = 412000;
+        sync.receivedBytes = 160000;
+        sync.current = 'Catches and events · before the GPS had the time';
+        sync.anglers = p == SyncPhase.done ? AnglersOutcome.failed : AnglersOutcome.sent;
+        sync.anglersError = 'The logger refused the anglers (a bad name, or two the same)';
         sync.summary = SyncSummary()
-          ..files = 3
-          ..alreadyHad = 1
+          ..pieces = 9
+          ..bytes = 412000
           ..newPoints = 5210
           ..newCatches = 7
           ..undatedCatches = 2
-          ..failures.add('gps20261111.csv: CRC mismatch');
+          ..undoneCatches = 1
+          ..badRows = 3
+          ..trackDays.addAll([20261108, 20261110])
+          ..tripIds.addAll([1, 2]);
         sync.show(p);
         await tester.pump(const Duration(milliseconds: 600));
         await tester.pump(const Duration(milliseconds: 600));
@@ -217,8 +195,6 @@ void main() {
         onWater: Duration(hours: 1287, minutes: 59),
         trips: 1342,
       );
-      const loggerBig = MeterEvent(
-          resetUtcSeconds: 1794384000, jase: 1284, matt: 977, distanceM: 12873450, waterS: 4636740, flags: 3);
       for (final b in Brightness.values) {
         await tester.pumpWidget(_app(
           AppServices(
@@ -226,21 +202,10 @@ void main() {
               httpClient: MockClient((_) async => http.Response('', 500))),
           Scaffold(
             body: ListView(children: [
-              TripMeterCard(reading: big, since: DateTime.utc(2026, 9, 30, 21, 45), resetQueued: true, onReset: () {}),
-              const TripMeterCard(reading: MeterReading.zero, since: null, resetQueued: false, onReset: _noop),
+              TripMeterCard(reading: big, since: DateTime.utc(2026, 9, 30, 21, 45), onReset: () {}),
+              const TripMeterCard(reading: MeterReading.zero, since: null, onReset: _noop),
               TotalsCard(reading: big, firstTrip: DateTime.utc(2025, 12, 28)),
               const TotalsCard(reading: MeterReading.zero),
-              for (final o in MeterSyncOutcome.values)
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: LoggerMeterPanel(
-                    result: MeterSyncResult(o, o == MeterSyncOutcome.failed || o == MeterSyncOutcome.unsupported ? null : loggerBig,
-                        queued: true, error: 'The logger can\'t read or write its SD card'),
-                    comparison: o == MeterSyncOutcome.failed || o == MeterSyncOutcome.unsupported
-                        ? null
-                        : MeterComparison(o == MeterSyncOutcome.inStep ? big : MeterReading.zero, loggerBig),
-                  ),
-                ),
             ]),
           ),
           scale,
@@ -278,12 +243,11 @@ void main() {
       expect(_overflows(tester), isEmpty, reason: 'dialog');
       await tester.tap(find.widgetWithText(FilledButton, 'Reset'));
       await settle();
-      expect(await tester.runAsync(() => repo.pendingMeterReset()), isNotNull);
+      expect(await tester.runAsync(() => repo.meterResetAt()), isNotNull);
       // The home screen reloads from the database in the background.
-      for (var i = 0; i < 40 && !tester.any(find.textContaining('resets at the next sync')); i++) {
+      for (var i = 0; i < 40 && tester.any(find.text('Since the first trip')); i++) {
         await settle();
       }
-      expect(find.textContaining('resets at the next sync'), findsOneWidget);
       expect(find.text('Since the first trip'), findsNothing);
       expect(_overflows(tester), isEmpty, reason: 'after the reset');
       await tester.runAsync(() => repo.db.close());
@@ -368,7 +332,7 @@ void main() {
       await settle();
       await tester.tap(find.byType(PopupMenuButton<String>));
       await settle();
-      expect(find.text('Erase logger files…'), findsOneWidget);
+      expect(find.text('Anglers on the buttons'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'menu');
       await tester.tap(find.text('Erase all data…'));
       await settle();
@@ -386,13 +350,11 @@ void main() {
       await tester.pump();
       expect(_overflows(tester), isEmpty, reason: 'type ERASE');
       await tester.tap(erase);
-      for (var i = 0; i < 40 && !tester.any(find.text('This phone is erased')); i++) {
+      for (var i = 0; i < 40 && !tester.any(find.textContaining('This phone is erased')); i++) {
         await settle();
       }
-      expect(find.text('This phone is erased'), findsOneWidget);
-      expect(_overflows(tester), isEmpty, reason: 'offer to erase the logger');
+      expect(find.textContaining('This phone is erased'), findsOneWidget);
       expect(await tester.runAsync(() => repo.trips()), isEmpty);
-      await tester.tap(find.text('Not now'));
       for (var i = 0; i < 40 && !tester.any(find.text('Try it with sample trips')); i++) {
         await settle();
       }
@@ -404,40 +366,27 @@ void main() {
       await tester.runAsync(() => repo.db.close());
     });
 
-    sweep('every erase logger state fits at font ×$scale', (tester) async {
+    sweep('the anglers screen fits at font ×$scale', (tester) async {
       _useS21(tester);
-      final c = _ShownErase()..version = 2;
-      final services = AppServices(repo: Repository(_NoDb(), logDir: Directory.systemTemp), httpClient: MockClient((_) async => http.Response('', 500)));
-      await tester.pumpWidget(_app(services, EraseLoggerScreen(controller: c), scale));
-      for (final files in [
-        const <FileEvent>[],
-        const [
-          FileEvent(48211, 'gps20261108.csv'),
-          FileEvent(683, 'gps20261109.csv'),
-          FileEvent(120344, 'gps20261110.csv'),
-          FileEvent(9000, 'gps20261111.csv'),
-          FileEvent(120, 'gpsnodate.csv'),
-        ],
-      ]) {
-        c.unsynced = files;
-        c.error = 'The logger is busy sending another file. Nothing was erased.';
-        c.phoneResetAt = DateTime.utc(2026, 11, 11, 8);
-        const meter = MeterEvent(resetUtcSeconds: 1794384000, jase: 0, matt: 0, distanceM: 0, waterS: 0, flags: 0);
-        for (final p in EraseLoggerPhase.values) {
-          c.result = const LoggerEraseResult(deletedFiles: 12, meter: meter);
-          c.remaining = [];
-          c.show(p);
-          await tester.pump(const Duration(milliseconds: 300));
-          expect(_overflows(tester), isEmpty, reason: '${p.name}, ${files.length} files');
-        }
-        // Done, but some files wouldn't delete and /trip.txt wasn't saved.
-        c.result = const LoggerEraseResult(deletedFiles: 9, failedFiles: 3, resetNotSaved: true, meter: meter);
-        c.remaining = files.take(2).toList();
-        c.show(EraseLoggerPhase.done);
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(_overflows(tester), isEmpty, reason: 'partly erased, ${files.length} files');
+      final tmp = Directory.systemTemp.createTempSync('catchlog');
+      final repo = await tester.runAsync(() async {
+        final r = await _repoWithFixtures(tmp, fixtures: false);
+        await r.setButtons(const [Person(1, 'Jase', 0), Person(2, 'Matt', 1), Person(0, 'Bartholomew', 2), Person(9, "O'Brien-Smy", 5)]);
+        return r;
+      });
+      final services = AppServices(repo: repo!, httpClient: MockClient((_) async => http.Response('', 500)));
+      await tester.pumpWidget(_app(services, const AnglersScreen(), scale));
+      for (var i = 0; i < 4; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 150));
       }
+      expect(find.text('Anglers'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'anglers');
+      await tester.drag(find.byType(ListView), const Offset(0, -800));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(_overflows(tester), isEmpty, reason: 'anglers, scrolled');
       await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => repo.db.close());
     });
   }
 

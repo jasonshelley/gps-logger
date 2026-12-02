@@ -61,6 +61,13 @@ void lcdSetBacklight(uint8_t percent) {
   ledcWrite(PIN_LCD_BL, (uint32_t)percent * 10);
 }
 
+void lcdSleep() {
+  writeCommand(0x28);  // display off
+  writeCommand(0x10);  // sleep in: the panel draws a few microamps
+  delay(5);
+  digitalWrite(PIN_LCD_CS, HIGH);
+}
+
 void lcdInit() {
   pinMode(PIN_LCD_CS, OUTPUT);
   pinMode(PIN_LCD_DC, OUTPUT);
