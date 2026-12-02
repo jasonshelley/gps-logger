@@ -11,7 +11,7 @@ The logger is a GATT server that advertises only in Transfer mode, as `GPS Logge
 | Role | UUID | Properties |
 |---|---|---|
 | Service | `1f5f0001-56c8-49fb-9d0c-055269d0a2e3` | Primary, and named in the advertisement so the app can filter on it |
-| RX: commands from the phone | `1f5f0002-56c8-49fb-9d0c-055269d0a2e3` | Write, Write Without Response. Up to 96 bytes |
+| RX: commands from the phone | `1f5f0002-56c8-49fb-9d0c-055269d0a2e3` | Write, Write Without Response. Up to 244 bytes (OTA_DATA fills a write; every other command is under 96) |
 | TX: events and data to the phone | `1f5f0003-56c8-49fb-9d0c-055269d0a2e3` | Notify. Up to 245 bytes |
 
 The advertisement carries the flags and the 128-bit service UUID; the name goes in the scan response.
@@ -40,6 +40,10 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x13` | FETCH | `streams:u8` (bit mask), `from_day:u32`, `to_day:u32` | FETCHED |
 | `0x14` | INFO | none | INFO |
 | `0x15` | SET_PERSON | `index:u8`, `count:u8`, `colour:u8`, `person_id:u16`, `name` | nothing until the last one; then one PERSON per angler, or ERROR |
+| `0x20` | FW_INFO | none | FW_INFO |
+| `0x21` | OTA_BEGIN | `size:u32`, `build:u32`, `flags:u8` (bit 0: allow an older build) | OTA_READY, or ERROR. See [Firmware updates](#firmware-updates) |
+| `0x22` | OTA_DATA | `offset:u32`, then bytes | OTA_ACK every 2048 bytes and at the end, or ERROR |
+| `0x23` | OTA_END | the signature (DER, up to 72 bytes) | OTA_DONE, then the logger restarts; or ERROR |
 
 ### Events (TX → phone)
 
@@ -56,6 +60,10 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x8F` | ACKED | `stream:u8`, `day:u32`, `end:u32` |
 | `0x91` | FETCHED | `segments:u16` |
 | `0x92` | INFO | `card_mb:u32`, `free_mb:u32`, `boot:u32`, `buttons:u8`, then the firmware version (git commit, ASCII) |
+| `0x94` | FW_INFO | `build:u32`, `max_size:u32` (bytes the update slot holds), `slot:u8` (0 or 1), `result:u8` (last update: 0 none, 1 updated, 2 rolled back, 3 on trial now), `key:u8` (1 if updates are set up), then the firmware version (git commit, ASCII) |
+| `0x95` | OTA_READY | `chunk:u16` (data bytes per OTA_DATA), `window:u16` (bytes the phone may send ahead of the last OTA_ACK) |
+| `0x96` | OTA_ACK | `received:u32` |
+| `0x97` | OTA_DONE | none: the update checked out and is installed; the logger restarts about 1.5 s later |
 | `0x93` | PERSON | `index:u8`, `count:u8`, `buttons:u8`, `colour:u8`, `catches:u16`, `person_id:u16`, `name`. At most 21 bytes |
 | `0xEE` | ERROR | `code:u8`, then a short ASCII message |
 
@@ -72,6 +80,16 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | 11 | SET_ANGLER or SET_PERSON with a bad name or colour, a count outside 1–4, an index out of order, two anglers with the same name, or two with the same person id. Nothing changed; start again at index 0 |
 | 12 | SYNC, ACK or FETCH before a HELLO with a phone id |
 | 13 | ACK for something other than the piece just sent |
+| 20 | OTA_BEGIN: on battery below 3.7 V |
+| 21 | OTA_BEGIN: bigger than the update slot |
+| 22 | OTA_BEGIN: build not newer than the running one, and flag bit 0 not set |
+| 23 | OTA_DATA out of order, or past the announced size. The update is cancelled |
+| 24 | Writing the flash failed. The update is cancelled |
+| 25 | OTA_END: the signature doesn't match the image and build. Nothing is installed |
+| 26 | OTA_END: not a valid firmware image. Nothing is installed |
+| 27 | OTA_BEGIN: this firmware has no signing key, so updates are off |
+| 28 | OTA_DATA or OTA_END without OTA_BEGIN |
+| 29 | OTA_END before all the bytes arrived |
 
 ## Phone id and the upload log
 
@@ -166,6 +184,21 @@ Example: Jase (id 1, blue) and Sam (id 7, green):
 ```
 
 The logger replies `93 00 02 02 00 03 00 01 00 4a 61 73 65` (Jase, 3 catches this trip) and `93 01 02 02 02 00 00 07 00 53 61 6d`.
+
+## Firmware updates
+
+The app can install new logger firmware over this link, in Transfer mode. The image is the `firmware.bin` that GitHub Actions builds and bundles in the app ([releases.md](releases.md)), with `firmware.json` giving its build number and `firmware.sig` its signature.
+
+1. **FW_INFO** tells the app the running build, so it offers the update only when the bundled build is higher.
+2. **OTA_BEGIN** `size`, `build`, `flags`. The logger refuses if it's on battery below 3.7 V, if the image won't fit, if the build isn't newer (unless flag bit 0 asks for an older one, which is how the app rolls back to a previous release), or if it has no signing key. Otherwise it gets the other app slot ready and answers OTA_READY.
+3. **OTA_DATA** `offset`, bytes, in order from 0, `chunk` bytes at a time (the last one shorter). Use Write Without Response. Stay at most `window` bytes ahead of the last OTA_ACK. The logger sends OTA_ACK every 2048 bytes and once all `size` bytes are in.
+4. **OTA_END** with the signature. The logger checks it, checks the image's own header and checksum, makes the new slot the boot slot, answers OTA_DONE and restarts into it.
+
+The **signature** is ECDSA P-256 over SHA-256 of a 36-byte manifest: SHA-256 of the image, then the build number (u32 little-endian). The logger checks it with the public key built into its firmware (`keys/firmware-signing.pub.pem`). So only images from the GitHub build install, and a genuine image can't be passed off as a newer build.
+
+Anything else during an update gets ERROR 4 (busy), except ABORT, FW_INFO and a fresh OTA_BEGIN (which starts again). ABORT, a disconnect or any error cancels the update. The running firmware is never touched, so the app just starts again from OTA_BEGIN. At about 30 to 60 KB/s, a 1.3 MB image takes under a minute (an estimate).
+
+**After the restart** the new firmware is on trial. Within 60 s of starting it must see the SD card mounted and data from the GPS, or within 3 starts. Otherwise the logger switches back to the old firmware by itself and writes a `fw_rollback` event; FW_INFO then reports `result` 2. A pass writes `fw_ok`. Holding both catch buttons while turning the logger on, for 3 s, boots the other firmware slot by hand.
 
 ## Flow control
 

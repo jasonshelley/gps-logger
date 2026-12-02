@@ -148,6 +148,12 @@
 // ---- Bluetooth LE transfer ----
 #define BLE_DEVICE_NAME       "GPS Logger"
 
+// ---- Firmware updates over Bluetooth (src/ota.cpp, docs/releases.md) ----
+#define OTA_MIN_BATT_MV       3700   // on battery, refuse to start an update below this
+#define OTA_SELFTEST_MS       60000  // new firmware must pass its self-test this long after starting
+#define OTA_MAX_TRIAL_BOOTS   3      // starts allowed to pass it, then back to the old firmware
+#define OTA_SLOT_SWITCH_HOLD_MS 3000 // both catch buttons held this long at power-on: boot the other firmware
+
 // ---- Serial console ----
 #define CONSOLE_BAUD          115200
 #define CONSOLE_LINE_MAX      96

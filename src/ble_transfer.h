@@ -28,6 +28,11 @@ void loop(uint32_t nowMs);
 
 const Status& status();
 
+// A firmware update is coming in (the loop should run fast).
+bool updating();
+// The new firmware is installed and the phone has been told: restart now.
+bool restartDue(uint32_t nowMs);
+
 // True once after the phone changed the anglers (SET_ANGLER). The caller logs
 // the change and updates the screen.
 bool anglersChanged();

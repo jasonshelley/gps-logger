@@ -13,6 +13,7 @@
 #include "crc32.h"
 #include "datalog.h"
 #include "fw_version.h"
+#include "ota.h"
 #include "storage.h"
 #include "syncstore.h"
 #include "trip_meter.h"
@@ -40,6 +41,10 @@ enum : uint8_t {
   CMD_FETCH = 0x13,        // streams:u8 from_day:u32 to_day:u32
   CMD_INFO = 0x14,
   CMD_SET_PERSON = 0x15,   // index:u8 count:u8 colour:u8 person_id:u16 name
+  CMD_FW_INFO = 0x20,
+  CMD_OTA_BEGIN = 0x21,    // size:u32 build:u32 flags:u8 (bit 0: allow an older build)
+  CMD_OTA_DATA = 0x22,     // offset:u32 then bytes
+  CMD_OTA_END = 0x23,      // the signature (DER)
 
   EVT_HELLO = 0x81,
   EVT_ANGLER = 0x89,       // v4 form, to a client that didn't send a phone id
@@ -53,6 +58,10 @@ enum : uint8_t {
   EVT_FETCHED = 0x91,      // segments:u16
   EVT_INFO = 0x92,
   EVT_PERSON = 0x93,       // index count buttons colour catches:u16 person_id:u16 name
+  EVT_FW_INFO = 0x94,      // build:u32 max_size:u32 slot:u8 result:u8 key:u8 then the version
+  EVT_OTA_READY = 0x95,    // chunk:u16 window:u16
+  EVT_OTA_ACK = 0x96,      // received:u32
+  EVT_OTA_DONE = 0x97,     // none: the logger restarts into the new firmware
   EVT_ERROR = 0xEE,
 };
 
@@ -68,9 +77,17 @@ enum : uint8_t {
   ERR_NOT_SENT = 13,       // ACK for something that isn't the piece just sent
 };
 
-static const size_t kMaxCmd = 96;
+// Commands are short, except OTA_DATA, which fills a write at the MTU of 247.
+static const size_t kMaxCmd = 244;
 static const size_t kMaxChunk = 240;          // payload bytes per DATA notification at most
 static const uint32_t kMaxPiece = 64 * 1024;  // a dropped link loses at most this much of a sync
+// Firmware updates: the phone keeps at most kOtaWindow bytes un-acknowledged,
+// and the logger acknowledges every kOtaAckEvery bytes. The window fits in the
+// command queue (kQueueLen commands of up to 239 data bytes), so nothing is dropped.
+static const uint32_t kOtaWindow = 4096;
+static const uint32_t kOtaAckEvery = 2048;
+static const size_t kQueueLen = 24;
+static const uint32_t kRestartDelayMs = 1500;  // after OTA_DONE, time for it to reach the phone
 
 struct Cmd {
   uint8_t len;
@@ -89,6 +106,8 @@ static NimBLEServer* s_server = nullptr;
 static NimBLECharacteristic* s_tx = nullptr;
 static Status s_status;
 static bool s_v5Client = false;  // sent HELLO with a phone id
+static uint32_t s_otaAcked = 0;   // bytes of the update acknowledged to the phone
+static uint32_t s_restartAt = 0;  // millis() to restart into new firmware; 0 = not due
 
 // The sync walks this list (built at the first SYNC of a connection).
 static std::vector<syncstore::Segment> s_segments;
@@ -463,6 +482,79 @@ bool anglersChanged() {
   return c;
 }
 
+// ---- Firmware updates (docs/ble-protocol.md, "Firmware updates") ----
+
+static void otaError(ota::Error e) {
+  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "%s", ota::errorText(e));
+  sendError(e, ota::errorText(e));
+}
+
+// FW_INFO -> build:u32 max_size:u32 slot:u8 result:u8 key:u8 then the firmware version (ASCII).
+static void handleFwInfo() {
+  uint8_t buf[12 + 24];
+  buf[0] = EVT_FW_INFO;
+  put32(buf + 1, ota::runningBuild());
+  put32(buf + 5, ota::maxSize());
+  buf[9] = ota::runningSlot();
+  buf[10] = ota::lastResult();
+  buf[11] = ota::keyReady() ? 1 : 0;
+  const char* fw = FW_VERSION;
+  size_t n = strlen(fw);
+  if (n > 24) n = 24;
+  memcpy(buf + 12, fw, n);
+  sendEvent(buf, 12 + n);
+}
+
+static void handleOtaBegin(const uint8_t* arg, size_t len) {
+  if (len < 9) return sendError(ERR_BAD_LENGTH, "Message too short");
+  ota::Error e = ota::begin(get32(arg), get32(arg + 4), (arg[8] & 1) != 0);
+  if (e != ota::OK) return otaError(e);
+  s_otaAcked = 0;
+  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Updating firmware");
+  uint8_t buf[5];
+  buf[0] = EVT_OTA_READY;
+  // Data bytes per OTA_DATA: a write is MTU - 3 bytes, and OTA_DATA's header is 5.
+  int chunk = (int)s_mtu - 3 - 5;
+  if (chunk < 1) chunk = 1;
+  if (chunk > (int)kMaxCmd - 5) chunk = (int)kMaxCmd - 5;
+  put16(buf + 1, (uint16_t)chunk);
+  put16(buf + 3, (uint16_t)kOtaWindow);
+  sendEvent(buf, sizeof(buf));
+}
+
+static void sendOtaAck() {
+  s_otaAcked = ota::received();
+  uint8_t buf[5];
+  buf[0] = EVT_OTA_ACK;
+  put32(buf + 1, s_otaAcked);
+  sendEvent(buf, sizeof(buf));
+}
+
+static void handleOtaData(const uint8_t* arg, size_t len) {
+  if (len < 4) return sendError(ERR_BAD_LENGTH, "Message too short");
+  ota::Error e = ota::write(get32(arg), arg + 4, len - 4);
+  if (e != ota::OK) {
+    ota::abort();
+    return otaError(e);
+  }
+  uint32_t got = ota::received();
+  if (got - s_otaAcked >= kOtaAckEvery || got == ota::size()) {
+    sendOtaAck();
+    snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Updating firmware %lu%%",
+             (unsigned long)((uint64_t)got * 100 / ota::size()));
+  }
+}
+
+static void handleOtaEnd(const uint8_t* arg, size_t len) {
+  ota::Error e = ota::finish(arg, len);
+  if (e != ota::OK) return otaError(e);
+  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Restarting into new firmware");
+  uint8_t done[1] = {EVT_OTA_DONE};
+  sendEvent(done, sizeof(done));
+  s_restartAt = millis() + kRestartDelayMs;
+  if (s_restartAt == 0) s_restartAt = 1;
+}
+
 static void handleCommand(const Cmd& c) {
   if (c.len == 0) return;
   const uint8_t* arg = c.data + 1;
@@ -471,6 +563,11 @@ static void handleCommand(const Cmd& c) {
   // While a piece is streaming, only ABORT, INFO and GET_ANGLERS are taken.
   if (s_status.sending && op != CMD_ABORT && op != CMD_INFO && op != CMD_GET_ANGLERS)
     return sendError(ERR_BUSY, "Busy sending");
+  // While an update is coming in, only its own commands, ABORT and FW_INFO.
+  if (ota::active() && op != CMD_OTA_DATA && op != CMD_OTA_END && op != CMD_ABORT && op != CMD_FW_INFO &&
+      op != CMD_OTA_BEGIN)
+    return sendError(ERR_BUSY, "Busy updating firmware");
+  if (s_restartAt) return;  // restarting into new firmware: ignore everything
   switch (op) {
     case CMD_HELLO:
       return handleHello(arg, argLen);
@@ -490,10 +587,22 @@ static void handleCommand(const Cmd& c) {
       return handleSetAngler(arg, argLen, false);
     case CMD_SET_PERSON:
       return handleSetAngler(arg, argLen, true);
+    case CMD_FW_INFO:
+      return handleFwInfo();
+    case CMD_OTA_BEGIN:
+      return handleOtaBegin(arg, argLen);
+    case CMD_OTA_DATA:
+      return handleOtaData(arg, argLen);
+    case CMD_OTA_END:
+      return handleOtaEnd(arg, argLen);
     case CMD_ABORT:
       if (s_status.sending) {
         closePiece();
         snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Cancelled");
+      }
+      if (ota::active()) {
+        ota::abort();
+        snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Update cancelled");
       }
       return;
     default:
@@ -549,7 +658,7 @@ static void pumpTransfer() {
 // ---- Public ----
 
 static void initBle() {
-  s_cmdQueue = xQueueCreate(8, sizeof(Cmd));
+  s_cmdQueue = xQueueCreate(kQueueLen, sizeof(Cmd));
   NimBLEDevice::init(BLE_DEVICE_NAME);
   NimBLEDevice::setMTU(247);  // a 240-byte chunk + headers fits; Android accepts this
   s_server = NimBLEDevice::createServer();
@@ -578,6 +687,10 @@ static void initBle() {
 
 static void endSession() {
   closePiece();
+  if (ota::active()) {
+    ota::abort();
+    snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Update stopped: disconnected");
+  }
   syncstore::closeClient();
   s_v5Client = false;
   s_haveList = false;
@@ -623,6 +736,10 @@ void loop(uint32_t) {
   while (xQueueReceive(s_cmdQueue, &c, 0) == pdTRUE) handleCommand(c);
   pumpTransfer();
 }
+
+bool restartDue(uint32_t nowMs) { return s_restartAt && (int32_t)(nowMs - s_restartAt) >= 0; }
+
+bool updating() { return ota::active(); }
 
 const Status& status() { return s_status; }
 
