@@ -29,11 +29,26 @@ android {
         versionName = flutter.versionName
     }
 
+    // Release builds from GitHub Actions are signed with the key in the
+    // repository's secrets (see docs/releases.md). That key is the one the PC
+    // used, so a phone with an older build installs the update over the top
+    // and keeps its data. Without CATCHLOG_KEYSTORE, a release build falls back
+    // to this machine's debug key, as before.
+    val ciKeystore = System.getenv("CATCHLOG_KEYSTORE")
+    signingConfigs {
+        if (ciKeystore != null) {
+            create("ci") {
+                storeFile = file(ciKeystore)
+                storePassword = System.getenv("CATCHLOG_STORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("CATCHLOG_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("CATCHLOG_KEY_PASSWORD") ?: "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (ciKeystore != null) "ci" else "debug")
         }
     }
 }

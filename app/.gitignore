@@ -46,3 +46,6 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Bundled by GitHub Actions (.github/workflows/build.yml), not kept in git.
+/assets/firmware/firmware.bin
