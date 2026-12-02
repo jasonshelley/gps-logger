@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -8,6 +11,7 @@ const int schemaVersion = 4;
 Future<Database> openAppDatabase({DatabaseFactory? factory, String? path}) async {
   final f = factory ?? databaseFactory;
   final dbPath = path ?? p.join(await f.getDatabasesPath(), 'catch_log.db');
+  await backupBeforeUpgrade(f, dbPath);
   return f.openDatabase(
     dbPath,
     options: OpenDatabaseOptions(
@@ -171,4 +175,27 @@ Future<void> _createStreams(Database db) async {
   }
   b.execute('CREATE UNIQUE INDEX IF NOT EXISTS catches_event_key ON catches(event_key)');
   await b.commit(noResult: true);
+}
+
+/// Before an app update changes the database's schema, copies the file to
+/// `catch_log.db.v<old version>.bak` next to it, so the trips survive a bad
+/// upgrade. Updates now arrive from the boat with no PC to hand, so this is
+/// the way back. Does nothing for a new or in-memory database.
+@visibleForTesting
+Future<void> backupBeforeUpgrade(DatabaseFactory f, String dbPath) async {
+  if (dbPath == inMemoryDatabasePath) return;
+  final file = File(dbPath);
+  if (!await file.exists()) return;
+  try {
+    final db = await f.openDatabase(dbPath, options: OpenDatabaseOptions(readOnly: true));
+    final v = await db.getVersion();
+    await db.close();
+    if (v > 0 && v < schemaVersion) {
+      final bak = File('$dbPath.v$v.bak');
+      if (!await bak.exists()) await file.copy(bak.path);
+      debugPrint('[db] schema $v -> $schemaVersion: backed up to ${bak.path}');
+    }
+  } catch (e) {
+    debugPrint('[db] backup before upgrade failed: $e'); // never stop the app opening
+  }
 }

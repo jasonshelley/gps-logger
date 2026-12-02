@@ -44,6 +44,23 @@ class FakeLogger implements LoggerTransport {
   int? disconnectAfterBytes; // drop the link after sending this many data bytes in total
   bool refuseNextAck = false; // answer the next ACK with ERROR 7
 
+  /// Firmware updates.
+  int fwBuild = 100;
+  bool keyReady = true;
+  bool batteryOk = true;
+  int otaMaxSize = 3 * 1024 * 1024;
+  int otaWindow = 4096;
+  int otaResult = 0;
+  Uint8List goodSignature = Uint8List.fromList([0x30, 0x44, 1, 2, 3]);
+  int? otaFailAt; // ERROR 24 when data reaches this offset (once)
+  int? otaDisconnectAt; // drop the link when data reaches this offset
+  bool otaAckSilently = false; // never send OTA_ACK (to test the stall timeout)
+  Uint8List? installed; // the image of the last update that checked out
+  int otaWrites = 0;
+  int otaFastWrites = 0;
+  BytesBuilder? _ota;
+  int _otaSize = 0, _otaBuild = 0, _otaAcked = 0;
+
   final _tx = StreamController<Uint8List>.broadcast();
   final _disconnected = Completer<void>();
   final sent = <int>[]; // opcodes received, for assertions
@@ -100,6 +117,12 @@ class FakeLogger implements LoggerTransport {
     for (final (i, (id, name, colour)) in anglers.indexed) {
       _emit([Evt.person, i, anglers.length, 2, colour, ..._u16(0), ..._u16(id), ...ascii.encode(name)]);
     }
+  }
+
+  @override
+  Future<void> writeFast(Uint8List data) {
+    otaFastWrites++;
+    return write(data);
   }
 
   @override
@@ -230,7 +253,60 @@ class FakeLogger implements LoggerTransport {
       case Cmd.info:
         _emit([Evt.info, ..._u32(14902), ..._u32(14868), ..._u32(boot), 2, ...ascii.encode('a0e22d2')]);
       case Cmd.abort:
-        break;
+        _ota = null;
+      case Cmd.fwInfo:
+        _emit([Evt.fwInfo, ..._u32(fwBuild), ..._u32(otaMaxSize), 0, otaResult, keyReady ? 1 : 0, ...ascii.encode('9e2fd91')]);
+      case Cmd.otaBegin:
+        final size = _g32(data, 1), build = _g32(data, 5), older = data[9] & 1 != 0;
+        if (!keyReady) return _error(27, 'Updates not set up (no key)');
+        if (!batteryOk) return _error(20, 'Battery too low to update');
+        if (build <= fwBuild && !older) return _error(22, 'Not newer than this firmware');
+        if (size == 0 || size > otaMaxSize) return _error(21, 'Firmware too big');
+        _ota = BytesBuilder();
+        _otaSize = size;
+        _otaBuild = build;
+        _otaAcked = 0;
+        _emit([Evt.otaReady, ..._u16(chunk), ..._u16(otaWindow)]);
+      case Cmd.otaData:
+        otaWrites++;
+        final ota = _ota;
+        if (ota == null) return _error(28, 'No update in progress');
+        final offset = _g32(data, 1);
+        final bytes = data.sublist(5);
+        if (otaDisconnectAt != null && offset + bytes.length > otaDisconnectAt!) {
+          otaDisconnectAt = null;
+          _ota = null;
+          return disconnect();
+        }
+        if (otaFailAt != null && offset + bytes.length > otaFailAt!) {
+          otaFailAt = null;
+          _ota = null;
+          return _error(24, 'Flash write failed');
+        }
+        if (offset != ota.length || offset + bytes.length > _otaSize) {
+          _ota = null;
+          return _error(23, 'Data out of order');
+        }
+        // The logger's command queue holds a window's worth; more means the phone ignored it.
+        if (offset + bytes.length - _otaAcked > otaWindow) {
+          _ota = null;
+          return _error(23, 'Window overrun');
+        }
+        ota.add(bytes);
+        if (!otaAckSilently && (ota.length - _otaAcked >= 2048 || ota.length == _otaSize)) {
+          _otaAcked = ota.length;
+          _emit([Evt.otaAck, ..._u32(_otaAcked)]);
+        }
+      case Cmd.otaEnd:
+        final ota = _ota;
+        if (ota == null) return _error(28, 'No update in progress');
+        if (ota.length != _otaSize) return _error(29, 'Update incomplete');
+        final sig = data.sublist(1);
+        _ota = null;
+        if (sig.length != goodSignature.length || sig.indexed.any((x) => goodSignature[x.$1] != x.$2)) return _error(25, 'Signature check failed');
+        installed = ota.toBytes();
+        fwBuild = _otaBuild;
+        _emit([Evt.otaDone]);
       default:
         _error(1, 'Unknown command');
     }

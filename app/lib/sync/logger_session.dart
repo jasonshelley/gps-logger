@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../ble/protocol.dart';
@@ -15,6 +16,10 @@ abstract class LoggerTransport {
 
   /// Writes one command to RX, with response.
   Future<void> write(Uint8List data);
+
+  /// Writes one command to RX without response: OTA_DATA, where the
+  /// protocol's own window and acknowledgements pace the link.
+  Future<void> writeFast(Uint8List data);
 }
 
 class TransferException implements Exception {
@@ -118,6 +123,12 @@ class LoggerSession {
   PieceReceiver? _receiver;
   bool _expectSegment = false;
 
+  // A firmware update in progress.
+  bool _otaRunning = false;
+  int _otaAcked = 0;
+  ErrorEvent? _otaError;
+  Completer<void>? _otaSignal;
+
   void _onMessage(Uint8List bytes) {
     final LoggerEvent evt;
     try {
@@ -132,6 +143,16 @@ class LoggerSession {
       _lastDataAt = DateTime.now();
       _onProgress?.call(r.received, r.size);
       return;
+    }
+    if (evt is OtaAckEvent) {
+      _otaAcked = evt.received;
+      _lastDataAt = DateTime.now();
+      _otaWake();
+      return;
+    }
+    if (evt is ErrorEvent && _otaRunning) {
+      _otaError = evt;
+      _otaWake(); // and fall through, so a waiter for OTA_END sees it too
     }
     if (evt is SegmentEvent && _expectSegment) {
       _expectSegment = false;
@@ -159,6 +180,7 @@ class LoggerSession {
   void _fail(TransferException e) {
     _closed = true;
     _closedReason = e;
+    _otaWake();
     for (final w in _waiters) {
       w.timer?.cancel();
       if (!w.completer.isCompleted) w.completer.completeError(e);
@@ -355,6 +377,91 @@ class LoggerSession {
     } finally {
       _persons = null;
     }
+  }
+
+  // ---- Firmware updates (docs/ble-protocol.md, "Firmware updates") ----
+
+  /// The running firmware's build, version and last update result.
+  Future<FwInfoEvent> fwInfo() async => await _request(
+          encodeFwInfo(), (e) => e is FwInfoEvent, const Duration(seconds: 10), 'the logger\'s firmware info')
+      as FwInfoEvent;
+
+  /// Sends [image] (build [build], signed with [signature]) to the logger.
+  /// Returns once the logger has checked and installed it (OTA_DONE); the
+  /// logger then restarts into it, so the link drops a moment later.
+  /// [allowOlder] lets it take a build no newer than its own: a rollback.
+  Future<void> updateFirmware(Uint8List image, int build, Uint8List signature,
+      {bool allowOlder = false, void Function(int sent, int total)? onProgress}) async {
+    final ready = await _request(encodeOtaBegin(image.length, build, allowOlder: allowOlder),
+        (e) => e is OtaReadyEvent, const Duration(seconds: 15), 'the logger to get ready for the update') as OtaReadyEvent;
+    final chunk = ready.chunk.clamp(1, 512);
+    final window = max(ready.window, chunk);
+    _otaRunning = true;
+    _otaAcked = 0;
+    _otaError = null;
+    _lastDataAt = DateTime.now();
+    try {
+      var sent = 0;
+      onProgress?.call(0, image.length);
+      while (sent < image.length) {
+        final n = min(chunk, image.length - sent);
+        // Stay within the window: at most `window` bytes the logger hasn't acknowledged.
+        while (sent + n - _otaAcked > window) {
+          await _otaWait();
+        }
+        _otaCheck();
+        try {
+          await transport.writeFast(encodeOtaData(sent, Uint8List.sublistView(image, sent, sent + n)));
+        } catch (e) {
+          if (_closed) throw _closedReason!;
+          throw TransferException('Couldn\'t send to the logger: $e');
+        }
+        sent += n;
+        onProgress?.call(sent, image.length);
+      }
+      while (_otaAcked < image.length) {
+        await _otaWait();
+      }
+      _otaCheck();
+      await _request(encodeOtaEnd(signature), (e) => e is OtaDoneEvent, const Duration(seconds: 30),
+          'the logger to check and install the update');
+    } catch (e) {
+      if (!_closed) {
+        try {
+          await transport.write(encodeAbort());
+        } catch (_) {}
+      }
+      rethrow;
+    } finally {
+      _otaRunning = false;
+    }
+  }
+
+  void _otaWake() {
+    final c = _otaSignal;
+    _otaSignal = null;
+    if (c != null && !c.isCompleted) c.complete();
+  }
+
+  void _otaCheck() {
+    if (_closed) throw _closedReason!;
+    final e = _otaError;
+    if (e != null) _throwError(e);
+  }
+
+  /// Waits for the next OTA_ACK or ERROR, or fails if nothing comes for [stallTimeout].
+  Future<void> _otaWait() async {
+    _otaCheck();
+    final c = _otaSignal = Completer<void>();
+    final t = Timer(stallTimeout, () {
+      if (!c.isCompleted) c.completeError(TransferException('The update stalled'));
+    });
+    try {
+      await c.future;
+    } finally {
+      t.cancel();
+    }
+    _otaCheck();
   }
 
   void dispose() {
