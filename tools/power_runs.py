@@ -95,7 +95,7 @@ def main():
         rs = [power[boot][u] for u in sorted(power[boot])]
         ev = events.get(boot, [])
         clock = next((e for e in ev if e["type"] == "clock" and e["time_utc"]), None)
-        shutdown = any(e["type"] == "shutdown" for e in ev)
+        shutdown = any(e["type"] in ("shutdown", "power_off") for e in ev)
         up0, up1 = int(rs[0]["uptime_ms"]), int(rs[-1]["uptime_ms"])
         hours = (up1 - up0) / 3.6e6
         supplies = {r["source"] for r in rs}
