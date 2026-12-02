@@ -56,6 +56,10 @@ The logger takes new firmware from the app in Transfer mode (protocol: [ble-prot
 | Self-test within 60 s of the first start (SD card mounted, GPS data arriving), at most 3 starts | A build that crashes or breaks logging: the logger goes back to the old firmware by itself |
 | Both catch buttons held while turning on, for 3 s | A build that passes its self-test but misbehaves: boots the other slot by hand |
 
+### In the app
+
+Menu > **Logger firmware** shows the firmware the app carries and the one the logger runs. **Update** sends it (about a minute; keep the phone near the logger). **Go back** under *Earlier firmware* sends an older build the app kept, which is the only way past the no-downgrade check. After a sync, the done screen offers the update when the app carries a newer build. The app copies its database to `catch_log.db.v<old>.bak` before any schema upgrade, so a bad app release can't lose trips.
+
 The logged data lives on the SD card, which updates never touch. The anglers and boot number live in NVS, which updates keep too.
 
 ### One-off setup: the firmware signing key

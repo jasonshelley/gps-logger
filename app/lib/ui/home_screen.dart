@@ -8,6 +8,7 @@ import 'meter_cards.dart';
 import 'route_thumbnail.dart';
 import 'anglers_screen.dart';
 import 'erase.dart';
+import 'firmware_screen.dart';
 import 'samples.dart';
 import 'sync_screen.dart';
 import 'theme.dart';
@@ -154,6 +155,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (v == 'remove') _removeSamples();
                     if (v == 'erase' && data != null) _eraseAll(data);
                     if (v == 'anglers') Navigator.of(context).push(AnglersScreen.route());
+                    if (v == 'firmware') Navigator.of(context).push(FirmwareScreen.route());
                     if (v == 'about') _showAbout();
                   },
                   itemBuilder: (_) => [
@@ -164,6 +166,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (data != null && (data.trips.isNotEmpty || data.undated.isNotEmpty))
                       const PopupMenuItem(value: 'erase', child: Text('Erase all data…')),
                     const PopupMenuItem(value: 'anglers', child: Text('Anglers on the buttons')),
+                    const PopupMenuItem(value: 'firmware', child: Text('Logger firmware')),
                     const PopupMenuItem(value: 'about', child: Text('About')),
                   ],
                 ),

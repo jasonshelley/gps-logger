@@ -6,6 +6,7 @@ import 'package:universal_ble/universal_ble.dart';
 import '../ble/ble_link.dart';
 import '../ble/protocol.dart';
 import '../data/repository.dart';
+import '../firmware/firmware.dart';
 import '../ui/format.dart';
 import 'logger_session.dart';
 import 'permissions.dart';
@@ -73,6 +74,18 @@ class SyncController extends ChangeNotifier {
   AnglersOutcome anglers = AnglersOutcome.none;
   String? anglersError;
   DateTime? _transferStart;
+
+  /// The logger's firmware, read at the start of the sync (null if its
+  /// firmware is too old to say), and the build this app carries.
+  FwInfoEvent? loggerFirmware;
+  int? bundledBuild;
+
+  /// This app carries newer firmware than the logger runs, and the logger can
+  /// take it over Bluetooth.
+  bool get firmwareUpdateAvailable {
+    final f = loggerFirmware, b = bundledBuild;
+    return f != null && b != null && f.keyReady && b > f.build;
+  }
 
   BleLoggerTransport? _transport;
   LoggerSession? _session;
@@ -230,6 +243,7 @@ class SyncController extends ChangeNotifier {
       debugPrint('[sync] logger v${hello.version}, chunk ${hello.chunk}, boot ${hello.boot}, '
           'clock ${hello.clockSet ? 'set' : 'not set'}');
       _set(SyncPhase.checking);
+      await _checkFirmware(session);
       await _syncAnglers(session);
       if (_cancelled) return;
       streams = await session.status();
@@ -307,6 +321,18 @@ class SyncController extends ChangeNotifier {
       return;
     }
     _set(SyncPhase.done);
+  }
+
+  /// Reads the logger's firmware build, to offer an update after the sync.
+  Future<void> _checkFirmware(LoggerSession session) async {
+    loggerFirmware = null;
+    bundledBuild = (await FirmwareBundle.load())?.build;
+    try {
+      loggerFirmware = await session.fwInfo();
+    } on TransferException catch (e) {
+      if (e.loggerError == null) rethrow; // the link, not the question
+      // Firmware from before updates over Bluetooth doesn't know FW_INFO.
+    }
   }
 
   /// Sends a change to the anglers made on this phone, or reads the logger's.

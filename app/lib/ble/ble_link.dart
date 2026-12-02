@@ -82,6 +82,10 @@ class BleLoggerTransport implements LoggerTransport {
   Future<void> write(Uint8List data) =>
       UniversalBle.write(deviceId, serviceUuid, rxCharUuid, data, withoutResponse: false);
 
+  @override
+  Future<void> writeFast(Uint8List data) =>
+      UniversalBle.write(deviceId, serviceUuid, rxCharUuid, data, withoutResponse: true);
+
   Future<void> close() async {
     await _connSub?.cancel();
     try {

@@ -36,6 +36,10 @@ abstract final class Cmd {
   static const fetch = 0x13;
   static const info = 0x14;
   static const setPerson = 0x15;
+  static const fwInfo = 0x20;
+  static const otaBegin = 0x21;
+  static const otaData = 0x22;
+  static const otaEnd = 0x23;
 }
 
 abstract final class Evt {
@@ -50,6 +54,10 @@ abstract final class Evt {
   static const fetched = 0x91;
   static const info = 0x92;
   static const person = 0x93;
+  static const fwInfo = 0x94;
+  static const otaReady = 0x95;
+  static const otaAck = 0x96;
+  static const otaDone = 0x97;
   static const error = 0xEE;
 }
 
@@ -90,6 +98,26 @@ String describeLoggerError(int code, String text) {
       return 'The logger didn\'t get this phone\'s id';
     case 13:
       return 'The logger was expecting a different acknowledgement';
+    case 20:
+      return 'The logger\'s battery is too low to update. Charge it or plug it into USB';
+    case 21:
+      return 'This firmware is too big for the logger';
+    case 22:
+      return 'The logger already has this firmware or a newer one';
+    case 23:
+      return 'The update data arrived out of order. Try again';
+    case 24:
+      return 'The logger couldn\'t write its flash. Try again';
+    case 25:
+      return 'The logger rejected the firmware\'s signature';
+    case 26:
+      return 'The logger says this isn\'t a valid firmware image';
+    case 27:
+      return 'The logger\'s firmware has no update key, so it can only be updated by cable';
+    case 28:
+      return 'The logger wasn\'t expecting update data';
+    case 29:
+      return 'The update was cut short. Try again';
     default:
       return text.isNotEmpty ? text : 'Logger error $code';
   }
@@ -144,6 +172,30 @@ Uint8List encodeSetPerson(int index, int count, int colour, int personId, String
   b.setRange(6, b.length, n);
   return b;
 }
+
+Uint8List encodeFwInfo() => Uint8List.fromList([Cmd.fwInfo]);
+
+/// OTA_BEGIN: an image of [size] bytes with build number [build].
+/// [allowOlder] lets the logger take a build no newer than its own (a rollback).
+Uint8List encodeOtaBegin(int size, int build, {bool allowOlder = false}) {
+  final b = Uint8List(10);
+  final d = ByteData.sublistView(b);
+  b[0] = Cmd.otaBegin;
+  d.setUint32(1, size, Endian.little);
+  d.setUint32(5, build, Endian.little);
+  b[9] = allowOlder ? 1 : 0;
+  return b;
+}
+
+Uint8List encodeOtaData(int offset, Uint8List bytes) {
+  final b = Uint8List(5 + bytes.length);
+  b[0] = Cmd.otaData;
+  ByteData.sublistView(b).setUint32(1, offset, Endian.little);
+  b.setRange(5, b.length, bytes);
+  return b;
+}
+
+Uint8List encodeOtaEnd(Uint8List signature) => Uint8List.fromList([Cmd.otaEnd, ...signature]);
 
 // ---- Events ----
 
@@ -257,6 +309,56 @@ class PersonEvent extends LoggerEvent {
   final String name;
 }
 
+/// What the logger's last firmware update did (FW_INFO).
+enum UpdateResult {
+  none,
+  updated,
+  rolledBack,
+  onTrial;
+
+  static UpdateResult fromCode(int c) => c >= 0 && c < values.length ? values[c] : none;
+}
+
+class FwInfoEvent extends LoggerEvent {
+  const FwInfoEvent({
+    required this.build,
+    required this.maxSize,
+    required this.slot,
+    required this.result,
+    required this.keyReady,
+    required this.version,
+  });
+
+  /// The running firmware's build number: 0 if it was built by hand.
+  final int build;
+
+  /// Bytes the update slot holds.
+  final int maxSize;
+  final int slot;
+  final UpdateResult result;
+
+  /// Whether the firmware has a signing key, so it can be updated over Bluetooth.
+  final bool keyReady;
+
+  /// The git commit it was built from.
+  final String version;
+}
+
+class OtaReadyEvent extends LoggerEvent {
+  const OtaReadyEvent(this.chunk, this.window);
+  final int chunk;
+  final int window;
+}
+
+class OtaAckEvent extends LoggerEvent {
+  const OtaAckEvent(this.received);
+  final int received;
+}
+
+class OtaDoneEvent extends LoggerEvent {
+  const OtaDoneEvent();
+}
+
 class ErrorEvent extends LoggerEvent {
   const ErrorEvent(this.code, this.text);
   final int code;
@@ -344,6 +446,24 @@ LoggerEvent decodeEvent(Uint8List b) {
         personId: u16(7),
         name: _text(b, 9),
       );
+    case Evt.fwInfo:
+      need(12);
+      return FwInfoEvent(
+        build: u32(1),
+        maxSize: u32(5),
+        slot: b[9],
+        result: UpdateResult.fromCode(b[10]),
+        keyReady: b[11] != 0,
+        version: _text(b, 12),
+      );
+    case Evt.otaReady:
+      need(5);
+      return OtaReadyEvent(u16(1), u16(3));
+    case Evt.otaAck:
+      need(5);
+      return OtaAckEvent(u32(1));
+    case Evt.otaDone:
+      return const OtaDoneEvent();
     case Evt.error:
       need(2);
       return ErrorEvent(b[1], _text(b, 2));

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../main.dart';
 import '../sync/permissions.dart';
 import '../sync/sync_controller.dart';
+import 'firmware_screen.dart';
 import 'format.dart';
 
 class SyncScreen extends StatefulWidget {
@@ -472,7 +473,13 @@ class _Done extends StatelessWidget {
         '${s.undatedCatches} ${s.undatedCatches == 1 ? 'catch was' : 'catches were'} logged before the GPS had the time.',
       if (s.undoneCatches > 0) '${s.undoneCatches} ${s.undoneCatches == 1 ? 'catch was' : 'catches were'} undone on the logger.',
       if (s.badRows > 0) '${s.badRows} damaged ${s.badRows == 1 ? 'row was' : 'rows were'} skipped (cut off by a power switch-off).',
+      if (sync.firmwareUpdateAvailable) 'New logger firmware (build ${sync.bundledBuild}) is ready to install.',
     ];
+    final firmwareButton = sync.firmwareUpdateAvailable
+        ? OutlinedButton(
+            onPressed: () => Navigator.of(context).pushReplacement(FirmwareScreen.route()),
+            child: const Text('Update logger firmware'))
+        : null;
     final noteWidget = notes.isEmpty
         ? null
         : Column(children: [
@@ -488,7 +495,10 @@ class _Done extends StatelessWidget {
         title: 'All caught up',
         body: 'This phone already has everything the logger has logged. You can put it back on Logging.',
         bodyWidget: noteWidget,
-        actions: [FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done'))],
+        actions: [
+          FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
+          ?firmwareButton,
+        ],
       );
     }
     final trips = s.tripIds.toList()..sort();
@@ -510,6 +520,7 @@ class _Done extends StatelessWidget {
             child: Text(trips.length == 1 ? 'View trip' : 'View latest trip'),
           ),
         OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
+        ?firmwareButton,
       ],
     );
   }
