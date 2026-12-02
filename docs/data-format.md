@@ -87,6 +87,9 @@ Firmware a0e22d2 (the first stream firmware) wrote rows without a button (`boot`
 | `migrated` | After copying old logs into the streams | `files N track N catches N undos N skipped N` |
 | `power_off` | Soft power-off: the power button held 3 s, auto-off, or a low battery | Why: `power button`, `no movement for 120 min`, `low battery <mV> mV` (below `BATT_SHUTDOWN_MV`, off for now) or `battery flat` (turned on below it) |
 | `power_on` | Turned on with the power button (straight after `boot`). A `boot` without it is the battery being plugged in, a reset or a crash | `button` |
+| `fw_update` | A firmware update over Bluetooth checked out; the logger restarts into it | `build <N> from <git commit>` (the firmware it replaces) |
+| `fw_ok` | The new firmware passed its self-test and is kept | its git commit |
+| `fw_rollback` | The new firmware failed its self-test and the logger went back to the old one (written by the old firmware, at its next start) | Why: `self-test: no SD card`, `self-test: no GPS data`, `no self-test pass in 3 starts` |
 
 An undo cancels exactly one catch; the catch row stays. Catches are only ever undone within the same trip on the logger (since power-on or the last Transfer mode).
 

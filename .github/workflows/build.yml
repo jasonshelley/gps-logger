@@ -52,16 +52,51 @@ jobs:
       - name: Native tests (movement rule)
         run: pio test -e native
       - name: Build firmware
-        run: pio run -e waveshare_c6_lcd147
+        # FW_BUILD goes into the firmware: updates over Bluetooth only install
+        # a higher build. It's the same number as the app's version code.
+        run: |
+          export FW_BUILD=$(( BUILD_NUMBER_OFFSET + ${{ github.run_number }} ))
+          pio run -e waveshare_c6_lcd147
+      - name: Sign the image
+        env:
+          SIGNING_KEY: ${{ secrets.CATCHLOG_FW_SIGNING_KEY }}
+        run: |
+          # The logger checks an ECDSA P-256 signature over SHA-256 of a
+          # manifest: SHA-256(image) then the build number (u32 LE).
+          # docs/ble-protocol.md, "Firmware updates".
+          bin=.pio/build/waveshare_c6_lcd147/firmware.bin
+          build=$(sed -n 's/.*FW_BUILD \([0-9]*\)UL.*/\1/p' include/fw_version.h)
+          python3 -c "import hashlib,struct,sys; d=open(sys.argv[1],'rb').read(); open('manifest.bin','wb').write(hashlib.sha256(d).digest()+struct.pack('<I',int(sys.argv[2])))" "$bin" "$build"
+          mkdir -p out
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::warning::CATCHLOG_FW_SIGNING_KEY isn't set, so the firmware isn't signed and loggers won't accept it over Bluetooth."
+            exit 0
+          fi
+          if [ ! -f keys/firmware-signing.pub.pem ]; then
+            echo "::warning::keys/firmware-signing.pub.pem isn't in the repo, so this firmware refuses every update."
+          fi
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/fw-signing.pem"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/fw-signing.pem" -out out/firmware.sig manifest.bin
+          rm -f "$RUNNER_TEMP/fw-signing.pem"
+          if [ -f keys/firmware-signing.pub.pem ]; then
+            # The secret must match the key built into the firmware, or the
+            # next update from this firmware would be refused.
+            openssl dgst -sha256 -verify keys/firmware-signing.pub.pem -signature out/firmware.sig manifest.bin \
+              || { echo "::error::CATCHLOG_FW_SIGNING_KEY doesn't match keys/firmware-signing.pub.pem"; exit 1; }
+          fi
       - name: Describe the image
         run: |
           bin=.pio/build/waveshare_c6_lcd147/firmware.bin
           version=$(sed -n 's/.*FW_VERSION "\(.*\)".*/\1/p' include/fw_version.h)
+          build=$(sed -n 's/.*FW_BUILD \([0-9]*\)UL.*/\1/p' include/fw_version.h)
+          if [ -f out/firmware.sig ]; then sig="\"$(python3 -c "import sys; print(open(sys.argv[1],'rb').read().hex())" out/firmware.sig)\""; else sig=null; fi
           mkdir -p out
           cp "$bin" out/firmware.bin
           cat > out/firmware.json <<EOF
           {
             "version": "$version",
+            "build": $build,
+            "signature": $sig,
             "commit": "$(git rev-parse HEAD)",
             "board": "waveshare_c6_lcd147",
             "size": $(stat -c %s "$bin"),
@@ -150,6 +185,7 @@ jobs:
           mkdir -p ../out
           cp build/app/outputs/flutter-apk/app-release.apk "../out/catch-log-${{ steps.version.outputs.name }}.apk"
           cp assets/firmware/firmware.bin assets/firmware/firmware.json ../out/
+          if [ -f assets/firmware/firmware.sig ]; then cp assets/firmware/firmware.sig ../out/; fi
       - name: Check the signing certificate
         if: steps.key.outputs.signed == 'true'
         env:

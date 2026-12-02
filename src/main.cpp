@@ -14,6 +14,7 @@
 #include "inputs.h"
 #include "lvgl_port.h"
 #include "migrate.h"
+#include "ota.h"
 #include "power.h"
 #include "st7789.h"
 #include "storage.h"
@@ -135,6 +136,8 @@ void setup() {
   // Switched off and woken by a knock on the power button: back to sleep before
   // starting anything.
   power::checkWake();
+  // New firmware from an update counts its starts here, before anything that could crash.
+  ota::bootCheck();
   setCpuFrequencyMhz(CPU_FREQ_MHZ);  // before anything sets up clocks or baud rates
   // Starting the USB console never waits for a computer to connect.
   console::begin();
@@ -158,6 +161,7 @@ void setup() {
   datalog::begin();                // this boot's number, for the events and power rows
   tracklog::begin(s_mode == Mode::Transfer ? "transfer" : "logging");  // the boot event; starts the trip
   if (power::wokeByButton()) tracklog::logEvent("power_on", "button", millis());
+  ota::logBoot();  // why the last update was rolled back, if it was
   // Turned on with a flat battery: say so, and go back to sleep.
   if (BATT_SHUTDOWN_MV > 0 && battery::source() == battery::Source::Battery &&
       battery::millivolts() <= BATT_SHUTDOWN_MV) {
@@ -240,7 +244,15 @@ void loop() {
       tracklog::logAnglers(now);
       ui::anglersChanged();
     }
-    fastLoop = bletx::status().sending;
+    fastLoop = bletx::status().sending || bletx::updating();
+    if (bletx::restartDue(now)) {
+      Serial.println("[ota] restarting into the new firmware");
+      ui::showNotice("Firmware updated", "Restarting");
+      lv_refr_now(nullptr);
+      bletx::stop();
+      delay(300);
+      ESP.restart();
+    }
     if (bletx::status().connected) {
       wakeScreen(now);  // stay readable while the phone is talking to us
       noteActivity(now);
@@ -258,6 +270,7 @@ void loop() {
   // Both modes: the clock event, power rows, and retrying rows after a card error.
   tracklog::tick(now, s_mode == Mode::Transfer, s_backlight);
   checkAutoOff(now);
+  ota::selfTest(now);
 
   updateBacklight(now);
   lvglTask();
