@@ -17,10 +17,19 @@ Future<bool> _loadRoboto() async {
   if (root == null) return false;
   final dir = Directory('$root/bin/cache/artifacts/material_fonts');
   if (!dir.existsSync()) return false;
+  // Match the file names without case: Windows doesn't care, but Linux
+  // (GitHub Actions) does, and the SDK's names aren't all lower case.
+  const weights = ['roboto-regular.ttf', 'roboto-medium.ttf', 'roboto-bold.ttf', 'roboto-black.ttf'];
+  final files = dir.listSync().whereType<File>().where((f) => weights.contains(f.uri.pathSegments.last.toLowerCase())).toList();
+  // With no Roboto, the test font would stand in and the sizes would be wrong.
+  if (files.isEmpty) {
+    // ignore: avoid_print
+    print('No Roboto in ${dir.path}: ${dir.listSync().map((e) => e.uri.pathSegments.last).join(', ')}');
+    return false;
+  }
   final loader = FontLoader('Roboto');
-  for (final w in ['regular', 'medium', 'bold', 'black']) {
-    final f = File('${dir.path}/roboto-$w.ttf');
-    if (f.existsSync()) loader.addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
+  for (final f in files) {
+    loader.addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
   }
   await loader.load();
   return true;
