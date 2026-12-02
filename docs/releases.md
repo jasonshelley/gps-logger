@@ -8,7 +8,7 @@ GitHub Actions ([build.yml](../.github/workflows/build.yml)) builds the logger f
 | Push or merge to `main` | Tests, builds, then a **stable** release named like `0.1.0-b124` |
 | Pull request closed | That PR's beta releases and tags are deleted |
 
-Each release holds the APK, `firmware.bin` and `firmware.json` (the firmware's git version, size and SHA-256). Nothing is released if a test fails or if the signing key secret is missing.
+Each release holds the APK, `firmware.bin`, `firmware.sig` (its signature) and `firmware.json` (the firmware's git version, build number, size, SHA-256 and signature). The app carries the same three firmware files inside it. Nothing is released if a test fails or if the signing key secret is missing.
 
 Version codes are `100 + the workflow run number`, so every build is newer than the one before. The version name and the release tag are the same string, which is how Obtainium tells whether an update is waiting.
 
@@ -41,6 +41,47 @@ The debug key's passwords are Android's standard ones (`android`), so no passwor
 5. Allow Obtainium to install apps when Android asks.
 
 Obtainium then checks for new releases and installs them with one tap. Android asks for a confirmation on each install.
+
+## Firmware updates over Bluetooth
+
+The logger takes new firmware from the app in Transfer mode (protocol: [ble-protocol.md](ble-protocol.md#firmware-updates)). What keeps it safe on a logger that's in use:
+
+| Check | What it stops |
+| --- | --- |
+| Battery at least 3.7 V, or on USB | A brown-out half way through |
+| Build number higher than the running one (the app can ask for an older one to roll back) | Someone nearby pushing an old build |
+| ECDSA P-256 signature from the GitHub build, checked against the key built into the firmware | Anything that didn't come from your builds |
+| The image's own header and checksum | A corrupted image |
+| Written to the spare slot; the running firmware isn't touched | A failed or cancelled update leaving it broken |
+| Self-test within 60 s of the first start (SD card mounted, GPS data arriving), at most 3 starts | A build that crashes or breaks logging: the logger goes back to the old firmware by itself |
+| Both catch buttons held while turning on, for 3 s | A build that passes its self-test but misbehaves: boots the other slot by hand |
+
+The logged data lives on the SD card, which updates never touch. The anglers and boot number live in NVS, which updates keep too.
+
+### One-off setup: the firmware signing key
+
+This key is separate from the app's. In **Git Bash** on the PC (it has `openssl`):
+
+```bash
+cd ~ && openssl ecparam -name prime256v1 -genkey -noout -out gps-logger-fw-signing.pem
+clip < gps-logger-fw-signing.pem            # then add it as the secret CATCHLOG_FW_SIGNING_KEY
+openssl ec -in gps-logger-fw-signing.pem -pubout   # this goes in keys/firmware-signing.pub.pem
+```
+
+The public half lives in the repo at `keys/firmware-signing.pub.pem`, and every firmware build carries it. Each GitHub build signs its image with the secret and checks the signature against the public key, so a mismatched secret fails the build. Back up the private key with the app keystore. If it's lost, the next update needs the cable again.
+
+### One-off: the cable flash to the two-slot layout
+
+Firmware before this change used one 3 MB slot (`huge_app.csv`). The two-slot table (`partitions_ota.csv`) has to go on by cable, once. With the logger on USB (COM3), in PowerShell in the repo:
+
+```powershell
+git fetch origin
+git checkout main      # once the firmware-update PR is merged
+git pull
+.\tools\pio.ps1 run -t upload
+```
+
+That writes the bootloader, the new partition table and the firmware. A firmware built by hand has build number 0, so the first update from the app replaces it. Every update after that comes from the app.
 
 ## Building by hand
 

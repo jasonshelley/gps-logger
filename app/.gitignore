@@ -49,3 +49,4 @@ app.*.map.json
 
 # Bundled by GitHub Actions (.github/workflows/build.yml), not kept in git.
 /assets/firmware/firmware.bin
+/assets/firmware/firmware.sig
