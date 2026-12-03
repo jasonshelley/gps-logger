@@ -23,6 +23,13 @@ uint16_t millivolts();
 // The latest raw (unsmoothed) reading, for the console.
 uint16_t rawMillivolts();
 
+// The screen's backlight changed (it's the biggest load that changes). The gauge
+// only learns from readings with the screen dim and settled; see battery_gauge.h.
+void setBacklight(uint8_t percent, uint32_t nowMs);
+// How far a bright screen pulls the voltage down, in millivolts, measured each
+// time it dims. 0 until measured. On the console, as a check on the pack.
+uint16_t brightSagMv();
+
 // The pack's level and learned time remaining (battery_gauge.h). Updated by
 // poll(); kept in NVS every few minutes and by save().
 struct Level {

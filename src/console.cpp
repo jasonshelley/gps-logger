@@ -86,6 +86,11 @@ static void cmdStatus() {
                                                                      : "no divider? reading implausible";
   Serial.printf("Battery %.3f V (latest %.3f V), %s\n", battery::millivolts() / 1000.0,
                 battery::rawMillivolts() / 1000.0, src);
+  battery::Level lv = battery::level();
+  Serial.printf("Gauge %d%%, %s, run %lu min; bright screen sags the pack %u mV\n", lv.percent,
+                lv.known ? (lv.rough ? "time left rough" : "time left learned") : "still learning",
+                (unsigned long)(lv.runSeconds / 60), battery::brightSagMv());
+  if (lv.known) Serial.printf("  %.1f h left\n", lv.hoursLeft);
   Serial.printf("Uptime %lu s, free heap %lu bytes\n", (unsigned long)(now / 1000),
                 (unsigned long)ESP.getFreeHeap());
 }

@@ -16,42 +16,86 @@ static const Point kCurve[] = {
 };
 static const int kPoints = sizeof(kCurve) / sizeof(kCurve[0]);
 
-int percentFromMv(uint16_t mv) {
+float percentExact(uint16_t mv) {
   if (mv >= kCurve[0].mv) return 100;
   for (int i = 1; i < kPoints; i++) {
     if (mv >= kCurve[i].mv) {
       const Point& a = kCurve[i];      // lower
       const Point& b = kCurve[i - 1];  // higher
       float f = (float)(mv - a.mv) / (float)(b.mv - a.mv);
-      return (int)(a.pct + f * (b.pct - a.pct) + 0.5f);
+      return a.pct + f * (b.pct - a.pct);
     }
   }
   return 0;
 }
 
-void Gauge::onBattery(uint16_t mv, uint32_t nowMs) {
-  int pct = percentFromMv(mv);
-  if (!m_running) {
-    if (m_total.lastPct >= 0 && pct > m_total.lastPct + kNewPackRisePct) m_total = Stored();
-    m_running = true;
-    m_startPct = pct;
-    m_startMs = nowMs;
-  }
-  m_pct = pct;
+int percentFromMv(uint16_t mv) { return (int)(percentExact(mv) + 0.5f); }
+
+void Gauge::begin(const Stored& s) {
+  m_total = s;
+  m_running = false;
+  m_charged = false;
+  m_windowOpen = false;
+  m_rawPct = -1;
+}
+
+// A charged or different pack, rather than the same one recovering at rest.
+static bool freshPack(float pct, float lastPct, bool charged) {
+  if (lastPct < 0) return true;
+  if (pct > lastPct + kSwappedRisePct) return true;
+  return pct > lastPct + kChargedRisePct && (charged || pct >= kFullPct);
+}
+
+void Gauge::onBattery(uint16_t mv, uint32_t nowMs, bool steady) {
+  float pct = percentExact(mv);
   m_nowMs = nowMs;
-  m_total.lastPct = (int8_t)pct;
+  if (!m_running) m_rawPct = pct;
+  if (!steady) {
+    // The load changed: use the minute so far if there's enough of it.
+    if (m_windowOpen && nowMs - m_windowStartMs >= 10000) applyReading(m_windowMax, nowMs);
+    m_windowOpen = false;
+    return;
+  }
+  if (!m_windowOpen) {
+    m_windowOpen = true;
+    m_windowStartMs = nowMs;
+    m_windowMax = pct;
+  } else if (pct > m_windowMax) {
+    m_windowMax = pct;
+  }
+  if (nowMs - m_windowStartMs >= kWindowMs) {
+    applyReading(m_windowMax, nowMs);
+    m_windowOpen = false;
+  }
+}
+
+void Gauge::applyReading(float pct, uint32_t nowMs) {
+  if (!m_running) {
+    bool fresh = freshPack(pct, m_total.lastPct, m_charged);
+    if (fresh) m_total = Stored();
+    m_pct = fresh || pct < m_total.lastPct ? pct : m_total.lastPct;
+    m_startPct = m_pct;
+    m_startMs = nowMs;
+    m_running = true;
+    m_charged = false;
+  } else if (pct < m_pct) {
+    m_pct = pct;
+  }
+  m_total.lastPct = m_pct;
 }
 
 void Gauge::offBattery() {
-  if (!m_running) return;
-  m_total = snapshot();
+  if (m_running) m_total = snapshot();
   m_running = false;
+  m_charged = true;
+  m_windowOpen = false;
+  m_rawPct = -1;
 }
 
 Stored Gauge::snapshot() const {
   Stored s = m_total;
   if (m_running) {
-    s.dropPct += (float)(m_startPct - m_pct);
+    s.dropPct += m_startPct - m_pct;
     s.hours += (float)(m_nowMs - m_startMs) / 3.6e6f;
   }
   return s;
@@ -60,13 +104,19 @@ Stored Gauge::snapshot() const {
 Estimate Gauge::estimate() const {
   Estimate e;
   Stored s = snapshot();
-  e.percent = s.lastPct < 0 ? 0 : s.lastPct;
+  float pct = s.lastPct;
+  if (!m_running && m_rawPct >= 0 && freshPack(m_rawPct, s.lastPct, m_charged)) {
+    // A charged or new pack, not yet confirmed by a steady reading: its level, nothing learned.
+    e.percent = (int)(m_rawPct + 0.5f);
+    return e;
+  }
+  e.percent = pct < 0 ? 0 : (int)(pct + 0.5f);
   e.learnedHours = s.hours;
   if (s.hours < kRoughHours || s.dropPct < kRoughDropPct) return e;
   float perHour = s.dropPct / s.hours;
   e.known = true;
   e.rough = s.hours < kSureHours || s.dropPct < kSureDropPct;
-  e.hoursLeft = (float)e.percent / perHour;
+  e.hoursLeft = (pct < 0 ? 0 : pct) / perHour;
   return e;
 }
 

@@ -145,6 +145,11 @@
 #define BATT_SAMPLE_MS        1000
 #define BATT_MIN_PLAUSIBLE_MV 2500      // below this: no divider fitted, show "--"
 #define BATT_EXTERNAL_MV      4350      // above any Li-ion cell: USB or charger, show "USB"
+// The gauge learns from readings taken once the screen has been dim this long
+// (battery_gauge.h); bright for longer than the fallback, it uses the bright
+// reading plus the measured sag instead.
+#define BATT_SETTLE_MS        30000
+#define BATT_STEADY_FALLBACK_MS (10UL * 60 * 1000)
 #define BATT_LOW_MV           3500      // power rows every 10 s at or below this
 // Low battery: the knee of the discharge curve (2026-11-30 run to empty: about
 // 3 h left at 3.45 V, then the cell falls away fast). At or below this for

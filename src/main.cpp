@@ -55,6 +55,7 @@ static void updateBacklight(uint32_t now) {
   if (want != s_backlight) {
     lcdSetBacklight(want);
     s_backlight = want;
+    battery::setBacklight(want, now);
   }
 }
 
