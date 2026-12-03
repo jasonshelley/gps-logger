@@ -7,7 +7,7 @@ name: Build and release
 #   push to main  -> tests, builds, then a stable release
 #   PR closed     -> that PR's beta releases are deleted
 #
-# The phone installs releases with Obtainium (docs/releases.md). Nothing is
+# The app finds and installs these releases itself (docs/releases.md). Nothing is
 # released if a test fails, or if the signing key isn't in the repo secrets
 # (a build signed with any other key won't install over the phone's app).
 
@@ -152,8 +152,8 @@ jobs:
           fi
           echo "number=$number" >> "$GITHUB_OUTPUT"
           echo "name=$name" >> "$GITHUB_OUTPUT"
-          # Obtainium compares the release tag with the installed app's
-          # version name, so they are the same string.
+          # The release tag is the app's version name, and ends in -b<code>
+          # so the app's updater can tell which release is newest.
           echo "tag=$name" >> "$GITHUB_OUTPUT"
           echo "App version $name (code $number)"
       - name: Signing key
@@ -179,7 +179,9 @@ jobs:
           [ -n "$CATCHLOG_STORE_PASSWORD" ] || unset CATCHLOG_STORE_PASSWORD
           [ -n "$CATCHLOG_KEY_ALIAS" ] || unset CATCHLOG_KEY_ALIAS
           [ -n "$CATCHLOG_KEY_PASSWORD" ] || unset CATCHLOG_KEY_PASSWORD
-          flutter build apk --release \
+          # arm64 only: nearly every Android phone is 64-bit ARM, and it makes
+          # the APK about 32 MB instead of 88 MB to download on the boat.
+          flutter build apk --release --target-platform android-arm64 \
             --build-name="${{ steps.version.outputs.name }}" \
             --build-number="${{ steps.version.outputs.number }}"
           mkdir -p ../out

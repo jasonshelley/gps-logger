@@ -11,6 +11,7 @@ import 'data/repository.dart';
 import 'sync/sync_controller.dart';
 import 'ui/home_screen.dart';
 import 'ui/theme.dart';
+import 'update/app_update.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,16 +20,26 @@ Future<void> main() async {
   final docs = await getApplicationDocumentsDirectory();
   final repo = Repository(db, logDir: Directory(p.join(docs.path, 'logs')));
   await repo.upgradeTrips();
-  runApp(CatchLogApp(services: AppServices(repo: repo, httpClient: http.Client())));
+  final client = http.Client();
+  final updater = AppUpdater(
+    repo: repo,
+    client: client,
+    platform: ChannelInstaller(),
+    downloadDir: Directory(p.join((await getTemporaryDirectory()).path, 'updates')),
+  );
+  runApp(CatchLogApp(services: AppServices(repo: repo, httpClient: client, updater: updater)));
 }
 
 /// The app's long-lived objects, reachable from any widget with [AppScope.of].
 class AppServices {
-  AppServices({required this.repo, required this.httpClient, SyncController? sync})
+  AppServices({required this.repo, required this.httpClient, SyncController? sync, this.updater})
       : sync = sync ?? SyncController(repo);
   final Repository repo;
   final http.Client httpClient;
   final SyncController sync;
+
+  /// App updates from GitHub. Null in tests.
+  final AppUpdater? updater;
 }
 
 class AppScope extends InheritedWidget {

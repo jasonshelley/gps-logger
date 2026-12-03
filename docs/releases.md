@@ -10,7 +10,7 @@ GitHub Actions ([build.yml](../.github/workflows/build.yml)) builds the logger f
 
 Each release holds the APK, `firmware.bin`, `firmware.sig` (its signature) and `firmware.json` (the firmware's git version, build number, size, SHA-256 and signature). The app carries the same three firmware files inside it. Nothing is released if a test fails or if the signing key secret is missing.
 
-Version codes are `100 + the workflow run number`, so every build is newer than the one before. The version name and the release tag are the same string, which is how Obtainium tells whether an update is waiting.
+Version codes are `100 + the workflow run number`, so every build is newer than the one before. The version name and the release tag are the same string, and the app reads the build number from the end of the tag to tell whether an update is waiting.
 
 ## One-off setup at home: the signing key
 
@@ -32,15 +32,28 @@ On the PC, in PowerShell:
 
 The debug key's passwords are Android's standard ones (`android`), so no password secrets are needed. If you ever switch to a key with its own passwords, add `CATCHLOG_STORE_PASSWORD`, `CATCHLOG_KEY_ALIAS` and `CATCHLOG_KEY_PASSWORD` secrets.
 
-## One-off setup on the phone: Obtainium
+## App updates
 
-1. Install [Obtainium](https://github.com/ImranR98/Obtainium) from its GitHub releases page or F-Droid.
-2. **Add app**, source URL `https://github.com/jasonshelley/gps-logger`.
-3. Turn on **Include prereleases**, so betas show up.
-4. Set **Filter APKs by regular expression** to `catch-log-.*\.apk`.
-5. Allow Obtainium to install apps when Android asks.
+The app updates itself from this repo's GitHub Releases ([app_update.dart](../app/lib/update/app_update.dart), [AppInstaller.kt](../app/android/app/src/main/kotlin/au/shelley/catch_log/AppInstaller.kt)). Obtainium isn't needed any more.
 
-Obtainium then checks for new releases and installs them with one tap. Android asks for a confirmation on each install.
+| Part | How it works |
+| --- | --- |
+| Finding updates | When the app opens, at most every 6 hours, it reads the repo's releases from the GitHub API (no login: the repo is public). Menu > **App updates** > **Check now** asks at any time. A card on the home screen says when one is ready. |
+| Which release | The highest build number (the `-b<n>` at the end of the tag, which is also the APK's version code) newer than the installed app |
+| Stable or beta | **Stable** looks only at releases from `main`. **Beta too** includes pull request pre-releases. Android can't install an older build, so after a beta you stay on it until a newer build comes out on your channel. |
+| Download | The APK (arm64 only, about 32 MB). The app checks its size and its SHA-256 against the `digest` GitHub publishes for the asset. |
+| Install | Android's PackageInstaller. The first time, Android asks you to allow Catch Log to install apps (**Allow from this source**). After that, each update is one tap on Android's confirm screen. On Android 12 and later it may skip that screen once the app has installed itself. |
+| Protection | Android refuses an APK signed with any key but the installed app's, so only builds signed with the key in the repo secrets install. |
+
+Trips, settings and the kept logger firmware all survive an update. The new app brings its bundled logger firmware with it, and the done screen after a sync offers it as before.
+
+### Switching from Obtainium
+
+Install the first self-updating build with Obtainium one last time, then uninstall Obtainium. From then on, use Menu > **App updates**.
+
+### If the updater ever breaks
+
+Open the [releases page](https://github.com/jasonshelley/gps-logger/releases) in the phone's browser, download the newest `catch-log-*.apk`, and open it. It installs over the top and keeps your trips. The **Releases page** button on the App updates screen opens the same page.
 
 ## Firmware updates over Bluetooth
 

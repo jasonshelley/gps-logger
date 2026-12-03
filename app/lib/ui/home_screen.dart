@@ -6,7 +6,9 @@ import '../main.dart';
 import 'format.dart';
 import 'meter_cards.dart';
 import 'route_thumbnail.dart';
+import '../update/app_update.dart';
 import 'anglers_screen.dart';
+import 'app_update_screen.dart';
 import 'erase.dart';
 import 'firmware_screen.dart';
 import 'samples.dart';
@@ -44,6 +46,7 @@ class _HomeData {
 class _HomeScreenState extends State<HomeScreen> {
   late Repository _repo;
   Future<_HomeData>? _data;
+  AppUpdater? _updater;
 
   @override
   void didChangeDependencies() {
@@ -52,13 +55,25 @@ class _HomeScreenState extends State<HomeScreen> {
     _repo.removeListener(_reload);
     _repo.addListener(_reload);
     _data ??= _load();
+    final u = AppScope.of(context).updater;
+    if (u != null && _updater == null) {
+      _updater = u..addListener(_updateChanged);
+      u.checkIfDue();
+    }
   }
 
   @override
   void dispose() {
     _repo.removeListener(_reload);
+    _updater?.removeListener(_updateChanged);
     super.dispose();
   }
+
+  void _updateChanged() {
+    if (mounted) setState(() {});
+  }
+
+  bool get _updateWaiting => _updater?.update != null;
 
   void _reload() {
     // A block body: an arrow would hand setState the Future, which it rejects.
@@ -157,6 +172,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (v == 'anglers') Navigator.of(context).push(AnglersScreen.route());
                     if (v == 'firmware') Navigator.of(context).push(FirmwareScreen.route());
                     if (v == 'about') _showAbout();
+                    if (v == 'update' && _updater != null) Navigator.of(context).push(AppUpdateScreen.route(_updater!));
                   },
                   itemBuilder: (_) => [
                     if (data?.hasSamples != true)
@@ -167,11 +183,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       const PopupMenuItem(value: 'erase', child: Text('Erase all data…')),
                     const PopupMenuItem(value: 'anglers', child: Text('Anglers on the buttons')),
                     const PopupMenuItem(value: 'firmware', child: Text('Logger firmware')),
+                    if (_updater != null)
+                      PopupMenuItem(value: 'update', child: Text(_updateWaiting ? 'App updates (1 ready)' : 'App updates')),
                     const PopupMenuItem(value: 'about', child: Text('About')),
                   ],
                 ),
               ],
             ),
+            if (_updateWaiting) SliverToBoxAdapter(child: UpdateWaitingCard(updater: _updater!)),
             if (data == null)
               const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
             else if (empty)
@@ -250,7 +269,7 @@ class _HomeScreenState extends State<HomeScreen> {
     showAboutDialog(
       context: context,
       applicationName: 'Catch Log',
-      applicationVersion: '0.1.0',
+      applicationVersion: _updater?.installed?.versionName ?? '0.1.0',
       applicationIcon: const Icon(Icons.phishing_rounded, size: 40),
       children: const [
         Text('A fishing diary for the GPS logger. Everything stays on this phone.\n\n'

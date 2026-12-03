@@ -428,6 +428,21 @@ class Repository {
     }
   }
 
+  // --- App updates (lib/update/app_update.dart) ---------------------------
+
+  static const _updateBetaKey = 'update_beta';
+  static const _updateCheckedKey = 'update_checked_ms';
+
+  /// Whether app updates include beta (pull request) builds.
+  Future<bool> updateBeta() async => await _setting(_updateBetaKey) == '1';
+
+  Future<void> setUpdateBeta(bool beta) => _setSetting(db, _updateBetaKey, beta ? '1' : null);
+
+  /// When GitHub was last asked for app updates.
+  Future<DateTime?> updateCheckedAt() async => _utc(await _setting(_updateCheckedKey));
+
+  Future<void> setUpdateCheckedAt(DateTime at) => _setSetting(db, _updateCheckedKey, '${at.millisecondsSinceEpoch}');
+
   // --- Trip meter ---------------------------------------------------------
   //
   // Like a car's trip meter: catches, distance and time on the water since
