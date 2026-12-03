@@ -88,6 +88,7 @@ void poll(uint32_t nowMs) {
 Level level() {
   gauge::Estimate e = s_gauge.estimate();
   return Level{e.percent, e.known, e.rough, e.hoursLeft, (uint32_t)(e.learnedHours * 3600.0f + 0.5f)};
+}
 
 Source source() {
   if (!s_sampled || s_mv < BATT_MIN_PLAUSIBLE_MV) return Source::Unknown;
