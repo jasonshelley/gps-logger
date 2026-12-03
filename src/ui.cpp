@@ -301,7 +301,7 @@ static void buildLogger() {
   makeLabel(s_details, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 10, "Details", kGrey);
   static const char* kCaptions[kDetailRows] = {"Date",    "Time",        "Satellites", "HDOP",
                                                "Lat",     "Lon",         "Trip points", "Card",
-                                               "Battery", "Battery run", "Trip start",  "Firmware"};
+                                               "Battery", "Battery run", "Trip since",  "Firmware"};
   // Each value gets the row's width left over after its caption, right-aligned, and is cut
   // short with "..." rather than drawn over the caption if it's ever too long.
   const lv_coord_t kMargin = 12, kGap = 8;
