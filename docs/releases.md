@@ -41,7 +41,7 @@ The app updates itself from this repo's GitHub Releases ([app_update.dart](../ap
 | Finding updates | When the app opens, at most every 6 hours, it reads the repo's releases from the GitHub API (no login: the repo is public). Menu > **App updates** > **Check now** asks at any time. A card on the home screen says when one is ready. |
 | Which release | The highest build number (the `-b<n>` at the end of the tag, which is also the APK's version code) newer than the installed app |
 | Stable or beta | **Stable** looks only at releases from `main`. **Beta too** includes pull request pre-releases. Android can't install an older build, so after a beta you stay on it until a newer build comes out on your channel. |
-| Download | The APK (arm64 only, about 32 MB). The app checks its size and its SHA-256 against the `digest` GitHub publishes for the asset. |
+| Download | The APK (arm64 only, about 52 MB). The app checks its size and its SHA-256 against the `digest` GitHub publishes for the asset. |
 | Install | Android's PackageInstaller. The first time, Android asks you to allow Catch Log to install apps (**Allow from this source**). After that, each update is one tap on Android's confirm screen. On Android 12 and later it may skip that screen once the app has installed itself. |
 | Protection | Android refuses an APK signed with any key but the installed app's, so only builds signed with the key in the repo secrets install. |
 

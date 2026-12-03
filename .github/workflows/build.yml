@@ -180,7 +180,7 @@ jobs:
           [ -n "$CATCHLOG_KEY_ALIAS" ] || unset CATCHLOG_KEY_ALIAS
           [ -n "$CATCHLOG_KEY_PASSWORD" ] || unset CATCHLOG_KEY_PASSWORD
           # arm64 only: nearly every Android phone is 64-bit ARM, and it makes
-          # the APK about 32 MB instead of 88 MB to download on the boat.
+          # the APK about 52 MB instead of 88 MB to download on the boat.
           flutter build apk --release --target-platform android-arm64 \
             --build-name="${{ steps.version.outputs.name }}" \
             --build-number="${{ steps.version.outputs.number }}"
