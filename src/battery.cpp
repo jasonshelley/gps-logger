@@ -1,6 +1,9 @@
 #include "battery.h"
 
 #include <Arduino.h>
+#include <Preferences.h>
+
+#include "battery_gauge.h"
 
 #include "config.h"
 
@@ -11,11 +14,39 @@ static uint16_t s_rawMv = 0;  // latest sample set
 static uint32_t s_lastSampleMs = 0;
 static bool s_sampled = false;
 
+static gauge::Gauge s_gauge;
+static uint32_t s_lastSaveMs = 0;
+static bool s_onBattery = false;
+static const uint32_t kSaveEveryMs = 10UL * 60 * 1000;
+
+static void loadGauge() {
+  Preferences p;
+  gauge::Stored st;
+  if (p.begin("gauge", true)) {
+    st.dropPct = p.getFloat("drop", 0);
+    st.hours = p.getFloat("hours", 0);
+    st.lastPct = p.getChar("last", -1);
+    p.end();
+  }
+  s_gauge.begin(st);
+}
+
+void save() {
+  gauge::Stored st = s_gauge.snapshot();
+  Preferences p;
+  if (!p.begin("gauge", false)) return;
+  p.putFloat("drop", st.dropPct);
+  p.putFloat("hours", st.hours);
+  p.putChar("last", st.lastPct);
+  p.end();
+}
+
 void begin() {
   analogReadResolution(12);
   // 11 dB (the same as 12 dB on the C6) is the widest range; the divider puts at most
   // about 2.2 V on the pin. analogReadMilliVolts() applies the chip's own calibration.
   analogSetPinAttenuation(PIN_BATT_ADC, ADC_11db);
+  loadGauge();
   poll(millis());
 }
 
@@ -38,7 +69,25 @@ void poll(uint32_t nowMs) {
   if (!s_sampled || abs((int)s_rawMv - (int)s_mv) > 300) s_mv = s_rawMv;
   else s_mv = (uint16_t)((s_mv * 3 + s_rawMv + 2) / 4);
   s_sampled = true;
+
+  // The gauge follows the smoothed voltage on battery; USB or a charger ends the run.
+  Source src = source();
+  if (src == Source::Battery) {
+    s_gauge.onBattery(s_mv, nowMs);
+    if (nowMs - s_lastSaveMs >= kSaveEveryMs) {
+      s_lastSaveMs = nowMs;
+      save();
+    }
+  } else if (src == Source::External && s_onBattery) {
+    s_gauge.offBattery();
+    save();
+  }
+  s_onBattery = src == Source::Battery;
 }
+
+Level level() {
+  gauge::Estimate e = s_gauge.estimate();
+  return Level{e.percent, e.known, e.rough, e.hoursLeft, (uint32_t)(e.learnedHours * 3600.0f + 0.5f)};
 
 Source source() {
   if (!s_sampled || s_mv < BATT_MIN_PLAUSIBLE_MV) return Source::Unknown;

@@ -97,6 +97,37 @@ static void checkAutoOff(uint32_t now) {
   }
 }
 
+// ---- Low battery: one notice when the battery reaches the knee of its curve ----
+static uint32_t s_lowSince = 0;       // on battery at or below BATT_WARN_MV since then, 0 if not
+static bool s_lowWarned = false;      // shown for this pack
+static uint32_t s_lowNoticeUntil = 0;
+
+static void checkLowBattery(uint32_t now) {
+  bool onBattery = battery::source() == battery::Source::Battery;
+  uint16_t mv = battery::millivolts();
+  if (!onBattery || mv >= BATT_WARN_CLEAR_MV) s_lowWarned = false;
+  if (onBattery && mv <= BATT_WARN_MV) {
+    if (!s_lowSince) s_lowSince = now ? now : 1;
+  } else {
+    s_lowSince = 0;
+  }
+  if (s_lowNoticeUntil && (int32_t)(now - s_lowNoticeUntil) >= 0) {
+    s_lowNoticeUntil = 0;
+    if (!s_autoOffWarning) ui::hideNotice();
+  }
+  if (s_lowWarned || !s_lowSince || now - s_lowSince < BATT_WARN_HOLD_MS || s_autoOffWarning) return;
+  s_lowWarned = true;
+  battery::Level lv = battery::level();
+  char line[64];
+  if (lv.known) snprintf(line, sizeof(line), "About %.0f h left. Head in or swap the battery.", lv.hoursLeft);
+  else snprintf(line, sizeof(line), "A few hours left. Head in or swap the battery.");
+  Serial.printf("[power] battery low: %u mV\n", mv);
+  tracklog::logEvent("battery_low", "", now);
+  ui::showNotice("Battery low", line);
+  s_lowNoticeUntil = now + BATT_WARN_NOTICE_MS;
+  wakeScreen(now);
+}
+
 static void enterMode(Mode m, const char* why) {
   if (m == s_mode) return;
   s_mode = m;
@@ -270,6 +301,7 @@ void loop() {
   // Both modes: the clock event, power rows, and retrying rows after a card error.
   tracklog::tick(now, s_mode == Mode::Transfer, s_backlight);
   checkAutoOff(now);
+  checkLowBattery(now);
   ota::selfTest(now);
 
   updateBacklight(now);

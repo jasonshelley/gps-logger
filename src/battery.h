@@ -23,4 +23,17 @@ uint16_t millivolts();
 // The latest raw (unsmoothed) reading, for the console.
 uint16_t rawMillivolts();
 
+// The pack's level and learned time remaining (battery_gauge.h). Updated by
+// poll(); kept in NVS every few minutes and by save().
+struct Level {
+  int percent;         // 0-100, from the voltage
+  bool known;          // a time remaining has been learned
+  bool rough;          // ... but only roughly so far
+  float hoursLeft;
+  uint32_t runSeconds; // time run on this pack since it was charged or fitted
+};
+Level level();
+// Keep the gauge's learning now (before switching off).
+void save();
+
 }  // namespace battery

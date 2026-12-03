@@ -5,6 +5,7 @@
 #include <driver/rtc_io.h>
 #include <esp_sleep.h>
 
+#include "battery.h"
 #include "ble_transfer.h"
 #include "config.h"
 #include "gps.h"
@@ -91,6 +92,7 @@ bool wokeByButton() { return s_wokeByButton; }
 void off(const char* why) {
   Serial.printf("[power] switching off: %s\n", why);
   tracklog::logEvent("power_off", why, millis());  // written straight to the card
+  battery::save();  // the gauge's learning about this pack
   ui::showNotice("Switching off", why);
   lcdSetBacklight(BACKLIGHT_BRIGHT_PERCENT);
   lv_refr_now(nullptr);

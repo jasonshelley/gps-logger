@@ -132,7 +132,16 @@
 #define BATT_SAMPLE_MS        1000
 #define BATT_MIN_PLAUSIBLE_MV 2500      // below this: no divider fitted, show "--"
 #define BATT_EXTERNAL_MV      4350      // above any Li-ion cell: USB or charger, show "USB"
-#define BATT_LOW_MV           3500      // shown orange at or below this
+#define BATT_LOW_MV           3500      // power rows every 10 s at or below this
+// Low battery: the knee of the discharge curve (2026-11-30 run to empty: about
+// 3 h left at 3.45 V, then the cell falls away fast). At or below this for
+// BATT_WARN_HOLD_MS on battery, the level shows orange and a "Battery low"
+// notice comes up once (again only after the battery has been back above
+// BATT_WARN_CLEAR_MV, i.e. recharged or swapped).
+#define BATT_WARN_MV          3450
+#define BATT_WARN_CLEAR_MV    3600
+#define BATT_WARN_HOLD_MS     60000
+#define BATT_WARN_NOTICE_MS   15000
 #define BATT_CRITICAL_MV      3350      // shown red: the 3.3 V rail is about to sag
 // Safe shutdown: on battery at or below this for BATT_SHUTDOWN_HOLD_MS, the
 // logger switches itself off (the same soft-off as the power button). Woken on
