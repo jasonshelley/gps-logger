@@ -288,9 +288,9 @@ In order of likely payoff, to be confirmed with the power meter:
 
 ## Battery gauge
 
-The status strip shows the battery as a percentage, and the trip card shows two
-battery figures under the trip meter: how long the logger has run on this pack
-(h:mm), and the time left (`src/battery_gauge.cpp`).
+The battery card at the bottom of the logger screen shows a bar, the
+percentage and the time left. How long the logger has run on this pack (h:mm)
+is on the details page (`src/battery_gauge.cpp`).
 
 - **Percentage** comes from the voltage, using the discharge curve from the
   2026-11-30 run to empty (32.7 h at about 50 mA), with 0% at 3.30 V. The shape

@@ -12,6 +12,7 @@
 #include "lvgl_port.h"
 #include "st7789.h"
 #include "track_logger.h"
+#include "trip_meter.h"
 #include "ui.h"
 
 #include <lvgl.h>
@@ -93,6 +94,7 @@ void off(const char* why) {
   Serial.printf("[power] switching off: %s\n", why);
   tracklog::logEvent("power_off", why, millis());  // written straight to the card
   battery::save();  // the gauge's learning about this pack
+  trip::save();     // the trip carries on at the next switch-on
   ui::showNotice("Switching off", why);
   lcdSetBacklight(BACKLIGHT_BRIGHT_PERCENT);
   lv_refr_now(nullptr);

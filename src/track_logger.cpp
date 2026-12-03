@@ -117,7 +117,7 @@ static bool writeEvent(time_t utc, uint32_t uptimeMs, const char* type, int butt
 // ---- Public ----
 
 void begin(const char* mode) {
-  trip::start(millis(), 0);
+  trip::begin(millis());
   char detail[96];
   snprintf(detail, sizeof(detail), "fw %s reset %d mode %s", FW_VERSION, (int)esp_reset_reason(), mode);
   writeEvent(0, millis(), "boot", -1, nullptr, -1, detail);
@@ -169,7 +169,17 @@ void onLocation(const GoodFix& fix, uint32_t nowMs) {
   o.str(m);
   datalog::append(datalog::Track, fix.utc, row);
 
-  trip::onTrackPoint(fix.utc, asLogged(fix.lat, 6), asLogged(fix.lng, 6), asLogged(fix.hdop, 1));
+  fence::Change change =
+      trip::onTrackPoint(fix.utc, asLogged(fix.lat, 6), asLogged(fix.lng, 6), asLogged(fix.hdop, 1));
+  // Trips by the home geofence: logged at the time it really left or got back,
+  // so the app splits trips at the same moments.
+  if (change == fence::Change::Left) {
+    writeEvent(trip::changedAt(), nowMs, "trip_start", -1, nullptr, -1, "left home");
+    Serial.println("[trip] left home: a trip started");
+  } else if (change == fence::Change::Returned) {
+    writeEvent(trip::changedAt(), nowMs, "trip_end", -1, nullptr, -1, "back home");
+    Serial.println("[trip] back home: the trip ended");
+  }
   s_haveLogged = true;
   s_lastLogMs = nowMs;
 }
@@ -215,8 +225,20 @@ UndoResult logUndo(int button, uint32_t nowMs) {
 
 void logMode(bool transfer, uint32_t nowMs) {
   writeEvent(nowUtc(), nowMs, "mode", -1, nullptr, -1, transfer ? "transfer" : "logging");
-  // A trip ends on entering Transfer mode; the next one starts from zero.
-  if (transfer) trip::start(nowMs, nowUtc());
+  // The trip (the day) carries on through Transfer mode; save
+  // it in case the logger is switched off from there.
+  if (transfer) trip::save();
+}
+
+void logHome(uint32_t nowMs) {
+  bool set;
+  double lat, lon;
+  uint16_t r;
+  trip::home(set, lat, lon, r);
+  char detail[64];
+  if (set) snprintf(detail, sizeof(detail), "%.6f %.6f %u", lat, lon, (unsigned)r);
+  else snprintf(detail, sizeof(detail), "none");
+  writeEvent(nowUtc(), nowMs, "home", -1, nullptr, -1, detail);
 }
 
 void logAnglers(uint32_t nowMs) {

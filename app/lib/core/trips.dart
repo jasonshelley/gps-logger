@@ -43,6 +43,106 @@ List<TimeWindow> splitIntoTrips(List<int> sortedTimes, {Duration gap = tripGap})
   return out;
 }
 
+/// A trip boundary from the logger's events stream (docs/metrics.md, "Trips"):
+/// a home being set or cleared, or a trip starting or ending at the home
+/// geofence. Times are UTC milliseconds.
+enum FenceKind { homeSet, homeCleared, tripStart, tripEnd }
+
+class FenceEvent {
+  const FenceEvent(this.t, this.kind);
+  final int t;
+  final FenceKind kind;
+
+  /// From an events row's type and detail, or null if it isn't one.
+  static FenceKind? kindOf(String type, String detail) => switch (type) {
+        'home' => detail.trim() == 'none' ? FenceKind.homeCleared : FenceKind.homeSet,
+        'trip_start' => FenceKind.tripStart,
+        'trip_end' => FenceKind.tripEnd,
+        _ => null,
+      };
+}
+
+/// Splits sorted record times into trips the same way as the logger's screen:
+///  - while a home is set, a trip is the time between the logger's
+///    trip_start and trip_end events (left the home geofence, got back), and
+///    records at home belong to no trip;
+///  - with no home, wherever the gap between records is longer than [gap].
+/// A trip event outside any home period means a home was set then (its own
+/// event may have had no time).
+List<TimeWindow> splitTripsWithFence(List<int> sortedTimes, List<FenceEvent> events,
+    {Duration gap = tripGap}) {
+  if (events.isEmpty) return splitIntoTrips(sortedTimes, gap: gap);
+  final evs = List.of(events)..sort((a, b) => a.t.compareTo(b.t));
+  const far = 1 << 62;
+
+  // Home periods and fence trips, as half-open [start, end) spans.
+  final homes = <(int, int)>[];
+  final fenced = <(int, int)>[];
+  int? homeSince;
+  int? tripSince;
+  for (final e in evs) {
+    switch (e.kind) {
+      case FenceKind.homeSet:
+        homeSince ??= e.t;
+      case FenceKind.homeCleared:
+        if (tripSince != null) fenced.add((tripSince, e.t));
+        tripSince = null;
+        if (homeSince != null) homes.add((homeSince, e.t));
+        homeSince = null;
+      case FenceKind.tripStart:
+        homeSince ??= e.t;
+        tripSince ??= e.t;
+      case FenceKind.tripEnd:
+        homeSince ??= e.t;
+        if (tripSince != null) fenced.add((tripSince, e.t + 1));
+        tripSince = null;
+    }
+  }
+  if (tripSince != null) fenced.add((tripSince, far));
+  if (homeSince != null) homes.add((homeSince, far));
+
+  int? spanOf(List<(int, int)> spans, int t) {
+    for (var i = 0; i < spans.length; i++) {
+      if (t >= spans[i].$1 && t < spans[i].$2) return i;
+    }
+    return null;
+  }
+
+  final out = <TimeWindow>[];
+  int? start, prev;
+  Object? group; // which fenced trip, or 'gap', the open window is
+  void close() {
+    if (start != null) out.add(TimeWindow(start!, prev!));
+    start = prev = null;
+    group = null;
+  }
+
+  for (final t in sortedTimes) {
+    final f = spanOf(fenced, t);
+    if (f != null) {
+      if (group != f) {
+        close();
+        start = t;
+        group = f;
+      }
+      prev = t;
+      continue;
+    }
+    if (spanOf(homes, t) != null) {
+      close(); // at home: no trip
+      continue;
+    }
+    if (group != 'gap' || t - prev! > gap.inMilliseconds) {
+      close();
+      start = t;
+      group = 'gap';
+    }
+    prev = t;
+  }
+  close();
+  return out;
+}
+
 /// Splits a trip's points (sorted by time) into route segments at gaps longer
 /// than [gap].
 List<List<TrackPoint>> splitSegments(List<TrackPoint> points, {Duration gap = segmentGap}) {

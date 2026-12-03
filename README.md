@@ -138,8 +138,8 @@ The logger reads the GPS and writes a track point:
 
 Each catch button belongs to an angler: button 1 (green) is the first angler, button 2 (yellow) the second (see [Anglers](#anglers)). On the screen each angler's name and catch banner are in their button's colour, so they match the membrane switch whatever colour the app gives that person (`ANGLER_BUTTON_COLOURS` in `config.h`).
 
-- **Press** a catch button: a catch record is written as you let go, at the current position, and a banner in the button's colour shows their new count for 3 s. If the current fix is poor, the catch uses the last good fix and records how old it is. The banner turns red with "NOT SAVED" if the card write failed.
-- **Hold** a catch button for 2 s: undoes that angler's most recent catch. The grey banner says "undone" with the new count, or "nothing to undo". Holding again undoes the catch before that, back to the start of the trip. The catch row stays in the log; an undo row after it cancels it (see [docs/data-format.md](docs/data-format.md)).
+- **Press** a catch button: a catch record is written as you let go, at the current position, and a banner in the button's colour shows their new count and "Saved. Hold 2 s to undo" for 10 s (a BOOT or power press closes it and shows the details page). If the current fix is poor, the catch uses the last good fix and records how old it is. The banner turns red with "NOT SAVED" if the card write failed. This works the same with the screen dim: the catch is logged and the screen brightens, so a catch is never lost to a dark screen.
+- **Hold** a catch button for 2 s: undoes that angler's most recent catch. The grey banner says "undone" with the new count, or "nothing to undo". Holding again undoes the catch before that, back to the last switch-on. The catch row stays in the log; an undo row after it cancels it (see [docs/data-format.md](docs/data-format.md)).
 
 Every row is written to the card as it's logged, so switching off loses at most one row. The logger also records battery voltage every minute (every 10 s when low), in both modes.
 
@@ -148,22 +148,30 @@ Every row is written to the card as it's logged, so switching off loses at most 
 Big numbers in cards, so it reads at a glance and with the backlight dimmed. From the top:
 
 - **Status strip**: a dot and the GPS state on the left (`GPS`, `No fix`, `No GPS` or `SD error`), local time (Sydney) on the right.
-- **Catches** for each angler this trip: names in the anglers' colours over big digits, or a 2 × 2 grid for 3 or 4 anglers.
+- **Catches** for each angler this trip: a tile per angler filled with their button's colour (green, yellow), name and big count in black on top; a 2 × 2 grid of smaller tiles for 3 or 4 anglers.
 - **Trip**: distance moved, then time on the water (h:mm).
-- Two half-width cards at the bottom:
-  - **Speed** in km/h, with the course below as a compass point and degrees. These show `--` without a good fix.
-  - **GPS**: satellites tracked, with or without a fix, and HDOP. HDOP shows `--` until there's a fix; it's green at 2 or better, white up to 5, and orange above 5, where speed and course are hidden and moves aren't counted.
+- Two half-width cards:
+  - **Speed** in km/h, with the course below on one line as a compass point and degrees (`NE 47°`). These show `--` without a good fix.
+  - **GPS**: satellites tracked, with or without a fix, and HDOP on one line under it. HDOP shows `--` until there's a fix; it's green at 2 or better, white up to 5, and orange above 5, where speed and course are hidden and moves aren't counted.
+- **Battery** at the bottom: a bar and the percentage (orange when low, red when nearly flat), and the time left once it's learned (`~14 h left`). It shows `USB` on an external supply.
 - **The border is the health light**: green while logging, orange with no fix, red when the GPS has gone quiet or the card has failed.
 
-A catch press shows a banner in the angler's colour with their new count for 3 s (red with `NOT SAVED` if the card write failed).
+A catch press shows a banner in the angler's colour with their new count and the undo hint for 10 s (red with `NOT SAVED` if the card write failed).
 
 **Backlight:** bright for 30 s after any button press, a mode switch, or while the phone is connected in Transfer mode, then dimmed to save the battery. The levels and the time are in `config.h` (`BACKLIGHT_BRIGHT_PERCENT`, `BACKLIGHT_DIM_PERCENT`, `BACKLIGHT_AWAKE_MS`). If a power bank switches itself off while the screen is dim, raise `BACKLIGHT_DIM_PERCENT`: some banks cut out below 50–100 mA.
 
-**BOOT button** (on the board): a press brightens the screen and, in Logging mode, shows the **details page** for 10 s: date, time with seconds, satellites tracked of visible, HDOP, latitude and longitude, points logged this trip, card state, battery, when the trip started, and the firmware's git commit. Holding it for 2 s switches modes (see [Switching modes](#switching-modes)). It never logs anything. (Holding BOOT while resetting still starts the bootloader for flashing.)
+**BOOT button** (on the board): a press while the screen is dim only brightens it and stays on the logger screen. A press while it's bright shows the **details page** for 10 s (Logging mode only): date, time with seconds, satellites tracked of visible, HDOP, latitude and longitude, points logged this trip, card state, battery, how long it has run on this pack, when today's trip started, and the firmware's git commit. Holding it for 2 s switches modes (see [Switching modes](#switching-modes)). It never logs anything. (Holding BOOT while resetting still starts the bootloader for flashing.)
 
 ### Trip meter
 
-The screen's trip **starts when the logger is switched on and ends when it enters Transfer mode**. Going back to Logging starts a new one, and so does switching off and on. The logger needs nothing from the app for this; the app works out trips, totals and tracks for itself from the data on the card.
+The screen's trip depends on whether a **home** is set (Catch Log > Menu > Home: tap the map at the ramp or marina; the logger gets it at the next sync):
+
+- **With a home**, a trip is the time away from it. It starts once the logger has been more than 100 m past the home circle (100 m radius to start) for 2 minutes and has really moved, and ends 15 minutes after it's back inside. Poor fixes are ignored, so a logger indoors by a window never starts a trip. At home the card says **Last trip** and keeps showing it until the next one starts. See [docs/metrics.md](docs/metrics.md#trips).
+- **With no home**, the trip is the day: it starts from zero with the first track point or catch of a new local day.
+
+Either way it carries on through switch-offs and Transfer mode.
+
+The trip is kept on the logger itself (NVS): catches are saved as they happen, and distance and time on the water every 5 minutes and when it switches off, so pulling the power costs at most a few minutes of distance. Undo works on catches since the last switch-on; earlier ones still count but can't be undone from the logger. The logger needs nothing from the app for this; the app works out trips, totals and tracks for itself from the data on the card.
 
 | Shows | Counts this trip |
 |---|---|
@@ -173,7 +181,6 @@ The screen's trip **starts when the logger is switched on and ends when it enter
 
 Both follow the movement rule in [docs/metrics.md](docs/metrics.md), which the phone app uses too. A move only counts once the position has gone at least 25 m from where it was (more at a worse HDOP) and stayed out for 30 s, so GPS jitter while the logger sits still adds nothing. Time on the water runs from the first move to the last in each stretch of logging, so time at anchor between moves counts, but time on a desk, or waiting at the ramp before setting off, doesn't. A gap of over 15 minutes (logger off, in Transfer mode or without a fix) starts a new stretch, and neither the time nor the straight line across the gap counts.
 
-The trip lives in RAM only: nothing is saved or rebuilt from the card.
 
 ### Switching modes
 
@@ -185,7 +192,7 @@ The logger is meant to stay connected to its battery, and the power button turns
 
 - **Off:** hold the power button for 3 s. The screen says "Switching off", and the logger writes a `power_off` event, cuts the GPS's power (the transistor switch on GPIO 23), puts the screen to sleep and goes into deep sleep. Estimated draw switched off: 0.5–2.5 mA.
 - **On:** press and hold the power button for about a second. A shorter knock wakes the chip for a moment and it goes straight back to sleep. Plugging in the battery also turns it on.
-- **A short press** while it's on does what a BOOT press does: brightens the screen and shows the details page.
+- **A short press** while it's on does what a BOOT press does: if the screen is dim it only brightens it; if it's bright it shows the details page.
 - **Auto-off:** on battery, with no movement, no button press and no phone for 2 hours (`AUTO_OFF_MS`), it switches itself off. For the last minute the screen counts down; the power button, or any button, keeps it on.
 - **Low battery:** below `BATT_SHUTDOWN_MV` it switches off the same way (off, 0, for now). Turned on with a flat battery, it shows "Battery flat" and goes back to sleep.
 
@@ -193,7 +200,7 @@ Transfer mode goes back to Logging by itself after 10 minutes with no phone conn
 
 ### Transfer mode
 
-Logging stops (battery readings carry on) and Bluetooth starts advertising as **GPS Logger**. Entering Transfer mode ends the screen's trip. The screen shows:
+Logging stops (battery readings carry on) and Bluetooth starts advertising as **GPS Logger**. The screen's trip carries on through Transfer mode. The screen shows:
 
 - the Bluetooth state: Waiting for phone (orange border) or Connected (green border)
 - what's being sent (for example "track 30 Nov"), with a progress bar
@@ -269,7 +276,8 @@ src/track_logger.*      log rule; track, events and power rows; safe shutdown
 src/datalog.*           data streams: per-stream daily files, row-at-a-time writes, boot number
 src/rowcheck.*          stream file paths and the per-row check (pure, unit tested)
 src/migrate.*           one-off copy of the old gps*.csv logs into the streams
-src/trip_meter.*        the screen's trip: power-on to Transfer mode, RAM only
+src/trip_meter.*        the screen's trip: time away from home (or the day), kept in NVS
+src/geofence.*          the home geofence: when a trip starts and ends
 src/move_meter.*        movement rule: distance moved and time on the water (docs/metrics.md)
 src/log_reader.*        reads the old gps*.csv rows (for the migration)
 src/storage.*           SD mount/retry, listing

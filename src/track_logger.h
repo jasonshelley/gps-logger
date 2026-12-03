@@ -42,6 +42,8 @@ uint32_t lastMoveMs();
 
 // Logs any other event, e.g. the migration's summary. 'detail' may not hold commas.
 void logEvent(const char* type, const char* detail, uint32_t nowMs);
+// A "home" event with the home geofence now set ("lat lon radius_m", or "none").
+void logHome(uint32_t nowMs);
 
 // Periodic work in both modes: the clock event once the GPS sets the clock,
 // a power row every POWER_LOG_INTERVAL_MS (POWER_LOG_LOW_INTERVAL_MS when low), retrying rows after a card error.

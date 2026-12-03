@@ -22,26 +22,26 @@ static lv_obj_t* s_loggerScreen;
 static lv_obj_t* s_transferScreen;
 
 // ---- Logger screen (layout A: catches first) ----
-// From the top: a status strip (GPS state on the left, battery percentage in the
-// middle, local time on the right), then cards: the two catch counts, the trip
-// meter with the battery's run time and time left under it, and side by side
-// speed and course, and satellites and HDOP (shown with or without a fix). The
-// border is the health light: green logging, orange no fix, red no GPS or a
-// card error.
+// One topic per card. From the top: a status strip (GPS state on the left,
+// local time on the right), the catch counts, the trip (distance and time on
+// the water), side by side speed and course, and satellites and HDOP (shown
+// with or without a fix), then the battery (bar, percentage, time left). The
+// time run on this pack is on the details page. The border is the health
+// light: green logging, orange no fix, red no GPS or a card error.
 static lv_obj_t* s_loggerBox;
 static lv_obj_t* s_stateDot;
 static lv_obj_t* s_stateLabel;
 static lv_obj_t* s_clockLabel;
-static lv_obj_t* s_battLabel;  // between the GPS state and the clock
 static lv_obj_t* s_catchesCard;
 static lv_obj_t* s_anglerCount[MAX_ANGLERS];  // null past anglers::count()
+static lv_obj_t* s_tripTitle;  // "Trip", or "Last trip" while at home
 static lv_obj_t* s_tripDistance;
 static lv_obj_t* s_tripTime;
-static lv_obj_t* s_battRun;   // time run on this pack, h:mm
-static lv_obj_t* s_battLeft;  // learned time left: "14 h", "~14 h" or "--"
+static lv_obj_t* s_battBar;    // charge level, hidden off battery
+static lv_obj_t* s_battLabel;  // "78%", "USB" or "--"
+static lv_obj_t* s_battLeft;   // learned time left: "14 h left", "~14 h left" or ""
 static lv_obj_t* s_speedLabel;
-static lv_obj_t* s_courseLabel;     // compass point
-static lv_obj_t* s_courseDegLabel;  // degrees
+static lv_obj_t* s_courseLabel;  // compass point and degrees: "NE 47°"
 static lv_obj_t* s_satsLabel;
 static lv_obj_t* s_hdopLabel;
 
@@ -54,7 +54,7 @@ static lv_obj_t* s_bannerNote;
 static uint32_t s_bannerUntil = 0;
 
 // Details page, shown by the BOOT button.
-static const int kDetailRows = 11;
+static const int kDetailRows = 12;
 static lv_obj_t* s_details;
 static lv_obj_t* s_detailValue[kDetailRows];
 static uint32_t s_detailsUntil = 0;
@@ -187,37 +187,33 @@ static lv_obj_t* rowLabel(lv_obj_t* row, const lv_font_t* font, const char* text
   return l;
 }
 
-// The catches card: one to MAX_ANGLERS anglers, each name in its colour over
-// the count. One or two anglers get big digits; three or four a 2 x 2 grid.
+// The catches card: one to MAX_ANGLERS anglers, each a tile filled with its
+// button's colour, with the name and count in black or white on top (textOn).
+// One or two anglers get tall tiles with big digits; three or four a 2 x 2 grid.
 static void buildCatches() {
   lv_obj_clean(s_catchesCard);
   for (lv_obj_t*& l : s_anglerCount) l = nullptr;
   int n = anglers::count();
   bool grid = n > 2;
-  for (int i = 0; i < n; i++) {
-    int x = n == 1 ? 0 : (i % 2 == 0 ? -38 : 38);
-    int y = grid ? (i < 2 ? 4 : 42) : 8;
-    lv_obj_t* name = makeLabel(s_catchesCard, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, x, y,
-                               anglers::get(i).name, anglerColour(i));
-    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(name, n == 1 ? 140 : 72);
-    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
-    s_anglerCount[i] = makeLabel(s_catchesCard, grid ? &lv_font_montserrat_28 : &lv_font_montserrat_48,
-                                 LV_ALIGN_TOP_MID, x, y + (grid ? 11 : 16), "0");
-  }
-}
-
-// Centre the battery label on the screen if that leaves at least kGap px either
-// side, otherwise centre it in the space between the state words and the clock.
-static void placeBattery() {
   const int kGap = 6;
-  lv_obj_update_layout(s_loggerBox);
-  int left = lv_obj_get_x(s_stateLabel) + lv_obj_get_width(s_stateLabel);
-  int right = lv_obj_get_x(s_clockLabel);
-  int w = lv_obj_get_width(s_battLabel);
-  int x = (lv_obj_get_content_width(s_loggerBox) - w) / 2;
-  if (x < left + kGap || x + w > right - kGap) x = (left + right - w) / 2;
-  if (lv_obj_get_x(s_battLabel) != x) lv_obj_set_x(s_battLabel, x);
+  lv_obj_update_layout(s_catchesCard);  // so its size reads back
+  int cardW = lv_obj_get_width(s_catchesCard), cardH = lv_obj_get_height(s_catchesCard);
+  int w = n == 1 ? cardW : (cardW - kGap) / 2;
+  int h = grid ? (cardH - kGap) / 2 : cardH;
+  for (int i = 0; i < n; i++) {
+    int x = n == 1 ? 0 : (i % 2) * (w + kGap);
+    int y = grid && i >= 2 ? h + kGap : 0;
+    lv_obj_t* tile = makeCard(s_catchesCard, x, y, w, h);
+    lv_obj_set_style_bg_color(tile, anglerColour(i), 0);
+    lv_color_t fg = textOn(anglerRgb(i));
+    lv_obj_t* name = makeLabel(tile, grid ? &lv_font_montserrat_12 : &lv_font_montserrat_14, LV_ALIGN_TOP_MID,
+                               0, grid ? 2 : 6, anglers::get(i).name, fg);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(name, w - 8);
+    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+    s_anglerCount[i] = makeLabel(tile, grid ? &lv_font_montserrat_20 : &lv_font_montserrat_48,
+                                 LV_ALIGN_TOP_MID, 0, grid ? 15 : 24, "0", fg);
+  }
 }
 
 static void buildLogger() {
@@ -234,47 +230,51 @@ static void buildLogger() {
   lv_obj_align(s_stateDot, LV_ALIGN_TOP_LEFT, 12, 17);
   s_stateLabel = makeLabel(s_loggerBox, &lv_font_montserrat_14, LV_ALIGN_TOP_LEFT, 25, 12, "No GPS");
   s_clockLabel = makeLabel(s_loggerBox, &lv_font_montserrat_14, LV_ALIGN_TOP_RIGHT, -12, 12, "--:--");
-  // Placed by placeBattery() each refresh: centred on the screen, or in the gap
-  // between the state words and the clock when longer words ("SD error") are in the way.
-  s_battLabel = makeLabel(s_loggerBox, &lv_font_montserrat_12, LV_ALIGN_TOP_LEFT, 0, 14, "");
 
-  // Cards: catches, trip, then speed and GPS side by side. Positions are inside
+  // Cards: catches, trip, speed and GPS side by side, battery. Positions are inside
   // the box's border; cards are kCardX from each side.
   const int kCardX = 7, kCardW = LCD_WIDTH - 6 - 2 * kCardX, kHalfW = (kCardW - 8) / 2;
 
   s_catchesCard = makeCard(s_loggerBox, kCardX, 34, kCardW, 84);
+  lv_obj_set_style_bg_opa(s_catchesCard, LV_OPA_TRANSP, 0);  // the angler tiles fill it
   buildCatches();
 
-  lv_obj_t* trip = makeCard(s_loggerBox, kCardX, 124, kCardW, 90);
-  makeLabel(trip, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 5, "Trip", kGrey);
+  lv_obj_t* trip = makeCard(s_loggerBox, kCardX, 124, kCardW, 66);
+  s_tripTitle = makeLabel(trip, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 5, "Trip", kGrey);
   s_tripDistance = makeLabel(trip, &lv_font_montserrat_28, LV_ALIGN_TOP_MID, 0, 18, "0 m");
   lv_obj_t* waterRow = makeRow(trip, 46);
-  s_tripTime = rowLabel(waterRow, &lv_font_montserrat_20, "0:00", kWhite);
-  rowLabel(waterRow, &lv_font_montserrat_12, "on water", kGrey, 3);
-  // The battery: how long it has run on this pack (since charged or fitted), and
-  // the time left learned on it (battery_gauge.h).
-  lv_obj_t* battRow = makeRow(trip, 69);
-  s_battRun = rowLabel(battRow, &lv_font_montserrat_14, "--", kWhite);
-  rowLabel(battRow, &lv_font_montserrat_12, "run", kGrey, 1);
-  s_battLeft = rowLabel(battRow, &lv_font_montserrat_14, "--", kWhite);
-  lv_obj_set_style_pad_left(s_battLeft, 6, 0);
-  rowLabel(battRow, &lv_font_montserrat_12, "left", kGrey, 1);
+  s_tripTime = rowLabel(waterRow, &lv_font_montserrat_16, "0:00", kWhite);
+  rowLabel(waterRow, &lv_font_montserrat_12, "on water", kGrey, 1);
 
-  lv_obj_t* speed = makeCard(s_loggerBox, kCardX, 220, kHalfW, 88);
+  lv_obj_t* speed = makeCard(s_loggerBox, kCardX, 196, kHalfW, 76);
   makeLabel(speed, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 5, "km/h", kGrey);
   s_speedLabel = makeLabel(speed, &lv_font_montserrat_28, LV_ALIGN_TOP_MID, 0, 18, "--");
-  s_courseLabel = makeLabel(speed, &lv_font_montserrat_20, LV_ALIGN_TOP_MID, 0, 49, "--");
-  s_courseDegLabel = makeLabel(speed, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 69, "", kGrey);
+  s_courseLabel = makeLabel(speed, &lv_font_montserrat_16, LV_ALIGN_TOP_MID, 0, 52, "--");
 
-  lv_obj_t* gpsCard = makeCard(s_loggerBox, kCardX + kHalfW + 8, 220, kHalfW, 88);
+  lv_obj_t* gpsCard = makeCard(s_loggerBox, kCardX + kHalfW + 8, 196, kHalfW, 76);
   makeLabel(gpsCard, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 5, "sats", kGrey);
   s_satsLabel = makeLabel(gpsCard, &lv_font_montserrat_28, LV_ALIGN_TOP_MID, 0, 18, "--");
-  makeLabel(gpsCard, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 47, "HDOP", kGrey);
-  s_hdopLabel = makeLabel(gpsCard, &lv_font_montserrat_24, LV_ALIGN_TOP_MID, 0, 60, "--");
+  lv_obj_t* hdopRow = makeRow(gpsCard, 52);
+  rowLabel(hdopRow, &lv_font_montserrat_12, "HDOP", kGrey, 1);
+  s_hdopLabel = rowLabel(hdopRow, &lv_font_montserrat_16, "--", kWhite);
+
+  // The battery: a bar, the percentage, and the time left learned on this pack
+  // (battery_gauge.h).
+  lv_obj_t* batt = makeCard(s_loggerBox, kCardX, 278, kCardW, 32);
+  s_battBar = lv_bar_create(batt);
+  lv_obj_set_size(s_battBar, 28, 14);
+  lv_obj_align(s_battBar, LV_ALIGN_LEFT_MID, 8, 0);
+  lv_bar_set_range(s_battBar, 0, 100);
+  lv_obj_set_style_radius(s_battBar, 3, LV_PART_MAIN);
+  lv_obj_set_style_radius(s_battBar, 2, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_color(s_battBar, lv_color_hex(0x3A3A3A), LV_PART_MAIN);
+  lv_obj_set_style_bg_color(s_battBar, palette(LV_PALETTE_GREEN), LV_PART_INDICATOR);
+  s_battLabel = makeLabel(batt, &lv_font_montserrat_16, LV_ALIGN_LEFT_MID, 42, 0, "--");
+  s_battLeft = makeLabel(batt, &lv_font_montserrat_14, LV_ALIGN_RIGHT_MID, -8, 0, "");
 
   // Catch banner, hidden until a button is pressed. It covers the catches and trip cards.
   s_banner = lv_obj_create(s_loggerBox);
-  lv_obj_set_size(s_banner, kCardW, 180);
+  lv_obj_set_size(s_banner, kCardW, 156);
   lv_obj_set_pos(s_banner, kCardX, 34);
   lv_obj_set_style_radius(s_banner, 12, 0);
   lv_obj_set_style_border_width(s_banner, 0, 0);
@@ -285,7 +285,10 @@ static void buildLogger() {
   lv_obj_set_width(s_bannerName, kCardW - 12);
   lv_obj_set_style_text_align(s_bannerName, LV_TEXT_ALIGN_CENTER, 0);
   s_bannerCount = makeLabel(s_banner, &lv_font_montserrat_48, LV_ALIGN_CENTER, 0, 0, "");
-  s_bannerNote = makeLabel(s_banner, &lv_font_montserrat_16, LV_ALIGN_BOTTOM_MID, 0, -18, "");
+  s_bannerNote = makeLabel(s_banner, &lv_font_montserrat_16, LV_ALIGN_BOTTOM_MID, 0, -12, "");
+  lv_label_set_long_mode(s_bannerNote, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(s_bannerNote, kCardW - 12);
+  lv_obj_set_style_text_align(s_bannerNote, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_add_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
 
   // Details page: covers the main screen inside the border while it's shown.
@@ -297,14 +300,15 @@ static void buildLogger() {
   lv_obj_set_style_bg_color(s_details, lv_color_hex(0x000000), 0);
   lv_obj_set_style_bg_opa(s_details, LV_OPA_COVER, 0);
   makeLabel(s_details, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 10, "Details", kGrey);
-  static const char* kCaptions[kDetailRows] = {"Date", "Time",  "Satellites", "HDOP",  "Lat",     "Lon",
-                                               "Trip points", "Card", "Battery", "Trip start", "Firmware"};
+  static const char* kCaptions[kDetailRows] = {"Date",    "Time",        "Satellites", "HDOP",
+                                               "Lat",     "Lon",         "Trip points", "Card",
+                                               "Battery", "Battery run", "Trip since",  "Firmware"};
   // Each value gets the row's width left over after its caption, right-aligned, and is cut
   // short with "..." rather than drawn over the caption if it's ever too long.
   const lv_coord_t kMargin = 12, kGap = 8;
   const lv_coord_t rowWidth = LCD_WIDTH - 6 - 2 * kMargin;
   for (int i = 0; i < kDetailRows; i++) {
-    int y = 38 + i * 24;
+    int y = 36 + i * 22;
     makeLabel(s_details, &lv_font_montserrat_12, LV_ALIGN_TOP_LEFT, kMargin, y + 2, kCaptions[i], kGrey);
     lv_coord_t capW = lv_txt_get_width(kCaptions[i], strlen(kCaptions[i]), &lv_font_montserrat_12, 0,
                                        LV_TEXT_FLAG_NONE);
@@ -426,6 +430,12 @@ static void refreshDetails(uint32_t nowMs) {
   }
   setText(s_detailValue[8], buf);
 
+  // Time run on this pack, since it was charged or fitted (battery_gauge.h).
+  unsigned long runMins = battery::level().runSeconds / 60;
+  if (battery::source() == battery::Source::Unknown) snprintf(buf, sizeof(buf), "--");
+  else snprintf(buf, sizeof(buf), "%lu:%02lu", runMins / 60, runMins % 60);
+  setText(s_detailValue[9], buf);
+
   if (tm.startUtc) {
     time_t t = tm.startUtc;
     struct tm lt;
@@ -434,8 +444,8 @@ static void refreshDetails(uint32_t nowMs) {
   } else {
     snprintf(buf, sizeof(buf), "no GPS time");
   }
-  setText(s_detailValue[9], buf);
-  setText(s_detailValue[10], FW_VERSION);
+  setText(s_detailValue[10], buf);
+  setText(s_detailValue[11], FW_VERSION);
 }
 
 void refreshLogger(uint32_t nowMs, bool) {
@@ -475,15 +485,15 @@ void refreshLogger(uint32_t nowMs, bool) {
     setText(s_clockLabel, "--:--");
   }
 
-  // Battery: blank without the divider, "USB" on an external supply, otherwise the
-  // percentage, orange from the knee of the curve and red when the 3.3 V rail is
-  // about to sag. Under the trip meter: time run on this pack and time left.
+  // Battery card: "--" without the divider, "USB" on an external supply,
+  // otherwise a bar and the percentage, orange from the knee of the curve and
+  // red when the 3.3 V rail is about to sag, and the time left once learned.
   uint16_t mv = battery::millivolts();
   battery::Level level = battery::level();
   lv_color_t battColour = kWhite;
   bool onBattery = battery::source() == battery::Source::Battery;
   switch (battery::source()) {
-    case battery::Source::Unknown: buf[0] = 0; break;
+    case battery::Source::Unknown: snprintf(buf, sizeof(buf), "--"); battColour = kGrey; break;
     case battery::Source::External: snprintf(buf, sizeof(buf), "USB"); battColour = kGrey; break;
     case battery::Source::Battery:
       snprintf(buf, sizeof(buf), "%d%%", level.percent);
@@ -493,17 +503,36 @@ void refreshLogger(uint32_t nowMs, bool) {
   }
   setText(s_battLabel, buf);
   setTextColour(s_battLabel, battColour);
-  placeBattery();
-
-  unsigned long runMins = level.runSeconds / 60;
-  snprintf(buf, sizeof(buf), "%lu:%02lu", runMins / 60, runMins % 60);
-  setText(s_battRun, buf);
+  setHidden(s_battBar, !onBattery);
+  if (onBattery) {
+    if (lv_bar_get_value(s_battBar) != level.percent) lv_bar_set_value(s_battBar, level.percent, LV_ANIM_OFF);
+    lv_color_t barColour = battColour.full == kWhite.full ? palette(LV_PALETTE_GREEN) : battColour;
+    if (lv_obj_get_style_bg_color(s_battBar, LV_PART_INDICATOR).full != barColour.full)
+      lv_obj_set_style_bg_color(s_battBar, barColour, LV_PART_INDICATOR);
+  }
+  // Without the bar, the label moves left into its place.
+  lv_coord_t labelX = onBattery ? 42 : 8;
+  if (lv_obj_get_x_aligned(s_battLabel) != labelX) lv_obj_align(s_battLabel, LV_ALIGN_LEFT_MID, labelX, 0);
+  // Time left, right-aligned. It must never run into the percentage (on the
+  // board "32%" and "29 h left" overlapped): if "left" doesn't fit it's
+  // dropped, and if the hours still don't fit they aren't shown.
+  buf[0] = 0;
   if (onBattery && level.known) {
     float h = level.hoursLeft;
-    if (h >= 10) snprintf(buf, sizeof(buf), "%s%.0f h", level.rough ? "~" : "", h);
-    else snprintf(buf, sizeof(buf), "%s%.1f h", level.rough ? "~" : "", h);
-  } else {
-    snprintf(buf, sizeof(buf), "--");
+    const char* tilde = level.rough ? "~" : "";
+    if (h >= 999) snprintf(buf, sizeof(buf), "%s999+ h left", tilde);
+    else if (h >= 10) snprintf(buf, sizeof(buf), "%s%.0f h left", tilde, h);
+    else snprintf(buf, sizeof(buf), "%s%.1f h left", tilde, h);
+    const lv_font_t* font = &lv_font_montserrat_14;
+    const lv_font_t* pctFont = &lv_font_montserrat_16;
+    const char* pctText = lv_label_get_text(s_battLabel);
+    lv_coord_t pctRight = labelX + lv_txt_get_width(pctText, strlen(pctText), pctFont, 0, LV_TEXT_FLAG_NONE);
+    lv_coord_t room = (LCD_WIDTH - 6 - 2 * 7) - 8 - pctRight - 8;  // card width, right margin, gap
+    if (lv_txt_get_width(buf, strlen(buf), font, 0, LV_TEXT_FLAG_NONE) > room) {
+      char* word = strstr(buf, " left");
+      if (word) *word = 0;
+      if (lv_txt_get_width(buf, strlen(buf), font, 0, LV_TEXT_FLAG_NONE) > room) buf[0] = 0;
+    }
   }
   setText(s_battLeft, buf);
   setTextColour(s_battLeft, battColour);
@@ -516,6 +545,7 @@ void refreshLogger(uint32_t nowMs, bool) {
     snprintf(buf, sizeof(buf), "%lu", (unsigned long)tm.catches[i]);
     setText(s_anglerCount[i], buf);
   }
+  setText(s_tripTitle, trip::atHome() ? "Last trip" : "Trip");
   char dist[20];
   formatDistance(tm.distanceM, dist, sizeof(dist));
   setText(s_tripDistance, dist);
@@ -530,12 +560,10 @@ void refreshLogger(uint32_t nowMs, bool) {
   setText(s_speedLabel, buf);
   if (good && gps.course.isValid() && gps.course.age() < 3000) {
     double deg = gps.course.deg();
-    setText(s_courseLabel, TinyGPSPlus::cardinal(deg));
-    snprintf(buf, sizeof(buf), "%.0f\xC2\xB0", deg);  // UTF-8 degree sign
-    setText(s_courseDegLabel, buf);
+    snprintf(buf, sizeof(buf), "%s %.0f\xC2\xB0", TinyGPSPlus::cardinal(deg), deg);  // UTF-8 degree sign
+    setText(s_courseLabel, buf);
   } else {
     setText(s_courseLabel, "--");
-    setText(s_courseDegLabel, "");
   }
 
   // Satellites and HDOP, with or without a fix, while the GPS is talking. Without a
@@ -590,7 +618,7 @@ static void showBanner(int a, const char* note, lv_color_t bg, uint32_t nowMs, l
 }
 
 void showCatch(int angler, bool savedOk, uint32_t nowMs) {
-  if (savedOk) showBanner(angler, "saved", anglerColour(angler), nowMs, textOn(anglerRgb(angler)));
+  if (savedOk) showBanner(angler, "Saved. Hold 2 s to undo", anglerColour(angler), nowMs, textOn(anglerRgb(angler)));
   else showBanner(angler, "NOT SAVED", palette(LV_PALETTE_RED), nowMs);
 }
 
@@ -613,7 +641,9 @@ void anglersChanged() {
 }
 
 void showDetails(uint32_t nowMs) {
-  if (s_bannerUntil) return;  // let the catch banner finish
+  // The catch banner stays up a while (CATCH_BANNER_MS); asking for details closes it.
+  setHidden(s_banner, true);
+  s_bannerUntil = 0;
   s_detailsUntil = nowMs + DETAILS_PAGE_MS;
   if (s_detailsUntil == 0) s_detailsUntil = 1;
   refreshDetails(nowMs);

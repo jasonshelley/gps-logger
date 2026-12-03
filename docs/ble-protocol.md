@@ -40,6 +40,8 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x13` | FETCH | `streams:u8` (bit mask), `from_day:u32`, `to_day:u32` | FETCHED |
 | `0x14` | INFO | none | INFO |
 | `0x15` | SET_PERSON | `index:u8`, `count:u8`, `colour:u8`, `person_id:u16`, `name` | nothing until the last one; then one PERSON per angler, or ERROR |
+| `0x16` | GET_HOME | none | HOME |
+| `0x17` | SET_HOME | `lat_e7:i32`, `lon_e7:i32`, `radius_m:u16` (0 clears the home) | HOME, or ERROR 14. See [Home](#home) |
 | `0x20` | FW_INFO | none | FW_INFO |
 | `0x21` | OTA_BEGIN | `size:u32`, `build:u32`, `flags:u8` (bit 0: allow an older build) | OTA_READY, or ERROR. See [Firmware updates](#firmware-updates) |
 | `0x22` | OTA_DATA | `offset:u32`, then bytes | OTA_ACK every 2048 bytes and at the end, or ERROR |
@@ -64,6 +66,7 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x95` | OTA_READY | `chunk:u16` (data bytes per OTA_DATA), `window:u16` (bytes the phone may send ahead of the last OTA_ACK) |
 | `0x96` | OTA_ACK | `received:u32` |
 | `0x97` | OTA_DONE | none: the update checked out and is installed; the logger restarts about 1.5 s later |
+| `0x98` | HOME | `set:u8`, `lat_e7:i32`, `lon_e7:i32`, `radius_m:u16`, `away:u8` (1 while a trip is under way). 13 bytes |
 | `0x93` | PERSON | `index:u8`, `count:u8`, `buttons:u8`, `colour:u8`, `catches:u16`, `person_id:u16`, `name`. At most 21 bytes |
 | `0xEE` | ERROR | `code:u8`, then a short ASCII message |
 
@@ -80,6 +83,7 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | 11 | SET_ANGLER or SET_PERSON with a bad name or colour, a count outside 1–4, an index out of order, two anglers with the same name, or two with the same person id. Nothing changed; start again at index 0 |
 | 12 | SYNC, ACK or FETCH before a HELLO with a phone id |
 | 13 | ACK for something other than the piece just sent |
+| 14 | SET_HOME outside the world, or a radius outside 20–5000 m. Nothing changed |
 | 20 | OTA_BEGIN: on battery below 3.7 V |
 | 21 | OTA_BEGIN: bigger than the update slot |
 | 22 | OTA_BEGIN: build not newer than the running one, and flag bit 0 not set |
@@ -205,6 +209,10 @@ Anything else during an update gets ERROR 4 (busy), except ABORT, FW_INFO and a 
 The logger sends DATA notifications as fast as NimBLE has buffers, up to 16 each time through the main loop. When NimBLE runs out, `notify()` returns false and the logger tries the same chunk again on the next pass. A notification NimBLE has accepted reaches the phone in order unless the link drops, in which case the piece is sent again at the next SYNC. Nothing is acknowledged per chunk; the CRC at the end covers the piece.
 
 Expect roughly 5 to 20 KB/s, depending on the phone's connection interval. A 6-hour day on the water is about 0.4 MB of track.
+
+## Home
+
+The home geofence decides the logger's trips ([metrics.md](metrics.md#trips)). The app owns it and sends it with SET_HOME during a sync when it changes; the logger keeps it in NVS, logs a `home` event, and replies with HOME. Latitude and longitude are degrees × 10⁷ (signed, little-endian). A radius of 0 clears the home, and trips go back to being by day. Firmware from before this replies ERROR 1, and the app keeps the change queued for the next sync.
 
 ## Version history
 
