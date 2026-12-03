@@ -286,6 +286,31 @@ In order of likely payoff, to be confirmed with the power meter:
 4. **Bluetooth:** it's already off in Logging mode and only starts in Transfer. Shut the radio down fully when leaving Transfer, too.
 5. **Low-power state: decided 2026-11-25, a hard power switch.** Off means the switch is off, with no soft-off or sleep state. The cost is a GPS fix to wait for each time it's switched on. **Changed 2026-12-01:** always connected, with a [soft power-off](#soft-power-off) on a power button (under 5 mA off), made possible by a transistor switch on the GPS's supply ([GPS power switch](#gps-power-switch)). A hard switch stays inside the box for storage and as a reset.
 
+## Battery gauge
+
+The status strip shows the battery as a percentage, and the trip card shows two
+battery figures under the trip meter: how long the logger has run on this pack
+(h:mm), and the time left (`src/battery_gauge.cpp`).
+
+- **Percentage** comes from the voltage, using the discharge curve from the
+  2026-11-30 run to empty (32.7 h at about 50 mA), with 0% at 3.30 V. The shape
+  of a Li-ion curve hardly changes with capacity, so the percentage stays right
+  when the pack is swapped. A bright screen pulls the voltage down a little, so
+  the reading can dip a few percent while the screen is bright.
+- **Time left** is learned on the pack that's fitted: the percentage used per
+  hour of running. It shows "--" until it has half an hour and 2% to go on, then
+  "~14 h" (rough) until it has 2 hours and 5%, then "14 h". Time switched off
+  isn't counted, so a drain while off doesn't skew it.
+- **Run time** is the hours run on this pack.
+- **New pack:** when the logger next runs on battery and the percentage is more
+  than 5 points higher than it last saw, it takes that as a recharged or new pack
+  and starts learning again. Run time goes back to 0:00.
+- The learning is saved in NVS every 10 minutes and at switch-off.
+- **Low battery:** at or below 3.45 V (`BATT_WARN_MV`, the knee of the curve,
+  about 3 h left at 50 mA) for a minute, the level turns orange and a "Battery
+  low" notice shows once, with the time left. It's logged as a `battery_low`
+  event. The notice comes back only after the battery has been above 3.6 V.
+
 ## Firmware hooks
 
 The battery reading is in (`src/battery.cpp`, PR #1). What happens at low battery (`include/config.h`):
