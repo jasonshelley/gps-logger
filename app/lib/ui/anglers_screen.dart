@@ -152,7 +152,7 @@ class _AnglersScreenState extends State<AnglersScreen> {
                 ),
               const SizedBox(height: 8),
               Text(
-                'The logger has 2 catch buttons, yellow and green, and its screen shows each button\'s angler in '
+                'The logger has 2 catch buttons, green and yellow, and its screen shows each button\'s angler in '
                 'that colour. A third or fourth angler shows on its screen but can\'t log a catch until more '
                 'buttons are fitted.',
                 style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
