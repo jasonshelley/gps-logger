@@ -549,6 +549,10 @@ static void handleOtaBegin(const uint8_t* arg, size_t len) {
   if (e != ota::OK) return otaError(e);
   s_otaAcked = 0;
   snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Updating firmware");
+  // The Transfer screen's piece, bar and KB follow the update like a file.
+  snprintf(s_status.segment, sizeof(s_status.segment), "Firmware update");
+  s_status.sent = 0;
+  s_status.size = ota::size();
   uint8_t buf[5];
   buf[0] = EVT_OTA_READY;
   // Data bytes per OTA_DATA: a write is MTU - 3 bytes, and OTA_DATA's header is 5.
@@ -576,6 +580,7 @@ static void handleOtaData(const uint8_t* arg, size_t len) {
     return otaError(e);
   }
   uint32_t got = ota::received();
+  s_status.sent = got;
   if (got - s_otaAcked >= kOtaAckEvery || got == ota::size()) {
     sendOtaAck();
     snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Updating firmware %lu%%",
