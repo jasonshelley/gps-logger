@@ -187,23 +187,32 @@ static lv_obj_t* rowLabel(lv_obj_t* row, const lv_font_t* font, const char* text
   return l;
 }
 
-// The catches card: one to MAX_ANGLERS anglers, each name in its colour over
-// the count. One or two anglers get big digits; three or four a 2 x 2 grid.
+// The catches card: one to MAX_ANGLERS anglers, each a tile filled with its
+// button's colour, with the name and count in black or white on top (textOn).
+// One or two anglers get tall tiles with big digits; three or four a 2 x 2 grid.
 static void buildCatches() {
   lv_obj_clean(s_catchesCard);
   for (lv_obj_t*& l : s_anglerCount) l = nullptr;
   int n = anglers::count();
   bool grid = n > 2;
+  const int kGap = 6;
+  lv_obj_update_layout(s_catchesCard);  // so its size reads back
+  int cardW = lv_obj_get_width(s_catchesCard), cardH = lv_obj_get_height(s_catchesCard);
+  int w = n == 1 ? cardW : (cardW - kGap) / 2;
+  int h = grid ? (cardH - kGap) / 2 : cardH;
   for (int i = 0; i < n; i++) {
-    int x = n == 1 ? 0 : (i % 2 == 0 ? -38 : 38);
-    int y = grid ? (i < 2 ? 4 : 42) : 8;
-    lv_obj_t* name = makeLabel(s_catchesCard, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, x, y,
-                               anglers::get(i).name, anglerColour(i));
+    int x = n == 1 ? 0 : (i % 2) * (w + kGap);
+    int y = grid && i >= 2 ? h + kGap : 0;
+    lv_obj_t* tile = makeCard(s_catchesCard, x, y, w, h);
+    lv_obj_set_style_bg_color(tile, anglerColour(i), 0);
+    lv_color_t fg = textOn(anglerRgb(i));
+    lv_obj_t* name = makeLabel(tile, grid ? &lv_font_montserrat_12 : &lv_font_montserrat_14, LV_ALIGN_TOP_MID,
+                               0, grid ? 2 : 6, anglers::get(i).name, fg);
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(name, n == 1 ? 140 : 72);
+    lv_obj_set_width(name, w - 8);
     lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
-    s_anglerCount[i] = makeLabel(s_catchesCard, grid ? &lv_font_montserrat_28 : &lv_font_montserrat_48,
-                                 LV_ALIGN_TOP_MID, x, y + (grid ? 11 : 16), "0");
+    s_anglerCount[i] = makeLabel(tile, grid ? &lv_font_montserrat_20 : &lv_font_montserrat_48,
+                                 LV_ALIGN_TOP_MID, 0, grid ? 15 : 24, "0", fg);
   }
 }
 
@@ -243,6 +252,7 @@ static void buildLogger() {
   const int kCardX = 7, kCardW = LCD_WIDTH - 6 - 2 * kCardX, kHalfW = (kCardW - 8) / 2;
 
   s_catchesCard = makeCard(s_loggerBox, kCardX, 34, kCardW, 84);
+  lv_obj_set_style_bg_opa(s_catchesCard, LV_OPA_TRANSP, 0);  // the angler tiles fill it
   buildCatches();
 
   lv_obj_t* trip = makeCard(s_loggerBox, kCardX, 124, kCardW, 90);
@@ -285,7 +295,10 @@ static void buildLogger() {
   lv_obj_set_width(s_bannerName, kCardW - 12);
   lv_obj_set_style_text_align(s_bannerName, LV_TEXT_ALIGN_CENTER, 0);
   s_bannerCount = makeLabel(s_banner, &lv_font_montserrat_48, LV_ALIGN_CENTER, 0, 0, "");
-  s_bannerNote = makeLabel(s_banner, &lv_font_montserrat_16, LV_ALIGN_BOTTOM_MID, 0, -18, "");
+  s_bannerNote = makeLabel(s_banner, &lv_font_montserrat_16, LV_ALIGN_BOTTOM_MID, 0, -12, "");
+  lv_label_set_long_mode(s_bannerNote, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(s_bannerNote, kCardW - 12);
+  lv_obj_set_style_text_align(s_bannerNote, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_add_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
 
   // Details page: covers the main screen inside the border while it's shown.
@@ -590,7 +603,7 @@ static void showBanner(int a, const char* note, lv_color_t bg, uint32_t nowMs, l
 }
 
 void showCatch(int angler, bool savedOk, uint32_t nowMs) {
-  if (savedOk) showBanner(angler, "saved", anglerColour(angler), nowMs, textOn(anglerRgb(angler)));
+  if (savedOk) showBanner(angler, "Saved. Hold 2 s to undo", anglerColour(angler), nowMs, textOn(anglerRgb(angler)));
   else showBanner(angler, "NOT SAVED", palette(LV_PALETTE_RED), nowMs);
 }
 
@@ -613,7 +626,9 @@ void anglersChanged() {
 }
 
 void showDetails(uint32_t nowMs) {
-  if (s_bannerUntil) return;  // let the catch banner finish
+  // The catch banner stays up a while (CATCH_BANNER_MS); asking for details closes it.
+  setHidden(s_banner, true);
+  s_bannerUntil = 0;
   s_detailsUntil = nowMs + DETAILS_PAGE_MS;
   if (s_detailsUntil == 0) s_detailsUntil = 1;
   refreshDetails(nowMs);
