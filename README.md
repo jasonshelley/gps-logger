@@ -14,7 +14,7 @@ A handheld GPS logger on a Waveshare ESP32-C6-LCD-1.47. It records the boat's tr
 |---|---|
 | Waveshare ESP32-C6-LCD-1.47 | ESP32-C6 with in-package flash (the schematic says C6FH4, 4 MB; Jason's unit is a C6FH8, 8 MB). 172 × 320 ST7789 LCD, microSD slot, USB-C. The build uses a 4 MB layout, which runs on either |
 | GPS receiver | Any NMEA receiver at 9600 baud, 8N1 |
-| 2 momentary buttons | Catch buttons for anglers 1 and 2 (Jase and Matt unless the app renames them) |
+| Membrane switch, red / yellow / green | Green and yellow are the catch buttons for anglers 1 and 2 (Jase and Matt unless the app renames them); red is the power button |
 | 1 two-position switch | Optional: Logging / Transfer. Holding BOOT does the same |
 | microSD card | FAT32 |
 | USB power bank | Powers it through the USB-C port. For a built-in battery, see [docs/battery-poc.md](docs/battery-poc.md) (two 18650s and a USB-C charger) |
@@ -31,9 +31,9 @@ Everything except the two GPS data wires goes on the **IO0–IO5 / 5V / GND / 3V
 |---|---|---|---|---|
 | 1 · BOOT (IO9) | – | ↔ | 18 · IO5 | – (SD MISO) |
 | 2 · IO18 | **GPS RX** (ESP TX) | ↔ | 17 · IO4 | – (SD CS) |
-| 3 · IO19 | **GPS TX** (ESP RX) | ↔ | 16 · IO3 | **Power button** |
-| 4 · IO20 | spare | ↔ | 15 · IO2 | **Matt button** |
-| 5 · IO23 | **GPS power switch** (via 1k to the BC327 base) | ↔ | 14 · IO1 | **Jase button** |
+| 3 · IO19 | **GPS TX** (ESP RX) | ↔ | 16 · IO3 | **Power button** (red) |
+| 4 · IO20 | spare | ↔ | 15 · IO2 | **Catch button 1** (green) |
+| 5 · IO23 | **GPS power switch** (via 1k to the BC327 base) | ↔ | 14 · IO1 | **Catch button 2** (yellow) |
 | 6 · USB_N | – | ↔ | 13 · IO0 | **Battery level** (divider) |
 | 7 · USB_P | – | ↔ | 12 · 3V3 | GPS power, through the transistor switch |
 | 8 · RXD | spare | ↔ | 11 · GND | **Ground** |
@@ -43,9 +43,9 @@ All three buttons are active low: wire each between its GPIO and GND. The intern
 
 | Function | GPIO | Row | Label | Connect to |
 |---|---|---|---|---|
-| Jase button | **1** | B | IO1 | button → GND |
-| Matt button | **2** | B | IO2 | button → GND |
-| Power button | **3** | B | IO3 | button → GND. Hold 3 s = off, press = on (see Power below) |
+| Catch button 1 (green) | **2** | B | IO2 | button → GND |
+| Catch button 2 (yellow) | **1** | B | IO1 | button → GND |
+| Power button (red) | **3** | B | IO3 | button → GND. Hold 3 s = off, press = on (see Power below) |
 | Ground | – | B | GND | GPS GND, and the common side of all three buttons |
 | GPS power | – | B | 3V3 | BC327 emitter; its collector goes to GPS VCC |
 | GPS power switch | **23** | A | IO23 | 1k to the BC327 base, with 10k from base to 3V3 (see docs/battery-poc.md) |
@@ -136,9 +136,9 @@ The logger reads the GPS and writes a track point:
 
 "Moving" means the movement rule in [docs/metrics.md](docs/metrics.md) confirmed a move in the last 2 minutes: the position stayed at least max(25 m, 30 m × HDOP) from where it was for 30 s. The point that completes a move is always logged. GPS speed isn't used, because it reads several km/h when the logger is sitting still indoors. So a logger left on a desk writes one point a minute, however much its position wanders.
 
-Each catch button belongs to an angler: button 1 is the first angler, button 2 the second (see [Anglers](#anglers)).
+Each catch button belongs to an angler: button 1 (green) is the first angler, button 2 (yellow) the second (see [Anglers](#anglers)). On the screen each angler's name and catch banner are in their button's colour, so they match the membrane switch whatever colour the app gives that person (`ANGLER_BUTTON_COLOURS` in `config.h`).
 
-- **Press** a catch button: a catch record is written as you let go, at the current position, and a banner in the angler's colour shows their new count for 3 s. If the current fix is poor, the catch uses the last good fix and records how old it is. The banner turns red with "NOT SAVED" if the card write failed.
+- **Press** a catch button: a catch record is written as you let go, at the current position, and a banner in the button's colour shows their new count for 3 s. If the current fix is poor, the catch uses the last good fix and records how old it is. The banner turns red with "NOT SAVED" if the card write failed.
 - **Hold** a catch button for 2 s: undoes that angler's most recent catch. The grey banner says "undone" with the new count, or "nothing to undo". Holding again undoes the catch before that, back to the start of the trip. The catch row stays in the log; an undo row after it cancels it (see [docs/data-format.md](docs/data-format.md)).
 
 Every row is written to the card as it's logged, so switching off loses at most one row. The logger also records battery voltage every minute (every 10 s when low), in both modes.
