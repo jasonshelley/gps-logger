@@ -48,6 +48,7 @@ static uint32_t s_awakeUntil = 0;
 static uint8_t s_backlight = BACKLIGHT_BRIGHT_PERCENT;  // lcdInit() leaves it bright
 
 static void wakeScreen(uint32_t now) { s_awakeUntil = now + BACKLIGHT_AWAKE_MS; }
+static bool screenDim() { return s_backlight != BACKLIGHT_BRIGHT_PERCENT; }
 
 static void updateBacklight(uint32_t now) {
   uint8_t want = (int32_t)(s_awakeUntil - now) > 0 ? BACKLIGHT_BRIGHT_PERCENT : BACKLIGHT_DIM_PERCENT;
@@ -237,8 +238,12 @@ void loop() {
   if (s_boot.takeHold())
     enterMode(s_mode == Mode::Logging ? Mode::Transfer : Mode::Logging, "BOOT held");
   if (s_boot.takePress() | s_power.takePress()) {
+    // While the screen is dim, the first press only brightens it and stays on the
+    // logger screen; presses while it's bright show the details page.
+    bool wasDim = screenDim();
     wakeScreen(now);
-    if (s_mode == Mode::Logging) ui::showDetails(now);
+    if (wasDim) updateBacklight(now);
+    else if (s_mode == Mode::Logging) ui::showDetails(now);
   }
 
   // The anglers were read with the card missing; the card is back.

@@ -113,7 +113,7 @@
 #define LOCAL_TZ              "AEST-10AEDT,M10.1.0,M4.1.0/3"
 
 // ---- Screen ----
-#define CATCH_BANNER_MS       3000
+#define CATCH_BANNER_MS       10000
 #define DETAILS_PAGE_MS       10000     // the BOOT button's details page stays up this long
 #define UI_SLOW_REFRESH_MS    1000
 #define UI_FAST_REFRESH_MS    500       // logger screen, details page seconds, transfer progress
