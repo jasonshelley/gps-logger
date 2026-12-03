@@ -293,18 +293,36 @@ percentage and the time left. How long the logger has run on this pack (h:mm)
 is on the details page (`src/battery_gauge.cpp`).
 
 - **Percentage** comes from the voltage, using the discharge curve from the
-  2026-11-30 run to empty (32.7 h at about 50 mA), with 0% at 3.30 V. The shape
-  of a Li-ion curve hardly changes with capacity, so the percentage stays right
-  when the pack is swapped. A bright screen pulls the voltage down a little, so
-  the reading can dip a few percent while the screen is bright.
+  2026-11-30 run to empty (32.7 h at about 50 mA, screen dim), with 0% at
+  3.30 V. The shape of a Li-ion curve hardly changes with capacity, so the
+  percentage stays right when the pack is swapped.
+- **Same load only.** The voltage depends on the load as well as the charge: a
+  bright screen (about 135 mA) pulls it down, and it bounces back when the
+  screen dims or the logger is switched off. Until 2026-12-03 every reading
+  counted, so after each dim spell or switch-off the percentage crept back up,
+  and the time left with it (it looked as if sleeping used much less power).
+  Now the gauge only learns from readings taken once the screen has been dim
+  for 30 s (`BATT_SETTLE_MS`), the load the curve was measured at. It takes
+  the highest reading of each minute, so an SD write or a GPS burst doesn't
+  count, and on the same pack the percentage only ever goes down. If the
+  screen stays bright for over 10 minutes (`BATT_STEADY_FALLBACK_MS`), the
+  bright reading plus the measured sag stands in.
+- **Sag:** each time the screen dims, the logger measures how far the bright
+  screen had pulled the voltage down (`status` on the console). A large sag
+  means a high-resistance pack: weak cells, a poor connection or thin wires.
 - **Time left** is learned on the pack that's fitted: the percentage used per
-  hour of running. It shows "--" until it has half an hour and 2% to go on, then
-  "~14 h" (rough) until it has 2 hours and 5%, then "14 h". Time switched off
-  isn't counted, so a drain while off doesn't skew it.
+  hour of running, at the mix of bright and dim the logger is actually used
+  with. It shows "--" until it has half an hour and 2% to go on, then "~14 h"
+  (rough) until it has 2 hours and 5%, then "14 h". Time switched off isn't
+  counted, so a drain while off doesn't skew it.
 - **Run time** is the hours run on this pack.
-- **New pack:** when the logger next runs on battery and the percentage is more
-  than 5 points higher than it last saw, it takes that as a recharged or new pack
-  and starts learning again. Run time goes back to 0:00.
+- **New pack:** the first steady reading after switching on decides. More
+  than 5 points higher than last seen after USB or a charger was connected, or
+  reading 95% or more, is a recharged pack; more than 20 points higher
+  otherwise is a pack swapped while off (a resting cell never recovers that
+  much). Either way the learning starts again and run time goes back to 0:00.
+  A smaller rise is the same pack recovering at rest, and the percentage stays
+  where it was.
 - The learning is saved in NVS every 10 minutes and at switch-off.
 - **Low battery:** at or below 3.45 V (`BATT_WARN_MV`, the knee of the curve,
   about 3 h left at 50 mA) for a minute, the level turns orange and a "Battery

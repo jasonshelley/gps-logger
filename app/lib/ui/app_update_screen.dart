@@ -194,7 +194,8 @@ class UpdateWaitingCard extends StatelessWidget {
     final r = updater.update!;
     final cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      // The trip meter card below has no top padding of its own.
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Card(
         color: cs.primaryContainer,
         child: ListTile(
