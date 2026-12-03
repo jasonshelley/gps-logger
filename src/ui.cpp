@@ -34,6 +34,7 @@ static lv_obj_t* s_stateLabel;
 static lv_obj_t* s_clockLabel;
 static lv_obj_t* s_catchesCard;
 static lv_obj_t* s_anglerCount[MAX_ANGLERS];  // null past anglers::count()
+static lv_obj_t* s_tripTitle;  // "Trip", or "Last trip" while at home
 static lv_obj_t* s_tripDistance;
 static lv_obj_t* s_tripTime;
 static lv_obj_t* s_battBar;    // charge level, hidden off battery
@@ -239,7 +240,7 @@ static void buildLogger() {
   buildCatches();
 
   lv_obj_t* trip = makeCard(s_loggerBox, kCardX, 124, kCardW, 66);
-  makeLabel(trip, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 5, "Trip", kGrey);
+  s_tripTitle = makeLabel(trip, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 5, "Trip", kGrey);
   s_tripDistance = makeLabel(trip, &lv_font_montserrat_28, LV_ALIGN_TOP_MID, 0, 18, "0 m");
   lv_obj_t* waterRow = makeRow(trip, 46);
   s_tripTime = rowLabel(waterRow, &lv_font_montserrat_16, "0:00", kWhite);
@@ -544,6 +545,7 @@ void refreshLogger(uint32_t nowMs, bool) {
     snprintf(buf, sizeof(buf), "%lu", (unsigned long)tm.catches[i]);
     setText(s_anglerCount[i], buf);
   }
+  setText(s_tripTitle, trip::atHome() ? "Last trip" : "Trip");
   char dist[20];
   formatDistance(tm.distanceM, dist, sizeof(dist));
   setText(s_tripDistance, dist);

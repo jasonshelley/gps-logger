@@ -16,6 +16,7 @@
 #include "ota.h"
 #include "storage.h"
 #include "syncstore.h"
+#include "track_logger.h"
 #include "trip_meter.h"
 
 namespace bletx {
@@ -41,6 +42,8 @@ enum : uint8_t {
   CMD_FETCH = 0x13,        // streams:u8 from_day:u32 to_day:u32
   CMD_INFO = 0x14,
   CMD_SET_PERSON = 0x15,   // index:u8 count:u8 colour:u8 person_id:u16 name
+  CMD_GET_HOME = 0x16,
+  CMD_SET_HOME = 0x17,     // lat_e7:i32 lon_e7:i32 radius_m:u16 (radius 0 clears the home)
   CMD_FW_INFO = 0x20,
   CMD_OTA_BEGIN = 0x21,    // size:u32 build:u32 flags:u8 (bit 0: allow an older build)
   CMD_OTA_DATA = 0x22,     // offset:u32 then bytes
@@ -62,6 +65,7 @@ enum : uint8_t {
   EVT_OTA_READY = 0x95,    // chunk:u16 window:u16
   EVT_OTA_ACK = 0x96,      // received:u32
   EVT_OTA_DONE = 0x97,     // none: the logger restarts into the new firmware
+  EVT_HOME = 0x98,         // set:u8 lat_e7:i32 lon_e7:i32 radius_m:u16 away:u8
   EVT_ERROR = 0xEE,
 };
 
@@ -75,6 +79,7 @@ enum : uint8_t {
   ERR_BAD_ANGLERS = 11,
   ERR_NO_PHONE_ID = 12,    // SYNC, ACK or FETCH before a HELLO with a phone id
   ERR_NOT_SENT = 13,       // ACK for something that isn't the piece just sent
+  ERR_BAD_HOME = 14,       // SET_HOME outside the world or with a silly radius
 };
 
 // Commands are short, except OTA_DATA, which fills a write at the MTU of 247.
@@ -400,6 +405,39 @@ static void handleInfo() {
   sendEvent(buf, 14 + n);
 }
 
+// ---- Home geofence (trip_meter.h) ----
+
+static void sendHome() {
+  bool set;
+  double lat, lon;
+  uint16_t r;
+  trip::home(set, lat, lon, r);
+  uint8_t buf[13];
+  buf[0] = EVT_HOME;
+  buf[1] = set ? 1 : 0;
+  put32(buf + 2, (uint32_t)(int32_t)lround(lat * 1e7));
+  put32(buf + 6, (uint32_t)(int32_t)lround(lon * 1e7));
+  put16(buf + 10, r);
+  buf[12] = set && !trip::atHome() ? 1 : 0;
+  sendEvent(buf, sizeof(buf));
+}
+
+static void handleSetHome(const uint8_t* arg, size_t len) {
+  if (len < 10) return sendError(ERR_BAD_LENGTH, "SET_HOME needs lat, lon, radius");
+  double lat = (int32_t)get32(arg) / 1e7, lon = (int32_t)get32(arg + 4) / 1e7;
+  uint16_t r = get16(arg + 8);
+  if (r == 0) {
+    trip::setHome(false, 0, 0, 0);
+  } else {
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180 || r < 20 || r > 5000)
+      return sendError(ERR_BAD_HOME, "Home must be a real place, radius 20-5000 m");
+    trip::setHome(true, lat, lon, r);
+  }
+  tracklog::logHome(millis());
+  Serial.printf("[ble] home %s\n", r ? "set" : "cleared");
+  sendHome();
+}
+
 // ---- Anglers ----
 
 static bool s_anglersChanged = false;
@@ -587,6 +625,10 @@ static void handleCommand(const Cmd& c) {
       return handleSetAngler(arg, argLen, false);
     case CMD_SET_PERSON:
       return handleSetAngler(arg, argLen, true);
+    case CMD_GET_HOME:
+      return sendHome();
+    case CMD_SET_HOME:
+      return handleSetHome(arg, argLen);
     case CMD_FW_INFO:
       return handleFwInfo();
     case CMD_OTA_BEGIN:

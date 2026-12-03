@@ -85,6 +85,12 @@
 
 // ---- Fix quality and the log rule (requirements Q6, Q7) ----
 #define MAX_HDOP                  5.0   // track points and "has lock" need HDOP <= this
+
+// ---- Home geofence and trips (src/geofence.h, docs/metrics.md "Trips") ----
+#define FENCE_DEFAULT_RADIUS_M   100   // the app's starting radius for a new home
+#define FENCE_MARGIN_M           100   // a trip starts this far past the circle's edge ...
+#define FENCE_LEAVE_S            120   // ... after this long out there, with a real move
+#define FENCE_RETURN_S           900   // and ends after this long back inside the circle
 // Log rule. "Moving" means the movement rule (src/move_meter.h, docs/metrics.md)
 // confirmed a move in the last LOG_MOVING_HOLD_MS. A fix that completes a move is
 // always logged. GPS speed isn't used: indoors it reads several km/h while still.

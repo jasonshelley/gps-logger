@@ -1,8 +1,11 @@
 #pragma once
-// The trip shown on the logger screen is the local calendar day: it starts
-// from zero with the first track point or catch of a new day, and carries on
-// through any switch-offs and Transfer mode on the same day. (Wanted later: a
-// home geofence, with a trip being the time outside it.) It's kept in NVS: catches are saved as they happen, distance and time on the
+// The trip shown on the logger screen:
+//   - with a home set (from the app), the time outside the home geofence
+//     (geofence.h). It starts from zero on leaving; back home, the screen keeps
+//     showing it as the last trip until the next one starts.
+//   - with no home, the local calendar day: it starts from zero with the first
+//     track point or catch of a new day.
+// Either way it carries on through switch-offs and Transfer mode. It's kept in NVS: catches are saved as they happen, distance and time on the
 // water every few minutes and when the logger switches off, so a sudden power
 // loss costs at most a few minutes of distance. (The app works out trips for
 // itself from the data streams.)
@@ -17,6 +20,7 @@
 #include <time.h>
 
 #include "config.h"
+#include "geofence.h"
 
 namespace trip {
 
@@ -46,7 +50,16 @@ void save();
 void clockSet(time_t nowUtc, uint32_t nowMs);
 
 // Live updates from the logger. Pass lat, lng and hdop as written to the log.
-void onTrackPoint(time_t utc, double lat, double lng, double hdop);
+// Returns Left or Returned when this point started or ended a trip (see changedAt()).
+fence::Change onTrackPoint(time_t utc, double lat, double lng, double hdop);
+// When the last trip started (after Left) or ended (after Returned).
+time_t changedAt();
+
+// The home geofence. setHome(false, ...) clears it: back to trips by day.
+bool hasHome();
+bool atHome();  // a home is set and no trip is under way
+void home(bool& set, double& lat, double& lon, uint16_t& radiusM);
+void setHome(bool set, double lat, double lon, uint16_t radiusM);
 void onCatch(int button, const CatchRef& ref);
 
 // The button's most recent catch since this boot that can still be undone.
