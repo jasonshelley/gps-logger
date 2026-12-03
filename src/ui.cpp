@@ -69,7 +69,22 @@ static const lv_color_t kWhite = lv_color_hex(0xFFFFFF);
 static const lv_color_t kGrey = lv_color_hex(0x9E9E9E);
 
 static lv_color_t palette(lv_palette_t p) { return lv_palette_main(p); }
-static lv_color_t anglerColour(int i) { return lv_color_hex(anglers::colourRgb(anglers::get(i).colour)); }
+// A catch button's angler shows in the button's colour (ANGLER_BUTTON_COLOURS),
+// so the screen matches the membrane switch. An angler with no button yet keeps
+// the colour the app gave them.
+static const uint32_t kButtonColours[] = ANGLER_BUTTON_COLOURS;
+static constexpr int kButtonColourCount = sizeof(kButtonColours) / sizeof(kButtonColours[0]);
+// Black or white, whichever reads better on 'rgb' (0xRRGGBB): black on yellow
+// and green, white on the darker colours. Simple luma, good enough here.
+static lv_color_t textOn(uint32_t rgb) {
+  uint32_t r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
+  return (r * 299 + g * 587 + b * 114) / 1000 >= 110 ? lv_color_hex(0x000000) : kWhite;
+}
+static uint32_t anglerRgb(int i) {
+  if (i < kButtonColourCount && i < anglers::buttons()) return kButtonColours[i];
+  return anglers::colourRgb(anglers::get(i).colour);
+}
+static lv_color_t anglerColour(int i) { return lv_color_hex(anglerRgb(i)); }
 
 // Setting a style invalidates the object even when the value is unchanged, and
 // for the screen-sized boxes that means a full redraw. These only touch the
@@ -524,7 +539,7 @@ void refreshLogger(uint32_t nowMs, bool) {
 }
 
 // Shows the banner for angler 'a' with their count now, a note and a colour.
-static void showBanner(int a, const char* note, lv_color_t bg, uint32_t nowMs) {
+static void showBanner(int a, const char* note, lv_color_t bg, uint32_t nowMs, lv_color_t fg = kWhite) {
   setHidden(s_details, true);  // a catch always shows on the main screen
   s_detailsUntil = 0;
   char buf[16];
@@ -533,6 +548,9 @@ static void showBanner(int a, const char* note, lv_color_t bg, uint32_t nowMs) {
   setText(s_bannerCount, buf);
   setText(s_bannerNote, note);
   setBgColour(s_banner, bg);
+  setTextColour(s_bannerName, fg);
+  setTextColour(s_bannerCount, fg);
+  setTextColour(s_bannerNote, fg);
   lv_obj_clear_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(s_banner);
   s_bannerUntil = nowMs + CATCH_BANNER_MS;
@@ -541,8 +559,8 @@ static void showBanner(int a, const char* note, lv_color_t bg, uint32_t nowMs) {
 }
 
 void showCatch(int angler, bool savedOk, uint32_t nowMs) {
-  showBanner(angler, savedOk ? "saved" : "NOT SAVED", savedOk ? anglerColour(angler) : palette(LV_PALETTE_RED),
-             nowMs);
+  if (savedOk) showBanner(angler, "saved", anglerColour(angler), nowMs, textOn(anglerRgb(angler)));
+  else showBanner(angler, "NOT SAVED", palette(LV_PALETTE_RED), nowMs);
 }
 
 void showUndo(int angler, tracklog::UndoResult r, uint32_t nowMs) {

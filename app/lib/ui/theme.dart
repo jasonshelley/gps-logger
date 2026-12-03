@@ -23,6 +23,11 @@ abstract final class AnglerStyle {
     if (buttons.isNotEmpty) shown = [for (final (name, _) in buttons) name];
   }
 
+  /// The logger's catch buttons, in order, as (name, colour): the membrane
+  /// switch's green and yellow. The logger's screen shows each button's angler
+  /// in that colour (ANGLER_BUTTON_COLOURS in the firmware's config.h).
+  static const List<(String, int)> loggerButtons = [('green', 0xFF00C853), ('yellow', 0xFFFFD600)];
+
   static int loggerColour(int n) => const [
         0xFF2196F3, 0xFFFF5722, 0xFF4CAF50, 0xFF9C27B0, 0xFF009688, 0xFFE91E63, //
       ][n.clamp(0, 5)];
