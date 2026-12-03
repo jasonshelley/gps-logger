@@ -11,6 +11,7 @@ import 'anglers_screen.dart';
 import 'app_update_screen.dart';
 import 'erase.dart';
 import 'firmware_screen.dart';
+import 'home_place_screen.dart';
 import 'samples.dart';
 import 'sync_screen.dart';
 import 'theme.dart';
@@ -171,6 +172,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (v == 'erase' && data != null) _eraseAll(data);
                     if (v == 'anglers') Navigator.of(context).push(AnglersScreen.route());
                     if (v == 'firmware') Navigator.of(context).push(FirmwareScreen.route());
+                    if (v == 'home') Navigator.of(context).push(HomePlaceScreen.route());
                     if (v == 'about') _showAbout();
                     if (v == 'update' && _updater != null) Navigator.of(context).push(AppUpdateScreen.route(_updater!));
                   },
@@ -182,6 +184,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (data != null && (data.trips.isNotEmpty || data.undated.isNotEmpty))
                       const PopupMenuItem(value: 'erase', child: Text('Erase all data…')),
                     const PopupMenuItem(value: 'anglers', child: Text('Anglers on the buttons')),
+                    const PopupMenuItem(value: 'home', child: Text('Home (where trips start)')),
                     const PopupMenuItem(value: 'firmware', child: Text('Logger firmware')),
                     if (_updater != null)
                       PopupMenuItem(value: 'update', child: Text(_updateWaiting ? 'App updates (1 ready)' : 'App updates')),

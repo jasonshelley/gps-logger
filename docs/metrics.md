@@ -90,11 +90,29 @@ Keeping a running total needs only: the closed segments' total, and the current 
 
 | Use | Points fed | Notes |
 |---|---|---|
-| Trip meter (`METER` event, logger screen) | Logged track rows with `time_utc` ≥ the reset time | Rows before the reset are skipped, so the first row at or after it starts a segment. Rebuilt at boot from `/uploaded/gpsYYYYMMDD.csv` then `/gpsYYYYMMDD.csv` for each day since the reset, in date order, then kept up to date as rows are logged. See [ble-protocol.md](ble-protocol.md#trip-meter-v2). |
+| Trip meter (logger screen) | Logged track rows of the trip under way (see [Trips](#trips)) | Kept in NVS across switch-offs: the figures so far plus a fresh meter over this boot's rows. |
+| Home geofence (`src/geofence.cpp`) | Every logged track row | A separate meter that only says whether a point completed a real move, for leaving home. |
 | Today's distance (console `status`) | Today's logged track rows | A fresh meter each local day, so a move across midnight starts again in the new day. |
 | Log rule | Every good fix, about once a second | A separate meter, used only to decide what to log (below). It isn't shown anywhere. |
 
 The app should compute its figures from the logged rows, the same way as the trip meter: one meter over the rows in time order, starting a new segment at the first row it uses.
+
+## Trips
+
+What the logger's screen calls a trip, and how the app splits trips, so the two agree.
+
+**With a home set** (Menu > Home in the app; the logger gets it at the next sync, `SET_HOME` in [ble-protocol.md](ble-protocol.md#home)), a trip is the time outside a circle round home, 100 m radius to start (`FENCE_*` in `config.h`):
+
+| Step | Rule |
+|---|---|
+| Which fixes | Logged track rows with HDOP ≤ 5 only. Worse ones are ignored by the fence. |
+| Leaving | Every good fix more than `FENCE_MARGIN_M` (100 m) past the circle's edge for `FENCE_LEAVE_S` (120 s), and the movement rule counting a real move meanwhile. GPS through a window wanders up to about 100 m but never counts as a move, so an indoor logger never starts a trip. The trip starts at the first fix out there. |
+| Getting back | Every good fix inside the circle for `FENCE_RETURN_S` (900 s). The trip ends at the first fix back inside. This survives a switch-off: the next switch-on's first fix at home ends it at the right time. |
+| Logged | `trip_start` and `trip_end` events, timed when it left and got back, and a `home` event each time the home changes ([data-format.md](data-format.md)). |
+| Screen | Away: the trip under way, from zero. At home: the last trip, titled "Last trip". |
+| App | Splits trips at the logger's `trip_start` and `trip_end` events. Records while at home belong to no trip. |
+
+**With no home**, the logger's trip is the local calendar day (from zero with the first row or catch of a new day), and the app splits trips at gaps of more than 45 minutes, as before. Before the first `home` event and after one that clears it (`none`), the app uses the gaps.
 
 ## Logging
 

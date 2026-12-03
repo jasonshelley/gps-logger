@@ -298,7 +298,15 @@ class Repository {
   Future<Set<int>> rebuildTrips() async {
     final rows = await db.rawQuery(
         'SELECT t FROM points UNION ALL SELECT t FROM catches WHERE t IS NOT NULL ORDER BY t');
-    final windows = splitIntoTrips([for (final r in rows) r['t'] as int]);
+    // The logger's home geofence events, when it has a home (docs/metrics.md, "Trips").
+    final fence = <FenceEvent>[
+      for (final r in await db.query('events',
+          columns: ['t', 'type', 'detail'],
+          where: "type IN ('home', 'trip_start', 'trip_end') AND t IS NOT NULL"))
+        if (FenceEvent.kindOf(r['type'] as String, r['detail'] as String) case final k?)
+          FenceEvent(r['t'] as int, k),
+    ];
+    final windows = splitTripsWithFence([for (final r in rows) r['t'] as int], fence);
     final existing = {
       for (final r in await db.query('trips', columns: ['id', 'end_t'])) r['id'] as int: r['end_t'] as int
     };
@@ -426,6 +434,51 @@ class Repository {
     } else {
       await ex.insert('settings', {'key': key, 'value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
     }
+  }
+
+  // --- Home geofence (docs/metrics.md, "Trips") ----------------------------
+  //
+  // The phone owns the home; the logger gets it at the next sync and works out
+  // trips with it. 'home' is what's set, 'home_pending' the same until the
+  // logger has it.
+
+  static const _homeKey = 'home';
+  static const _homePendingKey = 'home_pending';
+
+  /// The home set on this phone, or null if none.
+  Future<HomeSetting?> home() async {
+    final raw = await _setting(_homeKey);
+    if (raw == null) return null;
+    final h = HomeSetting.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    return h.set ? h : null;
+  }
+
+  /// Sets the home, or clears it with null. The logger gets it at the next sync.
+  Future<void> setHome(HomeSetting? h) async {
+    final v = jsonEncode((h ?? const HomeSetting.cleared()).toJson());
+    await db.transaction((txn) async {
+      await _setSetting(txn, _homeKey, v);
+      await _setSetting(txn, _homePendingKey, v);
+    });
+    _notify();
+  }
+
+  /// Where the logger last logged a point, as (lat, lon), or null if never.
+  Future<(double, double)?> lastPosition() async {
+    final r = await db.query('points', columns: ['lat', 'lon'], orderBy: 't DESC', limit: 1);
+    return r.isEmpty ? null : (r.first['lat'] as double, r.first['lon'] as double);
+  }
+
+  /// A home change the logger doesn't have yet.
+  Future<HomeSetting?> homePending() async {
+    final raw = await _setting(_homePendingKey);
+    return raw == null ? null : HomeSetting.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  /// The logger took [h]. A newer change made meanwhile stays pending.
+  Future<void> homeDelivered(HomeSetting h) async {
+    final raw = await _setting(_homePendingKey);
+    if (raw == jsonEncode(h.toJson())) await _setSetting(db, _homePendingKey, null);
   }
 
   // --- App updates (lib/update/app_update.dart) ---------------------------
@@ -926,3 +979,29 @@ class SyncedChanges {
   final int undoneCatches;
   final Set<int> tripIds;
 }
+
+/// The home geofence: a centre and a radius in metres.
+class HomeSetting {
+  const HomeSetting({required this.lat, required this.lon, this.radiusM = defaultHomeRadiusM}) : set = true;
+  const HomeSetting.cleared()
+      : set = false,
+        lat = 0,
+        lon = 0,
+        radiusM = 0;
+
+  final bool set;
+  final double lat;
+  final double lon;
+  final int radiusM;
+
+  static HomeSetting fromJson(Map<String, dynamic> j) => j['set'] == true
+      ? HomeSetting(
+          lat: (j['lat'] as num).toDouble(), lon: (j['lon'] as num).toDouble(), radiusM: (j['r'] as num).toInt())
+      : const HomeSetting.cleared();
+
+  Map<String, Object> toJson() => set ? {'set': true, 'lat': lat, 'lon': lon, 'r': radiusM} : {'set': false};
+}
+
+/// The fence's starting radius (FENCE_DEFAULT_RADIUS_M on the logger). A trip
+/// starts 100 m past it, after 2 minutes out there.
+const int defaultHomeRadiusM = 100;

@@ -245,6 +245,7 @@ class SyncController extends ChangeNotifier {
       _set(SyncPhase.checking);
       await _checkFirmware(session);
       await _syncAnglers(session);
+      await _syncHome(session);
       if (_cancelled) return;
       streams = await session.status();
       totalBytes = streams.fold(0, (a, s) => a + s.unsynced);
@@ -353,6 +354,20 @@ class SyncController extends ChangeNotifier {
       anglers = AnglersOutcome.failed;
       anglersError = _friendly(e, 'Couldn\'t set the anglers');
       debugPrint('[sync] anglers: $anglersError');
+    }
+  }
+
+  /// Sends a home set or changed on this phone. Never fails the sync: one
+  /// that can't be sent (older firmware) stays queued for the next sync.
+  Future<void> _syncHome(LoggerSession session) async {
+    try {
+      final pending = await repo.homePending();
+      if (pending == null) return;
+      await session.setHome(pending.lat, pending.lon, pending.set ? pending.radiusM : 0);
+      await repo.homeDelivered(pending);
+    } catch (e) {
+      if (e is TransferException && e.loggerError == null) rethrow; // the link, not the home
+      debugPrint('[sync] home: ${_friendly(e, 'Couldn\'t set the home')}');
     }
   }
 

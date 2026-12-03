@@ -379,6 +379,15 @@ class LoggerSession {
     }
   }
 
+  /// The logger's home geofence.
+  Future<HomeEvent> home() async => await _request(
+      encodeGetHome(), (e) => e is HomeEvent, const Duration(seconds: 10), 'the logger\'s home') as HomeEvent;
+
+  /// Sets the logger's home geofence, or clears it with [radiusM] 0.
+  Future<HomeEvent> setHome(double lat, double lon, int radiusM) async => await _request(
+      encodeSetHome(lat, lon, radiusM), (e) => e is HomeEvent, const Duration(seconds: 10),
+      'the logger to save the home') as HomeEvent;
+
   // ---- Firmware updates (docs/ble-protocol.md, "Firmware updates") ----
 
   /// The running firmware's build, version and last update result.

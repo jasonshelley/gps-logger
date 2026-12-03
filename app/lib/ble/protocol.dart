@@ -36,6 +36,8 @@ abstract final class Cmd {
   static const fetch = 0x13;
   static const info = 0x14;
   static const setPerson = 0x15;
+  static const getHome = 0x16;
+  static const setHome = 0x17;
   static const fwInfo = 0x20;
   static const otaBegin = 0x21;
   static const otaData = 0x22;
@@ -58,6 +60,7 @@ abstract final class Evt {
   static const otaReady = 0x95;
   static const otaAck = 0x96;
   static const otaDone = 0x97;
+  static const home = 0x98;
   static const error = 0xEE;
 }
 
@@ -98,6 +101,8 @@ String describeLoggerError(int code, String text) {
       return 'The logger didn\'t get this phone\'s id';
     case 13:
       return 'The logger was expecting a different acknowledgement';
+    case 14:
+      return 'The logger refused the home (not a real place, or the radius isn\'t 20 to 5000 m)';
     case 20:
       return 'The logger\'s battery is too low to update. Charge it or plug it into USB';
     case 21:
@@ -174,6 +179,18 @@ Uint8List encodeSetPerson(int index, int count, int colour, int personId, String
 }
 
 Uint8List encodeFwInfo() => Uint8List.fromList([Cmd.fwInfo]);
+Uint8List encodeGetHome() => Uint8List.fromList([Cmd.getHome]);
+
+/// SET_HOME: the home geofence's centre and radius. A radius of 0 clears it.
+Uint8List encodeSetHome(double lat, double lon, int radiusM) {
+  final b = Uint8List(11);
+  b[0] = Cmd.setHome;
+  final d = ByteData.sublistView(b);
+  d.setInt32(1, (lat * 1e7).round(), Endian.little);
+  d.setInt32(5, (lon * 1e7).round(), Endian.little);
+  d.setUint16(9, radiusM, Endian.little);
+  return b;
+}
 
 /// OTA_BEGIN: an image of [size] bytes with build number [build].
 /// [allowOlder] lets the logger take a build no newer than its own (a rollback).
@@ -307,6 +324,18 @@ class PersonEvent extends LoggerEvent {
   final int catches;
   final int personId;
   final String name;
+}
+
+/// The logger's home geofence (HOME).
+class HomeEvent extends LoggerEvent {
+  const HomeEvent({required this.set, required this.lat, required this.lon, required this.radiusM, required this.away});
+  final bool set;
+  final double lat;
+  final double lon;
+  final int radiusM;
+
+  /// A trip is under way (it's outside the fence).
+  final bool away;
 }
 
 /// What the logger's last firmware update did (FW_INFO).
@@ -464,6 +493,15 @@ LoggerEvent decodeEvent(Uint8List b) {
       return OtaAckEvent(u32(1));
     case Evt.otaDone:
       return const OtaDoneEvent();
+    case Evt.home:
+      need(13);
+      return HomeEvent(
+        set: b[1] != 0,
+        lat: d.getInt32(2, Endian.little) / 1e7,
+        lon: d.getInt32(6, Endian.little) / 1e7,
+        radiusM: u16(10),
+        away: b[12] != 0,
+      );
     case Evt.error:
       need(2);
       return ErrorEvent(b[1], _text(b, 2));

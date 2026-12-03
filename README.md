@@ -164,7 +164,12 @@ A catch press shows a banner in the angler's colour with their new count and the
 
 ### Trip meter
 
-The screen's trip is **the day**: it starts from zero with the first track point or catch of a new local day, and carries on through any switch-offs and Transfer mode on the same day. A trip that runs past midnight starts again at midnight. Until the GPS has given the time after switching on, the screen carries on with the saved trip.
+The screen's trip depends on whether a **home** is set (Catch Log > Menu > Home: tap the map at the ramp or marina; the logger gets it at the next sync):
+
+- **With a home**, a trip is the time away from it. It starts once the logger has been more than 100 m past the home circle (100 m radius to start) for 2 minutes and has really moved, and ends 15 minutes after it's back inside. Poor fixes are ignored, so a logger indoors by a window never starts a trip. At home the card says **Last trip** and keeps showing it until the next one starts. See [docs/metrics.md](docs/metrics.md#trips).
+- **With no home**, the trip is the day: it starts from zero with the first track point or catch of a new local day.
+
+Either way it carries on through switch-offs and Transfer mode.
 
 The trip is kept on the logger itself (NVS): catches are saved as they happen, and distance and time on the water every 5 minutes and when it switches off, so pulling the power costs at most a few minutes of distance. Undo works on catches since the last switch-on; earlier ones still count but can't be undone from the logger. The logger needs nothing from the app for this; the app works out trips, totals and tracks for itself from the data on the card.
 
@@ -271,7 +276,8 @@ src/track_logger.*      log rule; track, events and power rows; safe shutdown
 src/datalog.*           data streams: per-stream daily files, row-at-a-time writes, boot number
 src/rowcheck.*          stream file paths and the per-row check (pure, unit tested)
 src/migrate.*           one-off copy of the old gps*.csv logs into the streams
-src/trip_meter.*        the screen's trip: the local day, kept in NVS
+src/trip_meter.*        the screen's trip: time away from home (or the day), kept in NVS
+src/geofence.*          the home geofence: when a trip starts and ends
 src/move_meter.*        movement rule: distance moved and time on the water (docs/metrics.md)
 src/log_reader.*        reads the old gps*.csv rows (for the migration)
 src/storage.*           SD mount/retry, listing
