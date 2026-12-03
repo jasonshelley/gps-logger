@@ -261,15 +261,15 @@ static void buildLogger() {
   // (battery_gauge.h).
   lv_obj_t* batt = makeCard(s_loggerBox, kCardX, 278, kCardW, 32);
   s_battBar = lv_bar_create(batt);
-  lv_obj_set_size(s_battBar, 40, 14);
-  lv_obj_align(s_battBar, LV_ALIGN_LEFT_MID, 10, 0);
+  lv_obj_set_size(s_battBar, 28, 14);
+  lv_obj_align(s_battBar, LV_ALIGN_LEFT_MID, 8, 0);
   lv_bar_set_range(s_battBar, 0, 100);
   lv_obj_set_style_radius(s_battBar, 3, LV_PART_MAIN);
   lv_obj_set_style_radius(s_battBar, 2, LV_PART_INDICATOR);
   lv_obj_set_style_bg_color(s_battBar, lv_color_hex(0x3A3A3A), LV_PART_MAIN);
   lv_obj_set_style_bg_color(s_battBar, palette(LV_PALETTE_GREEN), LV_PART_INDICATOR);
-  s_battLabel = makeLabel(batt, &lv_font_montserrat_16, LV_ALIGN_LEFT_MID, 58, 0, "--");
-  s_battLeft = makeLabel(batt, &lv_font_montserrat_14, LV_ALIGN_RIGHT_MID, -10, 0, "");
+  s_battLabel = makeLabel(batt, &lv_font_montserrat_16, LV_ALIGN_LEFT_MID, 42, 0, "--");
+  s_battLeft = makeLabel(batt, &lv_font_montserrat_14, LV_ALIGN_RIGHT_MID, -8, 0, "");
 
   // Catch banner, hidden until a button is pressed. It covers the catches and trip cards.
   s_banner = lv_obj_create(s_loggerBox);
@@ -510,14 +510,28 @@ void refreshLogger(uint32_t nowMs, bool) {
       lv_obj_set_style_bg_color(s_battBar, barColour, LV_PART_INDICATOR);
   }
   // Without the bar, the label moves left into its place.
-  lv_coord_t labelX = onBattery ? 58 : 10;
+  lv_coord_t labelX = onBattery ? 42 : 8;
   if (lv_obj_get_x_aligned(s_battLabel) != labelX) lv_obj_align(s_battLabel, LV_ALIGN_LEFT_MID, labelX, 0);
+  // Time left, right-aligned. It must never run into the percentage (on the
+  // board "32%" and "29 h left" overlapped): if "left" doesn't fit it's
+  // dropped, and if the hours still don't fit they aren't shown.
+  buf[0] = 0;
   if (onBattery && level.known) {
     float h = level.hoursLeft;
-    if (h >= 10) snprintf(buf, sizeof(buf), "%s%.0f h left", level.rough ? "~" : "", h);
-    else snprintf(buf, sizeof(buf), "%s%.1f h left", level.rough ? "~" : "", h);
-  } else {
-    buf[0] = 0;
+    const char* tilde = level.rough ? "~" : "";
+    if (h >= 999) snprintf(buf, sizeof(buf), "%s999+ h left", tilde);
+    else if (h >= 10) snprintf(buf, sizeof(buf), "%s%.0f h left", tilde, h);
+    else snprintf(buf, sizeof(buf), "%s%.1f h left", tilde, h);
+    const lv_font_t* font = &lv_font_montserrat_14;
+    const lv_font_t* pctFont = &lv_font_montserrat_16;
+    const char* pctText = lv_label_get_text(s_battLabel);
+    lv_coord_t pctRight = labelX + lv_txt_get_width(pctText, strlen(pctText), pctFont, 0, LV_TEXT_FLAG_NONE);
+    lv_coord_t room = (LCD_WIDTH - 6 - 2 * 7) - 8 - pctRight - 8;  // card width, right margin, gap
+    if (lv_txt_get_width(buf, strlen(buf), font, 0, LV_TEXT_FLAG_NONE) > room) {
+      char* word = strstr(buf, " left");
+      if (word) *word = 0;
+      if (lv_txt_get_width(buf, strlen(buf), font, 0, LV_TEXT_FLAG_NONE) > room) buf[0] = 0;
+    }
   }
   setText(s_battLeft, buf);
   setTextColour(s_battLeft, battColour);
