@@ -5,6 +5,7 @@
 #include <SD.h>
 #include <freertos/queue.h>
 
+#include <math.h>
 #include <vector>
 
 #include "anglers.h"
@@ -12,10 +13,12 @@
 #include "config.h"
 #include "crc32.h"
 #include "datalog.h"
+#include "home_area.h"
 #include "fw_version.h"
 #include "ota.h"
 #include "storage.h"
 #include "syncstore.h"
+#include "track_logger.h"
 #include "trip_meter.h"
 
 namespace bletx {
@@ -41,6 +44,8 @@ enum : uint8_t {
   CMD_FETCH = 0x13,        // streams:u8 from_day:u32 to_day:u32
   CMD_INFO = 0x14,
   CMD_SET_PERSON = 0x15,   // index:u8 count:u8 colour:u8 person_id:u16 name
+  CMD_GET_HOME = 0x16,
+  CMD_SET_HOME = 0x17,     // lat:i32 lng:i32 (1e-7 degrees) radius_m:u16; lat = lng = 0 clears it
   CMD_FW_INFO = 0x20,
   CMD_OTA_BEGIN = 0x21,    // size:u32 build:u32 flags:u8 (bit 0: allow an older build)
   CMD_OTA_DATA = 0x22,     // offset:u32 then bytes
@@ -62,6 +67,7 @@ enum : uint8_t {
   EVT_OTA_READY = 0x95,    // chunk:u16 window:u16
   EVT_OTA_ACK = 0x96,      // received:u32
   EVT_OTA_DONE = 0x97,     // none: the logger restarts into the new firmware
+  EVT_HOME = 0x98,         // set:u8 lat:i32 lng:i32 radius_m:u16 where:u8 (0 home, 1 away, 2 unknown)
   EVT_ERROR = 0xEE,
 };
 
@@ -75,6 +81,7 @@ enum : uint8_t {
   ERR_BAD_ANGLERS = 11,
   ERR_NO_PHONE_ID = 12,    // SYNC, ACK or FETCH before a HELLO with a phone id
   ERR_NOT_SENT = 13,       // ACK for something that isn't the piece just sent
+  ERR_BAD_HOME = 14,       // SET_HOME with a latitude or longitude out of range
 };
 
 // Commands are short, except OTA_DATA, which fills a write at the MTU of 247.
@@ -400,6 +407,38 @@ static void handleInfo() {
   sendEvent(buf, 14 + n);
 }
 
+// ---- Home area ----
+
+static void sendHome() {
+  const home::Area& a = home::get();
+  uint8_t buf[13];
+  buf[0] = EVT_HOME;
+  buf[1] = a.set ? 1 : 0;
+  put32(buf + 2, (uint32_t)(int32_t)lround(a.lat * 1e7));
+  put32(buf + 6, (uint32_t)(int32_t)lround(a.lng * 1e7));
+  put16(buf + 10, a.radiusM);
+  buf[12] = (uint8_t)home::where(millis());
+  sendEvent(buf, sizeof(buf));
+}
+
+// SET_HOME lat:i32 lng:i32 radius_m:u16 -> HOME, or ERROR.
+static void handleSetHome(const uint8_t* arg, size_t len) {
+  if (len < 10) return sendError(ERR_BAD_LENGTH, "SET_HOME needs lat, lng, radius");
+  int32_t lat = (int32_t)get32(arg), lng = (int32_t)get32(arg + 4);
+  uint16_t radius = get16(arg + 8);
+  bool ok;
+  if (lat == 0 && lng == 0) {
+    ok = home::clear();
+  } else {
+    if (lat < -900000000 || lat > 900000000 || lng < -1800000000 || lng > 1800000000)
+      return sendError(ERR_BAD_HOME, "Latitude or longitude out of range");
+    ok = home::set(lat / 1e7, lng / 1e7, radius);
+  }
+  if (!ok) return sendError(ERR_SD, "Couldn't save the home area");
+  tracklog::logEvent("home", home::get().set ? "set" : "cleared", millis());
+  sendHome();
+}
+
 // ---- Anglers ----
 
 static bool s_anglersChanged = false;
@@ -587,6 +626,10 @@ static void handleCommand(const Cmd& c) {
       return handleSetAngler(arg, argLen, false);
     case CMD_SET_PERSON:
       return handleSetAngler(arg, argLen, true);
+    case CMD_GET_HOME:
+      return sendHome();
+    case CMD_SET_HOME:
+      return handleSetHome(arg, argLen);
     case CMD_FW_INFO:
       return handleFwInfo();
     case CMD_OTA_BEGIN:

@@ -40,6 +40,8 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x13` | FETCH | `streams:u8` (bit mask), `from_day:u32`, `to_day:u32` | FETCHED |
 | `0x14` | INFO | none | INFO |
 | `0x15` | SET_PERSON | `index:u8`, `count:u8`, `colour:u8`, `person_id:u16`, `name` | nothing until the last one; then one PERSON per angler, or ERROR |
+| `0x16` | GET_HOME | none | HOME |
+| `0x17` | SET_HOME | `lat:i32`, `lng:i32` (both in 1e-7 degrees), `radius_m:u16` (0 = 500 m). Lat and lng both 0 forget the home area | HOME, or ERROR 14 / 5 |
 | `0x20` | FW_INFO | none | FW_INFO |
 | `0x21` | OTA_BEGIN | `size:u32`, `build:u32`, `flags:u8` (bit 0: allow an older build) | OTA_READY, or ERROR. See [Firmware updates](#firmware-updates) |
 | `0x22` | OTA_DATA | `offset:u32`, then bytes | OTA_ACK every 2048 bytes and at the end, or ERROR |
@@ -64,6 +66,7 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x95` | OTA_READY | `chunk:u16` (data bytes per OTA_DATA), `window:u16` (bytes the phone may send ahead of the last OTA_ACK) |
 | `0x96` | OTA_ACK | `received:u32` |
 | `0x97` | OTA_DONE | none: the update checked out and is installed; the logger restarts about 1.5 s later |
+| `0x98` | HOME | `set:u8` (0 = no home area), `lat:i32`, `lng:i32`, `radius_m:u16`, `where:u8` (0 home, 1 away, 2 unknown: no fix since power-on) |
 | `0x93` | PERSON | `index:u8`, `count:u8`, `buttons:u8`, `colour:u8`, `catches:u16`, `person_id:u16`, `name`. At most 21 bytes |
 | `0xEE` | ERROR | `code:u8`, then a short ASCII message |
 
@@ -80,6 +83,7 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | 11 | SET_ANGLER or SET_PERSON with a bad name or colour, a count outside 1–4, an index out of order, two anglers with the same name, or two with the same person id. Nothing changed; start again at index 0 |
 | 12 | SYNC, ACK or FETCH before a HELLO with a phone id |
 | 13 | ACK for something other than the piece just sent |
+| 14 | SET_HOME with a latitude or longitude out of range |
 | 20 | OTA_BEGIN: on battery below 3.7 V |
 | 21 | OTA_BEGIN: bigger than the update slot |
 | 22 | OTA_BEGIN: build not newer than the running one, and flag bit 0 not set |
