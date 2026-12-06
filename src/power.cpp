@@ -19,11 +19,12 @@
 namespace power {
 
 // Any button turns the logger on: the power button and the catch buttons.
-static constexpr uint8_t kWakePins[] = {PIN_POWER_BUTTON, ANGLER_BUTTON_PINS};
-static constexpr int kWakeCount = sizeof(kWakePins) / sizeof(kWakePins[0]);
+static constexpr uint8_t kCatchPins[] = ANGLER_BUTTON_PINS;
+static constexpr int kWakeCount = 1 + sizeof(kCatchPins) / sizeof(kCatchPins[0]);
+static constexpr uint8_t wakePin(int i) { return i == 0 ? PIN_POWER_BUTTON : kCatchPins[i - 1]; }
 
-static constexpr bool allLp(const uint8_t* p, int n) { return n == 0 || (p[0] <= 7 && allLp(p + 1, n - 1)); }
-static_assert(allLp(kWakePins, kWakeCount), "deep-sleep wake needs LP GPIOs (0-7) on the ESP32-C6");
+static constexpr bool allLp(int i = 0) { return i == kWakeCount || (wakePin(i) <= 7 && allLp(i + 1)); }
+static_assert(allLp(), "deep-sleep wake needs LP GPIOs (0-7) on the ESP32-C6");
 
 // A button stuck down (squashed in a bag) would wake the chip again at once.
 // While it's down, sleep on a timer instead and look again this often.
@@ -32,12 +33,12 @@ static const uint64_t kStuckRecheckUs = 60ULL * 1000 * 1000;
 static bool s_wokeByButton = false;
 
 static void wakePinsAsInputs() {
-  for (int i = 0; i < kWakeCount; i++) pinMode(kWakePins[i], INPUT_PULLUP);
+  for (int i = 0; i < kWakeCount; i++) pinMode(wakePin(i), INPUT_PULLUP);
 }
 
 static bool anyWakeButtonDown() {
   for (int i = 0; i < kWakeCount; i++)
-    if (digitalRead(kWakePins[i]) == LOW) return true;
+    if (digitalRead(wakePin(i)) == LOW) return true;
   return false;
 }
 
@@ -92,10 +93,10 @@ static void releaseHeldPins() {
     // The buttons' pull-ups have to stay on in deep sleep, so they're set on the LP pins.
     uint64_t mask = 0;
     for (int i = 0; i < kWakeCount; i++) {
-      gpio_num_t pin = (gpio_num_t)kWakePins[i];
+      gpio_num_t pin = (gpio_num_t)wakePin(i);
       rtc_gpio_pullup_en(pin);
       rtc_gpio_pulldown_dis(pin);
-      mask |= 1ULL << kWakePins[i];
+      mask |= 1ULL << wakePin(i);
     }
 #if SOC_PM_SUPPORT_RTC_PERIPH_PD
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
@@ -121,7 +122,7 @@ void checkWake() {
   esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
   if (cause != ESP_SLEEP_WAKEUP_EXT1 && cause != ESP_SLEEP_WAKEUP_TIMER) return;  // power-up or reset
 
-  for (int i = 0; i < kWakeCount; i++) rtc_gpio_deinit((gpio_num_t)kWakePins[i]);  // back to plain GPIOs
+  for (int i = 0; i < kWakeCount; i++) rtc_gpio_deinit((gpio_num_t)wakePin(i));  // back to plain GPIOs
   wakePinsAsInputs();
   delay(2);
   if (cause == ESP_SLEEP_WAKEUP_TIMER) sleepNow();  // the stuck-button check: still off
