@@ -379,6 +379,14 @@ class LoggerSession {
     }
   }
 
+  /// Sets (or with [clear], forgets) the logger's home area. Firmware from
+  /// before the home area answers ERROR 1 (unknown command).
+  Future<HomeEvent> setHome(double lat, double lng, int radiusM, {bool clear = false}) async {
+    final e = await _request(encodeSetHome(lat, lng, radiusM, clear: clear),
+        (e) => e is HomeEvent, const Duration(seconds: 10), 'the logger to save its home');
+    return e as HomeEvent;
+  }
+
   // ---- Firmware updates (docs/ble-protocol.md, "Firmware updates") ----
 
   /// The running firmware's build, version and last update result.

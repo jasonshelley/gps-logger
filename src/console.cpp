@@ -9,6 +9,7 @@
 #include "config.h"
 #include "datalog.h"
 #include "gps.h"
+#include "home_area.h"
 #include "lvgl_port.h"
 #include "storage.h"
 #include "track_logger.h"
@@ -22,6 +23,48 @@ static size_t s_len = 0;
 static bool s_overflow = false;
 static bool s_awaitConfirmRmAll = false;
 static bool s_awaitConfirmErase = false;
+
+static void printHome() {
+  const home::Area& a = home::get();
+  home::Where w = home::where(millis());
+  if (!a.set) {
+    Serial.printf("Home area not set (now: %s)\n", home::whereName(w));
+    return;
+  }
+  Serial.printf("Home %.7f,%.7f radius %u m (now: %s", a.lat, a.lng, a.radiusM, home::whereName(w));
+  const GoodFix& f = gpsrx::lastGoodFix();
+  if (f.valid && f.atMs) Serial.printf(", %.0f m away", home::distanceM(f.lat, f.lng, a.lat, a.lng));
+  Serial.println(")");
+}
+
+static void cmdHome(char* args) {
+  char* t[3] = {nullptr, nullptr, nullptr};
+  int n = 0;
+  for (char* p = strtok(args, " \t"); p && n < 3; p = strtok(nullptr, " \t")) t[n++] = p;
+  if (n == 0) return printHome();
+  bool ok;
+  if (!strcmp(t[0], "clear")) {
+    ok = home::clear();
+  } else if (!strcmp(t[0], "here")) {
+    const GoodFix& f = gpsrx::lastGoodFix();
+    if (!f.valid || !f.atMs || millis() - f.atMs > LOCK_TIMEOUT_MS) {
+      Serial.println("No GPS fix right now");
+      return;
+    }
+    ok = home::set(f.lat, f.lng, n >= 2 ? (uint16_t)atoi(t[1]) : 0);
+  } else if (n >= 2) {
+    ok = home::set(atof(t[0]), atof(t[1]), n >= 3 ? (uint16_t)atoi(t[2]) : 0);
+  } else {
+    Serial.println("Usage: home | home here [radius_m] | home <lat> <lng> [radius_m] | home clear");
+    return;
+  }
+  if (!ok) {
+    Serial.println("Couldn't set the home area (bad position, or the card)");
+    return;
+  }
+  tracklog::logEvent("home", home::get().set ? "set" : "cleared", millis());
+  printHome();
+}
 
 static void printHelp() {
   Serial.println(
@@ -37,6 +80,9 @@ static void printHelp() {
       "  erase-logs           bench only: delete all logged data (/data and /legacy) (asks first)\n"
       "  df                   card size and free space\n"
       "  gps on|off           bench only: switch the GPS's power (to measure its current)\n"
+      "  home                 the home area, and whether the logger is in it\n"
+      "  home here [radius_m] set home to the current fix (radius default 500 m)\n"
+      "  home <lat> <lng> [radius_m]  set home to a point; 'home clear' forgets it\n"
       "  anglers              list the anglers (button order) and their catches this trip\n"
       "  anglers <name,colour> ...  set 1-4 anglers, e.g. anglers Jase,blue Matt,orange\n"
       "                       (names without spaces here; colours: blue orange green purple teal pink)\n"
@@ -262,6 +308,12 @@ static void runLine(char* line) {
     s_awaitConfirmRmAll = false;
     if (strcmp(line, "yes") == 0) rmAll();
     else Serial.println("Cancelled");
+    return;
+  }
+
+  // "home" takes up to three arguments.
+  if (!strncmp(line, "home", 4) && (line[4] == 0 || line[4] == ' ')) {
+    cmdHome(line + 4);
     return;
   }
 

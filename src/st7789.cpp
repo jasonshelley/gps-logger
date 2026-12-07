@@ -61,7 +61,10 @@ void lcdSetBacklight(uint8_t percent) {
   ledcWrite(PIN_LCD_BL, (uint32_t)percent * 10);
 }
 
+static bool s_awake = false;  // lcdInit() has run since the last lcdSleep()
+
 void lcdSleep() {
+  s_awake = false;
   writeCommand(0x28);  // display off
   writeCommand(0x10);  // sleep in: the panel draws a few microamps
   delay(5);
@@ -69,6 +72,10 @@ void lcdSleep() {
 }
 
 void lcdInit() {
+  // Already awake (power::checkWake() started it for the power-on bar): leave
+  // the panel as it is rather than reset it and blank the bar.
+  if (s_awake) return;
+  s_awake = true;
   pinMode(PIN_LCD_CS, OUTPUT);
   pinMode(PIN_LCD_DC, OUTPUT);
   pinMode(PIN_LCD_RST, OUTPUT);

@@ -45,7 +45,7 @@ All three buttons are active low: wire each between its GPIO and GND. The intern
 |---|---|---|---|---|
 | Catch button 1 (green) | **2** | B | IO2 | button → GND |
 | Catch button 2 (yellow) | **1** | B | IO1 | button → GND |
-| Power button (red) | **3** | B | IO3 | button → GND. Hold 3 s = off, press = on (see Power below) |
+| Power button (red) | **3** | B | IO3 | button → GND. Hold 3 s = off, hold 1 s = on (any button turns it on; see Power below) |
 | Ground | – | B | GND | GPS GND, and the common side of all three buttons |
 | GPS power | – | B | 3V3 | BC327 emitter; its collector goes to GPS VCC |
 | GPS power switch | **23** | A | IO23 | 1k to the BC327 base, with 10k from base to 3V3 (see docs/battery-poc.md) |
@@ -184,9 +184,10 @@ The trip lives in RAM only: nothing is saved or rebuilt from the card.
 The logger is meant to stay connected to its battery, and the power button turns it on and off:
 
 - **Off:** hold the power button for 3 s. The screen says "Switching off", and the logger writes a `power_off` event, cuts the GPS's power (the transistor switch on GPIO 23), puts the screen to sleep and goes into deep sleep. Estimated draw switched off: 0.5–2.5 mA.
-- **On:** press and hold the power button for about a second. A shorter knock wakes the chip for a moment and it goes straight back to sleep. Plugging in the battery also turns it on.
+- **On:** hold any button (red, green or yellow) for about a second. The screen lights straight away with a green bar that fills while you hold; when it's full the logger is on. Let go sooner (a knock in a bag) and it goes back to sleep. Holding a catch button to turn on doesn't log a catch. Plugging in the battery also turns it on.
 - **A short press** while it's on does what a BOOT press does: brightens the screen and shows the details page.
-- **Auto-off:** on battery, with no movement, no button press and no phone for 2 hours (`AUTO_OFF_MS`), it switches itself off. For the last minute the screen counts down; the power button, or any button, keeps it on.
+- **Auto-off:** only at home. Inside the home area, on battery, with no movement, no button press and no phone for 1 hour (`AUTO_OFF_MS`), it switches itself off. Outside the home area it never does, and the hour starts when it gets home. With no GPS fix since it was turned on (indoors) it counts as home. For the last minute the screen counts down; any button keeps it on.
+- **Home area:** a point and a radius (default 500 m) in `/home.txt` on the card, set by the app (Bluetooth `SET_HOME`) or the console (`home here`). With no home area set, a GPS fix in the last 10 minutes counts as away, so it stays on outdoors and only switches off once it's been indoors a while.
 - **Low battery:** below `BATT_SHUTDOWN_MV` it switches off the same way (off, 0, for now). Turned on with a flat battery, it shows "Battery flat" and goes back to sleep.
 
 Transfer mode goes back to Logging by itself after 10 minutes with no phone connected (`TRANSFER_IDLE_MS`), so a logger left in Transfer doesn't miss a day's fishing.

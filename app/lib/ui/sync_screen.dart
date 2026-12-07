@@ -469,6 +469,8 @@ class _Done extends StatelessWidget {
       if (sync.anglers == AnglersOutcome.sent) 'The logger has your new anglers.',
       if (sync.anglers == AnglersOutcome.failed)
         'The anglers didn\'t reach the logger (${sync.anglersError}). They\'re kept for the next sync.',
+      if (sync.homeSent) 'The logger has its new home area.',
+      if (sync.homeError != null) 'The home area didn\'t reach the logger. ${sync.homeError}',
       if (s.undatedCatches > 0)
         '${s.undatedCatches} ${s.undatedCatches == 1 ? 'catch was' : 'catches were'} logged before the GPS had the time.',
       if (s.undoneCatches > 0) '${s.undoneCatches} ${s.undoneCatches == 1 ? 'catch was' : 'catches were'} undone on the logger.',

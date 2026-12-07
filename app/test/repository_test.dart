@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:catch_log/core/crc32.dart';
 import 'package:catch_log/data/database.dart';
+import 'package:catch_log/ble/protocol.dart';
 import 'package:catch_log/data/repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -26,6 +27,21 @@ void main() {
     final bytes = File('test/fixtures/$name').readAsBytesSync();
     return repo.importLog(name, bytes, Crc32.of(bytes));
   }
+
+  test('the logger home waits for a sync, then takes the logger\'s answer', () async {
+    expect(await repo.loggerHome(), isNull);
+    expect(await repo.loggerHomePending(), isFalse);
+    await repo.setLoggerHome(const LoggerHome(-33.85, 151.21, 500));
+    expect(await repo.loggerHomePending(), isTrue);
+    expect((await repo.loggerHome())!.radiusM, 500);
+    await repo.loggerHomeFromLogger(
+        const HomeEvent(set: true, lat: -33.85, lng: 151.21, radiusM: 500, where: HomeWhere.home));
+    expect(await repo.loggerHomePending(), isFalse);
+    expect((await repo.loggerHome())!.lat, -33.85);
+    await repo.setLoggerHome(null);
+    expect(await repo.loggerHomePending(), isTrue);
+    expect(await repo.loggerHome(), isNull);
+  });
 
   test('importing builds trips, keeps the raw file, and is idempotent', () async {
     final r = await import('gps20261108.csv');

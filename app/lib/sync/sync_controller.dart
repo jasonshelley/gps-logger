@@ -73,6 +73,8 @@ class SyncController extends ChangeNotifier {
   SyncSummary summary = SyncSummary();
   AnglersOutcome anglers = AnglersOutcome.none;
   String? anglersError;
+  bool homeSent = false; // a home area change went to the logger this sync
+  String? homeError;
   DateTime? _transferStart;
 
   /// The logger's firmware, read at the start of the sync (null if its
@@ -120,6 +122,8 @@ class SyncController extends ChangeNotifier {
     summary = SyncSummary();
     anglers = AnglersOutcome.none;
     anglersError = null;
+    homeSent = false;
+    homeError = null;
     streams = [];
     totalBytes = 0;
     receivedBytes = 0;
@@ -245,6 +249,7 @@ class SyncController extends ChangeNotifier {
       _set(SyncPhase.checking);
       await _checkFirmware(session);
       await _syncAnglers(session);
+      await _syncHome(session);
       if (_cancelled) return;
       streams = await session.status();
       totalBytes = streams.fold(0, (a, s) => a + s.unsynced);
@@ -353,6 +358,26 @@ class SyncController extends ChangeNotifier {
       anglers = AnglersOutcome.failed;
       anglersError = _friendly(e, 'Couldn\'t set the anglers');
       debugPrint('[sync] anglers: $anglersError');
+    }
+  }
+
+  /// Sends a home area change made on this phone. Never fails the sync: a
+  /// change that can't be sent (older firmware) stays queued.
+  Future<void> _syncHome(LoggerSession session) async {
+    try {
+      if (!await repo.loggerHomePending()) return;
+      final h = await repo.loggerHome();
+      final got = h == null
+          ? await session.setHome(0, 0, 0, clear: true)
+          : await session.setHome(h.lat, h.lng, h.radiusM);
+      await repo.loggerHomeFromLogger(got);
+      homeSent = true;
+    } catch (e) {
+      if (e is TransferException && e.loggerError == null) rethrow; // the link, not the home area
+      homeError = e is TransferException && e.loggerError == 1
+          ? 'The logger\'s firmware is too old for a home area. Update it, then sync again.'
+          : _friendly(e, 'Couldn\'t set the logger\'s home');
+      debugPrint('[sync] home: $homeError');
     }
   }
 

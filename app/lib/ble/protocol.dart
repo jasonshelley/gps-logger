@@ -36,6 +36,8 @@ abstract final class Cmd {
   static const fetch = 0x13;
   static const info = 0x14;
   static const setPerson = 0x15;
+  static const getHome = 0x16;
+  static const setHome = 0x17;
   static const fwInfo = 0x20;
   static const otaBegin = 0x21;
   static const otaData = 0x22;
@@ -58,6 +60,7 @@ abstract final class Evt {
   static const otaReady = 0x95;
   static const otaAck = 0x96;
   static const otaDone = 0x97;
+  static const home = 0x98;
   static const error = 0xEE;
 }
 
@@ -173,6 +176,20 @@ Uint8List encodeSetPerson(int index, int count, int colour, int personId, String
   return b;
 }
 
+/// SET_HOME: the logger's home area. Inside it the logger may switch itself
+/// off after an hour idle; outside it, never. [clear] forgets it.
+Uint8List encodeSetHome(double lat, double lng, int radiusM, {bool clear = false}) {
+  final b = Uint8List(11);
+  final d = ByteData.sublistView(b);
+  b[0] = Cmd.setHome;
+  d.setInt32(1, clear ? 0 : (lat * 1e7).round(), Endian.little);
+  d.setInt32(5, clear ? 0 : (lng * 1e7).round(), Endian.little);
+  d.setUint16(9, clear ? 0 : radiusM.clamp(1, 65535), Endian.little);
+  return b;
+}
+
+Uint8List encodeGetHome() => Uint8List.fromList([Cmd.getHome]);
+
 Uint8List encodeFwInfo() => Uint8List.fromList([Cmd.fwInfo]);
 
 /// OTA_BEGIN: an image of [size] bytes with build number [build].
@@ -285,6 +302,19 @@ class InfoEvent extends LoggerEvent {
   final int boot;
   final int buttons;
   final String firmware;
+}
+
+/// Where the logger is, for auto-off.
+enum HomeWhere { home, away, unknown }
+
+/// The logger's home area, and whether it's in it now.
+class HomeEvent extends LoggerEvent {
+  const HomeEvent({required this.set, required this.lat, required this.lng, required this.radiusM, required this.where});
+  final bool set;
+  final double lat;
+  final double lng;
+  final int radiusM;
+  final HomeWhere where;
 }
 
 /// One angler on the logger: who is on button [index].
@@ -464,6 +494,15 @@ LoggerEvent decodeEvent(Uint8List b) {
       return OtaAckEvent(u32(1));
     case Evt.otaDone:
       return const OtaDoneEvent();
+    case Evt.home:
+      need(13);
+      return HomeEvent(
+        set: b[1] != 0,
+        lat: d.getInt32(2, Endian.little) / 1e7,
+        lng: d.getInt32(6, Endian.little) / 1e7,
+        radiusM: u16(10),
+        where: b[12] < HomeWhere.values.length ? HomeWhere.values[b[12]] : HomeWhere.unknown,
+      );
     case Evt.error:
       need(2);
       return ErrorEvent(b[1], _text(b, 2));
