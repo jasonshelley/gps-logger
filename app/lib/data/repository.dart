@@ -810,6 +810,40 @@ class Repository {
     _notify();
   }
 
+  // ---- The logger's home area ----
+
+  static const _homeKey = 'logger_home';
+  static const _homePendingKey = 'logger_home_pending';
+
+  /// The logger's home area: the one waiting to go to the logger if there is
+  /// one, otherwise the logger's latest. Null when not set (or forgotten).
+  Future<LoggerHome?> loggerHome() async {
+    final raw = await _setting(_homePendingKey) ?? await _setting(_homeKey);
+    if (raw == null) return null;
+    final home = LoggerHome.fromJson(jsonDecode(raw) as Map<String, Object?>);
+    return home.isSet ? home : null;
+  }
+
+  /// A home area change made on this phone, not yet on the logger.
+  Future<bool> loggerHomePending() async => await _setting(_homePendingKey) != null;
+
+  /// Sets the logger's home area, or with [home] null forgets it. It goes to
+  /// the logger at the next sync.
+  Future<void> setLoggerHome(LoggerHome? home) async {
+    await _setSetting(db, _homePendingKey, jsonEncode((home ?? LoggerHome.cleared).toJson()));
+    _notify();
+  }
+
+  /// The logger's home area as it reported it. Clears the pending change.
+  Future<void> loggerHomeFromLogger(HomeEvent e) async {
+    final home = e.set ? LoggerHome(e.lat, e.lng, e.radiusM) : LoggerHome.cleared;
+    await db.transaction((txn) async {
+      await _setSetting(txn, _homeKey, jsonEncode(home.toJson()));
+      await _setSetting(txn, _homePendingKey, null);
+    });
+    _notify();
+  }
+
   /// The logger's anglers, as it reported them in a sync. Clears a pending
   /// change once the logger has it.
   Future<void> anglersFromLogger(List<PersonEvent> list, {bool delivered = false}) async {
@@ -910,4 +944,22 @@ class SyncedChanges {
   final int undatedCatches;
   final int undoneCatches;
   final Set<int> tripIds;
+}
+
+/// The logger's home area: a point and a radius. [LoggerHome.cleared] (radius
+/// 0) means none.
+class LoggerHome {
+  const LoggerHome(this.lat, this.lng, this.radiusM);
+  static const cleared = LoggerHome(0, 0, 0);
+  static const defaultRadiusM = 500;
+
+  final double lat;
+  final double lng;
+  final int radiusM;
+
+  bool get isSet => radiusM > 0;
+
+  Map<String, Object?> toJson() => {'lat': lat, 'lng': lng, 'radius': radiusM};
+  factory LoggerHome.fromJson(Map<String, Object?> m) =>
+      LoggerHome((m['lat'] as num).toDouble(), (m['lng'] as num).toDouble(), (m['radius'] as num).toInt());
 }

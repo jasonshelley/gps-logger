@@ -26,6 +26,31 @@ void main() {
   });
 
   group('codec', () {
+    test('SET_HOME and HOME round the position to 1e-7 degrees', () {
+      final b = encodeSetHome(-33.8568, 151.2153, 500);
+      expect(b.length, 11);
+      expect(b[0], Cmd.setHome);
+      final d = ByteData.sublistView(b);
+      expect(d.getInt32(1, Endian.little), -338568000);
+      expect(d.getInt32(5, Endian.little), 1512153000);
+      expect(d.getUint16(9, Endian.little), 500);
+      expect(encodeSetHome(1, 2, 3, clear: true).sublist(1), List.filled(10, 0));
+
+      final e = Uint8List(13);
+      final ed = ByteData.sublistView(e);
+      e[0] = Evt.home;
+      e[1] = 1;
+      ed.setInt32(2, -338568000, Endian.little);
+      ed.setInt32(6, 1512153000, Endian.little);
+      ed.setUint16(10, 500, Endian.little);
+      e[12] = 1;
+      final h = decodeEvent(e) as HomeEvent;
+      expect(h.set, isTrue);
+      expect(h.lat, closeTo(-33.8568, 1e-9));
+      expect(h.lng, closeTo(151.2153, 1e-9));
+      expect(h.radiusM, 500);
+      expect(h.where, HomeWhere.away);
+    });
     test('HELLO carries the 16-byte phone id', () {
       final id = Uint8List.fromList(List.generate(16, (i) => i + 1));
       expect(encodeHello(id), [0x01, ...id]);
