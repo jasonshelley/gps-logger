@@ -28,6 +28,17 @@ void loop(uint32_t nowMs);
 
 const Status& status();
 
+// A firmware update, for its own screen (ui.cpp). Separate from Status, which
+// is the sync.
+struct FwStatus {
+  enum Phase : uint8_t { Idle, Receiving, Installed, Failed } phase = Idle;
+  uint32_t toBuild = 0;      // the build being installed
+  uint32_t received = 0, size = 0;
+  uint32_t endedMs = 0;      // when it was installed, failed or was cancelled
+  char msg[48] = "";         // "Restarting", "Update failed: signature", ...
+};
+const FwStatus& fwStatus();
+
 // A firmware update is coming in (the loop should run fast).
 bool updating();
 // The new firmware is installed and the phone has been told: restart now.
