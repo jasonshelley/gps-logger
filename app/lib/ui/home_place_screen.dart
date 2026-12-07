@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../data/repository.dart';
@@ -34,6 +35,7 @@ class _HomePlaceScreenState extends State<HomePlaceScreen> {
   (double, double)? _lastPosition;
   MapLibreMapController? _map;
   bool _styleReady = false;
+  bool _locating = false;
 
   @override
   void didChangeDependencies() {
@@ -78,6 +80,38 @@ class _HomePlaceScreenState extends State<HomePlaceScreen> {
     setState(() => _centre = null);
     await _load();
     unawaited(_draw());
+  }
+
+  void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  /// Puts home where the phone is now (standing at the ramp or mooring).
+  Future<void> _placeHere() async {
+    setState(() => _locating = true);
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        _say('Location is off. Turn it on in quick settings, then try again.');
+        return;
+      }
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.deniedForever) {
+        _say('Catch Log isn\'t allowed your location. Allow it in Settings, then try again.');
+        await Geolocator.openAppSettings();
+        return;
+      }
+      if (perm == LocationPermission.denied) {
+        _say('Catch Log needs your location to put home where you are.');
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 30)));
+      if (!mounted) return;
+      _place((pos.latitude, pos.longitude), move: true);
+    } catch (e) {
+      if (mounted) _say('Couldn\'t get your location: $e');
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
   }
 
   void _place((double, double) p, {bool move = false}) {
@@ -171,10 +205,11 @@ class _HomePlaceScreenState extends State<HomePlaceScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     Text(
                         _centre == null
-                            ? 'Tap the map where home is: the ramp, marina or mooring. With no home, '
-                                'trips go by day.'
+                            ? 'Tap the map where home is (the ramp, marina or mooring), or use where you are. '
+                                'With no home, trips go by day, and the logger only switches itself off indoors.'
                             : 'A trip starts once the logger is 100 m past the circle (the dashed line) for '
-                                '2 minutes, and ends 15 minutes after it\'s back inside.',
+                                '2 minutes, and ends 15 minutes after it\'s back inside. Only at home, after an hour idle, '
+                                'does the logger switch itself off.',
                         style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                     const SizedBox(height: 10),
                     SegmentedButton<int>(
@@ -187,6 +222,13 @@ class _HomePlaceScreenState extends State<HomePlaceScreen> {
                     ),
                     const SizedBox(height: 8),
                     Wrap(spacing: 8, runSpacing: 4, children: [
+                      TextButton.icon(
+                        onPressed: _locating ? null : _placeHere,
+                        icon: _locating
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.person_pin_circle_rounded),
+                        label: const Text('Where I am'),
+                      ),
                       if (_lastPosition != null)
                         TextButton.icon(
                           onPressed: () => _place(_lastPosition!, move: true),

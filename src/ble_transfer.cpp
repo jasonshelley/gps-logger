@@ -5,6 +5,7 @@
 #include <SD.h>
 #include <freertos/queue.h>
 
+#include <math.h>
 #include <vector>
 
 #include "anglers.h"
