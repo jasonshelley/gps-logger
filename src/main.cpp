@@ -11,6 +11,7 @@
 #include "console.h"
 #include "datalog.h"
 #include "gps.h"
+#include "home_area.h"
 #include "inputs.h"
 #include "lvgl_port.h"
 #include "migrate.h"
@@ -55,10 +56,11 @@ static void updateBacklight(uint32_t now) {
   if (want != s_backlight) {
     lcdSetBacklight(want);
     s_backlight = want;
+    battery::setBacklight(want, now);
   }
 }
 
-// ---- Auto-off: no movement, no button and no phone for AUTO_OFF_MS ----
+// ---- Auto-off: at home, no movement, no button and no phone for AUTO_OFF_MS ----
 static uint32_t s_lastActivity = 0;
 static bool s_autoOffWarning = false;
 
@@ -78,12 +80,23 @@ static void checkAutoOff(uint32_t now) {
     noteActivity(now);
     return;
   }
+  // Away from home it never switches off: the hour starts on getting home.
+  home::Where w = home::where(now);
+  static home::Where s_lastWhere = home::Where::Unknown;
+  if (w != s_lastWhere) {
+    Serial.printf("[power] %s -> %s\n", home::whereName(s_lastWhere), home::whereName(w));
+    s_lastWhere = w;
+  }
+  if (w == home::Where::Away) {
+    noteActivity(now);
+    return;
+  }
   uint32_t moved = tracklog::lastMoveMs();
   if (moved && (int32_t)(moved - s_lastActivity) > 0) noteActivity(moved);
   uint32_t idle = now - s_lastActivity;
   if (idle >= AUTO_OFF_MS) {
     char why[32];
-    snprintf(why, sizeof(why), "no movement for %lu min", (unsigned long)(AUTO_OFF_MS / 60000));
+    snprintf(why, sizeof(why), "idle at home for %lu min", (unsigned long)(AUTO_OFF_MS / 60000));
     power::off(why);  // never returns
   }
   if (idle >= AUTO_OFF_MS - AUTO_OFF_WARN_MS) {
@@ -95,7 +108,7 @@ static void checkAutoOff(uint32_t now) {
       s_lastShown = left;
       char line[40];
       snprintf(line, sizeof(line), "Switching off in %lu s", (unsigned long)left);
-      ui::showNotice(line, "No movement for a while. Press the power button to keep logging.");
+      ui::showNotice(line, "Idle at home. Press any button to keep it on.");
       wakeScreen(now);
     }
   }
@@ -193,6 +206,7 @@ void setup() {
   clk::begin();
   storage::begin();
   anglers::begin();
+  home::begin();
   datalog::begin();                // this boot's number, for the events and power rows
   tracklog::begin(s_mode == Mode::Transfer ? "transfer" : "logging");  // the boot event; starts the trip
   if (power::wokeByButton()) tracklog::logEvent("power_on", "button", millis());
@@ -247,6 +261,7 @@ void loop() {
   }
 
   // The anglers were read with the card missing; the card is back.
+  home::reloadIfNeeded();
   if (anglers::reloadIfNeeded()) {
     tracklog::logAnglers(now);
     ui::anglersChanged();

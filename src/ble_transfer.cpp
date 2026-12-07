@@ -5,6 +5,7 @@
 #include <SD.h>
 #include <freertos/queue.h>
 
+#include <math.h>
 #include <vector>
 
 #include "anglers.h"
@@ -522,8 +523,19 @@ bool anglersChanged() {
 
 // ---- Firmware updates (docs/ble-protocol.md, "Firmware updates") ----
 
+static FwStatus s_fw;
+
+// The update ended without installing (an error, cancelled, disconnected).
+static void fwEnded(const char* msg) {
+  if (s_fw.phase != FwStatus::Receiving) return;
+  s_fw.phase = FwStatus::Failed;
+  s_fw.endedMs = millis();
+  snprintf(s_fw.msg, sizeof(s_fw.msg), "%s", msg);
+}
+
 static void otaError(ota::Error e) {
   snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "%s", ota::errorText(e));
+  fwEnded(ota::errorText(e));
   sendError(e, ota::errorText(e));
 }
 
@@ -549,6 +561,10 @@ static void handleOtaBegin(const uint8_t* arg, size_t len) {
   if (e != ota::OK) return otaError(e);
   s_otaAcked = 0;
   snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Updating firmware");
+  s_fw = FwStatus();
+  s_fw.phase = FwStatus::Receiving;
+  s_fw.toBuild = ota::incomingBuild();
+  s_fw.size = ota::size();
   uint8_t buf[5];
   buf[0] = EVT_OTA_READY;
   // Data bytes per OTA_DATA: a write is MTU - 3 bytes, and OTA_DATA's header is 5.
@@ -576,6 +592,7 @@ static void handleOtaData(const uint8_t* arg, size_t len) {
     return otaError(e);
   }
   uint32_t got = ota::received();
+  s_fw.received = got;
   if (got - s_otaAcked >= kOtaAckEvery || got == ota::size()) {
     sendOtaAck();
     snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Updating firmware %lu%%",
@@ -587,6 +604,10 @@ static void handleOtaEnd(const uint8_t* arg, size_t len) {
   ota::Error e = ota::finish(arg, len);
   if (e != ota::OK) return otaError(e);
   snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Restarting into new firmware");
+  s_fw.phase = FwStatus::Installed;
+  s_fw.received = s_fw.size;
+  s_fw.endedMs = millis();
+  snprintf(s_fw.msg, sizeof(s_fw.msg), "Installed. Restarting");
   uint8_t done[1] = {EVT_OTA_DONE};
   sendEvent(done, sizeof(done));
   s_restartAt = millis() + kRestartDelayMs;
@@ -645,6 +666,7 @@ static void handleCommand(const Cmd& c) {
       if (ota::active()) {
         ota::abort();
         snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Update cancelled");
+        fwEnded("Cancelled on the phone");
       }
       return;
     default:
@@ -732,6 +754,7 @@ static void endSession() {
   if (ota::active()) {
     ota::abort();
     snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Update stopped: disconnected");
+    fwEnded("Stopped: the phone disconnected");
   }
   syncstore::closeClient();
   s_v5Client = false;
@@ -782,6 +805,7 @@ void loop(uint32_t) {
 bool restartDue(uint32_t nowMs) { return s_restartAt && (int32_t)(nowMs - s_restartAt) >= 0; }
 
 bool updating() { return ota::active(); }
+const FwStatus& fwStatus() { return s_fw; }
 
 const Status& status() { return s_status; }
 

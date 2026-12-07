@@ -82,15 +82,15 @@ Firmware a0e22d2 (the first stream firmware) wrote rows without a button (`boot`
 | `clock` | The first time the GPS sets the clock after a boot | empty. Its `time_utc`, `boot` and `uptime_ms` date every undated row of that boot |
 | `anglers` | At boot, and whenever the app or console changes them | Who is on each button: `1:3:Jase:blue\|2:7:Matt:orange` (button:person_id:name:colour) |
 | `mode` | Switching between Logging and Transfer | `logging` or `transfer` |
-| `home` | The app set or cleared the home geofence | `lat lon radius_m`, or `none` |
+| `home` | The home was set or cleared (app or console; trips and auto-off share it) | `lat lon radius_m`, or `none` |
 | `trip_start` | The logger left home: a trip started ([metrics.md](metrics.md#trips)). Timed at the first fix out past the margin, so it can be up to 2 minutes before the row's place in the file | `left home` |
 | `trip_end` | It got back home. Timed at the first fix back inside, up to 15 minutes before the row was written | `back home` |
 | `catch` | A catch button pressed (Logging mode only) | empty |
 | `undo` | A catch button held 2 s | The catch it cancels: `catch <boot>:<uptime_ms>` of that catch row. Migrated undos say `catch <time_utc>`, or nothing when that catch had no time (then it's the person's latest catch) |
 | `migrated` | After copying old logs into the streams | `files N track N catches N undos N skipped N` |
-| `power_off` | Soft power-off: the power button held 3 s, auto-off, or a low battery | Why: `power button`, `no movement for 120 min`, `low battery <mV> mV` (below `BATT_SHUTDOWN_MV`, off for now) or `battery flat` (turned on below it) |
+| `power_off` | Soft power-off: the power button held 3 s, auto-off, or a low battery | Why: `power button`, `idle at home for 60 min` (`no movement for 120 min` before firmware with the home area), `low battery <mV> mV` (below `BATT_SHUTDOWN_MV`, off for now) or `battery flat` (turned on below it) |
 | `battery_low` | On battery at or below `BATT_WARN_MV` (3.45 V) for a minute: the "Battery low" notice. Once per pack | empty |
-| `power_on` | Turned on with the power button (straight after `boot`). A `boot` without it is the battery being plugged in, a reset or a crash | `button` |
+| `power_on` | Turned on with a button (straight after `boot`). A `boot` without it is the battery being plugged in, a reset or a crash | `button` |
 | `fw_update` | A firmware update over Bluetooth checked out; the logger restarts into it | `build <N> from <git commit>` (the firmware it replaces) |
 | `fw_ok` | The new firmware passed its self-test and is kept | its git commit |
 | `fw_rollback` | The new firmware failed its self-test and the logger went back to the old one (written by the old firmware, at its next start) | Why: `self-test: no SD card`, `self-test: no GPS data`, `no self-test pass in 3 starts` |

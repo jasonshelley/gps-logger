@@ -10,6 +10,7 @@ dependencies:
   crypto: ^3.0.8
   flutter:
     sdk: flutter
+  geolocator: ^14.0.1
   http: ^1.6.0
   intl: ^0.20.3
   maplibre_gl: ^0.28.0

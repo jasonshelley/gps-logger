@@ -267,6 +267,7 @@ Error finish(const uint8_t* sig, size_t sigLen) {
 bool active() { return s_active; }
 uint32_t received() { return s_received; }
 uint32_t size() { return s_size; }
+uint32_t incomingBuild() { return s_build; }
 
 uint32_t runningBuild() { return FW_BUILD; }
 

@@ -9,7 +9,8 @@
 #define LCD_HEIGHT 320
 
 // Starts the shared SPI bus, resets the panel and runs the init sequence.
-// Leaves LCD CS high so the SD card can use the bus afterwards.
+// Leaves LCD CS high so the SD card can use the bus afterwards. Does nothing
+// if the panel is already awake (started and not put to sleep since).
 void lcdInit();
 
 // Writes a block of RGB565 pixels (LVGL's byte order) to the given window, inclusive.

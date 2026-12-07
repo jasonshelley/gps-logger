@@ -65,14 +65,25 @@
 // Power button: hold this long to switch off. Pressed briefly, it does what a
 // BOOT press does (wakes the screen, shows the details page).
 #define POWER_OFF_HOLD_MS     3000
-// Switched off, a press only turns the logger on if the button is still down
-// this long after the chip wakes; a knock in a bag goes straight back to sleep.
+// Switched off, any button wakes the chip (GPIO 1-3 are all LP pins). The
+// screen lights at once with a bar that fills while the button is held; it
+// turns on only if the button is still down this long after the wake. Let go
+// sooner (a knock in a bag) and it goes straight back to sleep.
 #define POWER_ON_HOLD_MS      1000
-// Auto-off: on battery, with no movement (the movement rule), no button press
-// and no phone for this long, the logger switches itself off. The screen warns
-// for AUTO_OFF_WARN_MS first, and any button keeps it on. 0 = never.
-#define AUTO_OFF_MS           (2UL * 60 * 60 * 1000)
+// Auto-off: inside the home area (or with no GPS fix this start), on battery,
+// with no movement (the movement rule), no button press and no phone for this
+// long, the logger switches itself off. Outside the home area it never does.
+// The screen warns for AUTO_OFF_WARN_MS first, and any button keeps it on. 0 = never.
+#define AUTO_OFF_MS           (60UL * 60 * 1000)
 #define AUTO_OFF_WARN_MS      60000
+// The home area (src/home_area.h) is the trip meter's home. HOME_FILE is where
+// beta b137 kept its own; it's taken over once. A radius left out (console
+// "home here") is HOME_DEFAULT_RADIUS_M.
+#define HOME_FILE             "/home.txt"
+#define HOME_DEFAULT_RADIUS_M 100
+// With no home area set, a good fix this recent counts as away (outdoors,
+// maybe on the water), so the logger stays on; an older one may switch off.
+#define HOME_UNSET_FIX_STALE_MS (10UL * 60 * 1000)
 // Transfer mode goes back to Logging after this long without a phone connected,
 // so a logger left in Transfer doesn't miss a day's fishing.
 #define TRANSFER_IDLE_MS      600000
@@ -145,6 +156,11 @@
 #define BATT_SAMPLE_MS        1000
 #define BATT_MIN_PLAUSIBLE_MV 2500      // below this: no divider fitted, show "--"
 #define BATT_EXTERNAL_MV      4350      // above any Li-ion cell: USB or charger, show "USB"
+// The gauge learns from readings taken once the screen has been dim this long
+// (battery_gauge.h); bright for longer than the fallback, it uses the bright
+// reading plus the measured sag instead.
+#define BATT_SETTLE_MS        30000
+#define BATT_STEADY_FALLBACK_MS (10UL * 60 * 1000)
 #define BATT_LOW_MV           3500      // power rows every 10 s at or below this
 // Low battery: the knee of the discharge curve (2026-11-30 run to empty: about
 // 3 h left at 3.45 V, then the cell falls away fast). At or below this for

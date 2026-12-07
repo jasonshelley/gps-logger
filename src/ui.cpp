@@ -20,6 +20,7 @@ namespace ui {
 
 static lv_obj_t* s_loggerScreen;
 static lv_obj_t* s_transferScreen;
+static lv_obj_t* s_firmwareScreen;  // Transfer mode while a firmware update comes in
 
 // ---- Logger screen (layout A: catches first) ----
 // One topic per card. From the top: a status strip (GPS state on the left,
@@ -67,6 +68,16 @@ static lv_obj_t* s_progressBar;
 static lv_obj_t* s_progressLabel;
 static lv_obj_t* s_leftLabel;
 static lv_obj_t* s_lastMsgLabel;
+
+// ---- Firmware update screen ----
+static lv_obj_t* s_fwBox;
+static lv_obj_t* s_fwBuilds;    // "Build 138 > 139"
+static lv_obj_t* s_fwPercent;   // "42%"
+static lv_obj_t* s_fwBar;
+static lv_obj_t* s_fwBytes;     // "512 / 1380 KB"
+static lv_obj_t* s_fwMsg;       // "Keep the phone close", "Installed. Restarting", an error
+// A failed or cancelled update stays on screen this long, then it's back to Transfer.
+static const uint32_t kFwFailShowMs = 15000;
 
 static const lv_color_t kWhite = lv_color_hex(0xFFFFFF);
 static const lv_color_t kGrey = lv_color_hex(0x9E9E9E);
@@ -352,9 +363,34 @@ static void buildTransfer() {
   lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
 }
 
+static void buildFirmware() {
+  s_firmwareScreen = lv_obj_create(nullptr);
+  s_fwBox = makeBox(s_firmwareScreen);
+  lv_obj_set_style_border_color(s_fwBox, palette(LV_PALETTE_BLUE), 0);
+
+  makeLabel(s_fwBox, &lv_font_montserrat_24, LV_ALIGN_TOP_MID, 0, 16, "Firmware");
+  makeLabel(s_fwBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 52, "Updating", kGrey);
+  makeSeparator(s_fwBox, 80);
+
+  s_fwBuilds = makeLabel(s_fwBox, &lv_font_montserrat_16, LV_ALIGN_TOP_MID, 0, 96, "");
+  s_fwPercent = makeLabel(s_fwBox, &lv_font_montserrat_48, LV_ALIGN_TOP_MID, 0, 128, "");
+  s_fwBar = lv_bar_create(s_fwBox);
+  lv_obj_set_size(s_fwBar, 140, 14);
+  lv_obj_align(s_fwBar, LV_ALIGN_TOP_MID, 0, 192);
+  lv_bar_set_range(s_fwBar, 0, 1000);
+  lv_obj_set_style_bg_color(s_fwBar, palette(LV_PALETTE_GREEN), LV_PART_INDICATOR);
+  s_fwBytes = makeLabel(s_fwBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 212, "");
+
+  s_fwMsg = makeLabel(s_fwBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 248, "");
+  lv_label_set_long_mode(s_fwMsg, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(s_fwMsg, 150);
+  lv_obj_set_style_text_align(s_fwMsg, LV_TEXT_ALIGN_CENTER, 0);
+}
+
 void begin(Mode initial) {
   buildLogger();
   buildTransfer();
+  buildFirmware();
   showMode(initial);
 }
 
@@ -445,7 +481,10 @@ static void refreshDetails(uint32_t nowMs) {
     snprintf(buf, sizeof(buf), "no GPS time");
   }
   setText(s_detailValue[10], buf);
-  setText(s_detailValue[11], FW_VERSION);
+  // The build number, as in the app and the release name; the git commit for a build made by hand.
+  if (FW_BUILD) snprintf(buf, sizeof(buf), "Build %lu", (unsigned long)FW_BUILD);
+  else snprintf(buf, sizeof(buf), "%s (by hand)", FW_VERSION);
+  setText(s_detailValue[11], buf);
 }
 
 void refreshLogger(uint32_t nowMs, bool) {
@@ -653,7 +692,52 @@ void showDetails(uint32_t nowMs) {
 
 // ---- Transfer screen ----
 
-void refreshTransfer(uint32_t) {
+// The firmware screen while an update comes in, until the restart, and for a
+// while after one fails. True if it's showing.
+static bool refreshFirmware(uint32_t nowMs) {
+  const bletx::FwStatus& fw = bletx::fwStatus();
+  bool show = fw.phase == bletx::FwStatus::Receiving || fw.phase == bletx::FwStatus::Installed ||
+              (fw.phase == bletx::FwStatus::Failed && nowMs - fw.endedMs < kFwFailShowMs);
+  if (!show) return false;
+  if (lv_scr_act() != s_firmwareScreen) lv_scr_load(s_firmwareScreen);
+
+  char buf[48];
+  if (FW_BUILD) snprintf(buf, sizeof(buf), "Build %lu " LV_SYMBOL_RIGHT " %lu", (unsigned long)FW_BUILD,
+                         (unsigned long)fw.toBuild);
+  else snprintf(buf, sizeof(buf), "Build %lu", (unsigned long)fw.toBuild);
+  setText(s_fwBuilds, buf);
+
+  int permille = fw.size ? (int)((uint64_t)fw.received * 1000 / fw.size) : 0;
+  if (lv_bar_get_value(s_fwBar) != permille) lv_bar_set_value(s_fwBar, permille, LV_ANIM_OFF);
+  snprintf(buf, sizeof(buf), "%d%%", permille / 10);
+  setText(s_fwPercent, buf);
+  snprintf(buf, sizeof(buf), "%.0f / %.0f KB", fw.received / 1024.0, fw.size / 1024.0);
+  setText(s_fwBytes, buf);
+
+  lv_color_t c;
+  switch (fw.phase) {
+    case bletx::FwStatus::Installed:
+      c = palette(LV_PALETTE_GREEN);
+      setText(s_fwMsg, fw.msg);
+      break;
+    case bletx::FwStatus::Failed:
+      c = palette(LV_PALETTE_RED);
+      setText(s_fwMsg, fw.msg);
+      break;
+    default:
+      c = palette(LV_PALETTE_BLUE);
+      setText(s_fwMsg, "Keep the phone close");
+      break;
+  }
+  setBorder(s_fwBox, c);
+  if (lv_obj_get_style_bg_color(s_fwBar, LV_PART_INDICATOR).full != c.full)
+    lv_obj_set_style_bg_color(s_fwBar, c, LV_PART_INDICATOR);
+  return true;
+}
+
+void refreshTransfer(uint32_t nowMs) {
+  if (refreshFirmware(nowMs)) return;
+  if (lv_scr_act() == s_firmwareScreen) lv_scr_load(s_transferScreen);
   const bletx::Status& st = bletx::status();
   char buf[48];
 
