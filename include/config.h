@@ -131,6 +131,10 @@
 
 // ---- Screen ----
 #define CATCH_BANNER_MS       10000
+// Where the catch page's time-of-day background reckons the sun from until the GPS
+// has had a fix this start (Sydney).
+#define SUN_DEFAULT_LAT       -33.87
+#define SUN_DEFAULT_LON       151.21
 #define PAGE_TIMEOUT_MS       30000     // the Trip and Details pages go back to Catches after this long
 #define UI_SLOW_REFRESH_MS    1000
 #define UI_FAST_REFRESH_MS    500       // logger screen, details page seconds, transfer progress

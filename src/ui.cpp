@@ -17,6 +17,8 @@
 #include "st7789.h"
 #include "storage.h"
 #include "trip_meter.h"
+#include "backgrounds.h"
+#include "daypart.h"
 
 // src/fonts: Press Start 2P, a pixel font (digits only at 64 px).
 LV_FONT_DECLARE(font_pixel_64);
@@ -384,68 +386,71 @@ static void upper(const char* in, char* out, size_t len) {
 }
 
 // ---- Scenes (two anglers) ----
-// With two anglers the page is a pixel-art picture (tools/make_scenes.py): a green
-// lake under hills for the first angler, a wooden jetty across the middle, and
-// golden sunset water with cattails for the second. Each half has its angler's
-// name on a dark pill and the count in big white outlined digits (images, so
-// they keep their outline and shadow). The pictures are stored in flash (about
-// 100 KB) and drawn straight from there. While the screen is bright a few light
-// streaks drift across the lake and ripple rings spread on the sunset water;
-// only those small objects are redrawn.
+// With two anglers the page is a lake picture for the part of the day (morning,
+// daytime, evening or night, from the sun at the last known position; see
+// daypart.h): the first angler above a jetty, the second below it. The pictures
+// (tools/convert_backgrounds.py, ~95 KB each in flash, drawn straight from
+// there) have their name pills painted out; each half gets a pill in the
+// picture's colour with the angler's name, and the count in big white outlined
+// digits (images, so they keep their outline and shadow). While the screen is
+// bright a few light streaks drift across the top water and ripple rings
+// spread on the bottom water; only those small objects are redrawn.
 extern "C" {
-extern const lv_img_dsc_t scene_lake, scene_jetty, scene_sunset;
 extern const lv_img_dsc_t* const digit_big[10];
 extern const lv_img_dsc_t* const digit_small[10];
 }
-static const int kLakeH = 124, kJettyH = 20;
 static const int kMaxDigits = 4;
 static bool s_scene = false;  // the page is the two-angler scene, not tiles
+static const Background* s_bg = nullptr;
+static daypart::Part s_part = daypart::Part::Daytime;
+static uint32_t s_partCheckedMs = 0;
+static double s_sunLat = SUN_DEFAULT_LAT, s_sunLon = SUN_DEFAULT_LON;  // updated from the GPS
 static lv_obj_t* s_digitRow[2];
 static lv_obj_t* s_digit[2][kMaxDigits];
 static const int kStreaks = 6, kRipples = 2;
 static lv_obj_t* s_streak[kStreaks];
 static lv_obj_t* s_ripple[kRipples];
-static int s_sunsetY = 0;
+
+// The part of the day now, or daytime until the clock is set.
+static daypart::Part partNow() {
+  if (!clk::isSet()) return daypart::Part::Daytime;
+  return daypart::at(clk::now(), s_sunLat, s_sunLon);
+}
 
 static void buildScenes(int cardW, int cardH) {
   s_scene = true;
-  lv_obj_t* lake = lv_img_create(s_catchesCard);
-  lv_img_set_src(lake, &scene_lake);
-  lv_obj_set_pos(lake, 0, kHudH);
-  lv_obj_t* jetty = lv_img_create(s_catchesCard);
-  lv_img_set_src(jetty, &scene_jetty);
-  lv_obj_set_pos(jetty, 0, kHudH + kLakeH);
-  s_sunsetY = kHudH + kLakeH + kJettyH;
-  lv_obj_t* sunset = lv_img_create(s_catchesCard);
-  lv_img_set_src(sunset, &scene_sunset);
-  lv_obj_set_pos(sunset, 0, s_sunsetY);
+  s_part = partNow();
+  s_bg = &kBackgrounds[(int)s_part];
+  lv_obj_t* bg = lv_img_create(s_catchesCard);
+  lv_img_set_src(bg, s_bg->img);
+  lv_obj_set_pos(bg, 0, kHudH);
 
   // The moving bits, behind the names and counts.
   for (int i = 0; i < kStreaks; i++) {
-    s_streak[i] = makeRect(s_catchesCard, 0, 0, 8 + 4 * (i % 3), 2, lv_color_hex(0xC8FFE0));
-    lv_obj_set_style_bg_opa(s_streak[i], LV_OPA_60, 0);
+    s_streak[i] = makeRect(s_catchesCard, 0, 0, 8 + 4 * (i % 3), 2, kWhite);
+    lv_obj_set_style_bg_opa(s_streak[i], LV_OPA_40, 0);
   }
   for (int i = 0; i < kRipples; i++) {
     lv_obj_t* r = lv_obj_create(s_catchesCard);
     lv_obj_remove_style_all(r);
     lv_obj_set_style_radius(r, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(r, 2, 0);
-    lv_obj_set_style_border_color(r, lv_color_hex(0xFFF3B0), 0);
+    lv_obj_set_style_border_color(r, kWhite, 0);
     s_ripple[i] = r;
   }
 
-  const int tops[2] = {kHudH, s_sunsetY};
-  const int heights[2] = {kLakeH, cardH - s_sunsetY};
-  const uint32_t pillColours[2] = {0x1E5A3A, 0x6B4A08};
   for (int i = 0; i < 2; i++) {
+    // The pill covers where the picture's own was (painted out), and grows for a long name.
+    const auto& box = s_bg->pill[i];
+    int ph = box.h + 6 < 24 ? 24 : box.h + 6;
     lv_obj_t* pill = lv_obj_create(s_catchesCard);
     lv_obj_remove_style_all(pill);
-    lv_obj_set_size(pill, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(pill, lv_color_hex(pillColours[i]), 0);
-    lv_obj_set_style_bg_opa(pill, LV_OPA_80, 0);
+    lv_obj_set_size(pill, LV_SIZE_CONTENT, ph);
+    lv_obj_set_style_min_width(pill, box.w + 8, 0);
+    lv_obj_set_style_bg_color(pill, lv_color_hex(s_bg->pillRgb[i]), 0);
+    lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_pad_hor(pill, 12, 0);
-    lv_obj_set_style_pad_ver(pill, 3, 0);
     char name[ANGLER_NAME_MAX + 1];
     upper(anglers::get(i).name, name, sizeof(name));
     lv_obj_t* l = lv_label_create(pill);
@@ -454,7 +459,9 @@ static void buildScenes(int cardW, int cardH) {
     lv_label_set_text(l, name);
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_set_style_max_width(l, cardW - 40, 0);
-    lv_obj_align(pill, LV_ALIGN_TOP_MID, 0, tops[i] + 8);
+    lv_obj_center(l);
+    int pillTop = box.y + box.h / 2 - ph / 2;
+    lv_obj_align(pill, LV_ALIGN_TOP_MID, box.x + box.w / 2 - cardW / 2, pillTop);
 
     lv_obj_t* row = lv_obj_create(s_catchesCard);
     lv_obj_remove_style_all(row);
@@ -462,10 +469,12 @@ static void buildScenes(int cardW, int cardH) {
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_set_style_pad_column(row, 0, 0);
-    // The digits sit in the middle of what's left below the pill.
-    int below = tops[i] + 36, digitH = digit_big[0]->header.h;
-    int y = below + (tops[i] + heights[i] - below - digitH) / 2;
-    if (i == 0 && y > below) y = below + 2;  // the lake's top half is its best background
+    // The digits sit in the middle of the water between the pill and the jetty
+    // (top) or the page's bottom edge (bottom).
+    int below = pillTop + ph + 4, end = i == 0 ? s_bg->jettyTop : cardH - 4;
+    int digitH = digit_big[0]->header.h;
+    int y = below + (end - below - digitH) / 2;
+    if (y < below) y = below;
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
     s_digitRow[i] = row;
     for (int d = 0; d < kMaxDigits; d++) {
@@ -492,24 +501,27 @@ static void setSceneCount(int i, const char* text) {
   }
 }
 
-// Where the lake's streaks and the sunset's ripples are at time 't' (ms).
+// Where the top water's streaks and the bottom water's ripples are at time 't' (ms).
 static void placeSceneFx(uint32_t t) {
-  const int w = LCD_WIDTH - 6;
+  const int w = LCD_WIDTH - 6, h = LCD_HEIGHT - 6;
   for (int i = 0; i < kStreaks; i++) {
     int speed = 6 + 3 * (i % 3);  // px per second, drifting right
-    int y = kHudH + 58 + i * 10 + (i % 2) * 3;
+    int y = s_bg->jettyTop - 8 - i * 7;
     int x = (int)((t * speed / 1000 + i * 47) % (w + 30)) - 20;
     lv_obj_set_pos(s_streak[i], x & ~1, y);
   }
-  // Each ripple grows from a point over 3 s, fading, then starts again elsewhere.
+  // Each ripple grows from a point over 3 s, fading, then starts again elsewhere,
+  // in the lower part of the bottom water.
+  int top = s_bg->pill[1].y + s_bg->pill[1].h + 60, span = h - 30 - top;
+  if (span < 10) span = 10;
   for (int i = 0; i < kRipples; i++) {
     uint32_t cycle = 3000, phase = (t + i * cycle / 2) % cycle;
     uint32_t n = (t + i * cycle / 2) / cycle;  // which ripple this is
-    int cx = 40 + (int)((n * 53 + i * 31) % 70), cy = s_sunsetY + 40 + (int)((n * 29 + i * 17) % 50);
-    int rw = 8 + (int)(phase * 56 / cycle), rh = rw / 3 + 2;
+    int cx = 40 + (int)((n * 53 + i * 31) % 86), cy = top + (int)((n * 29 + i * 17) % span);
+    int rw = 8 + (int)(phase * 48 / cycle), rh = rw / 3 + 2;
     lv_obj_set_size(s_ripple[i], rw & ~1, rh & ~1);
     lv_obj_set_pos(s_ripple[i], (cx - rw / 2) & ~1, (cy - rh / 2) & ~1);
-    lv_obj_set_style_border_opa(s_ripple[i], (lv_opa_t)(220 - phase * 200 / cycle), 0);
+    lv_obj_set_style_border_opa(s_ripple[i], (lv_opa_t)(160 - phase * 150 / cycle), 0);
   }
 }
 
@@ -972,6 +984,16 @@ void refreshLogger(uint32_t nowMs, bool) {
   }
   setText(s_battLeft, buf);
   setTextColour(s_battLeft, battColour);
+
+  // The scene follows the part of the day: check once a minute, from the last fix.
+  if (comms && gps.location.isValid()) {
+    s_sunLat = gps.location.lat();
+    s_sunLon = gps.location.lng();
+  }
+  if (s_scene && (!s_partCheckedMs || nowMs - s_partCheckedMs >= 60000)) {
+    s_partCheckedMs = nowMs;
+    if (partNow() != s_part) buildCatches();
+  }
 
   // Trip meter: catches, distance and time on the water since the logger was
   // switched on or last left Transfer mode.
