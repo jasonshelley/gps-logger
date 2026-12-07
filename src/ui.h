@@ -21,6 +21,9 @@ void showCatch(int angler, bool savedOk, uint32_t nowMs);
 void showUndo(int angler, tracklog::UndoResult r, uint32_t nowMs);
 // The anglers changed: rebuilds the catches card.
 void anglersChanged();
+// Moves the catch tiles' waves and bubbles, about 15 times a second, while 'bright'
+// and Catches is showing. Call every loop pass in Logging mode; cheap when idle.
+void animate(uint32_t nowMs, bool bright);
 // The next logger page: Catches > Trip > Details > Catches. Trip and Details go
 // back to Catches by themselves after PAGE_TIMEOUT_MS.
 void nextPage(uint32_t nowMs);

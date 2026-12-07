@@ -278,6 +278,7 @@ void loop() {
       if (gpsrx::currentGoodFix(fix, now)) tracklog::onLocation(fix, now);
     }
     for (int i = 0; i < kButtons; i++) handleCatchButton(i, now);
+    ui::animate(now, !screenDim());
 
     bool slow = now - s_lastSlowUi >= UI_SLOW_REFRESH_MS || s_lastSlowUi == 0;
     if (slow || now - s_lastFastUi >= UI_FAST_REFRESH_MS) {
