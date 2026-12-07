@@ -57,13 +57,13 @@
 #define PIN_POWER_BUTTON  3
 // The board's BOOT button. Held at reset it starts the ROM bootloader; after
 // boot it's a plain input (external pull-up): a press wakes the screen and
-// shows the details page, a hold switches between Logging and Transfer.
+// steps through the screen pages, a hold switches between Logging and Transfer.
 #define PIN_BTN_BOOT      9
 
 #define BUTTON_DEBOUNCE_MS    50
 #define BUTTON_HOLD_MS        2000  // a catch button held this long undoes that angler's last catch
 // Power button: hold this long to switch off. Pressed briefly, it does what a
-// BOOT press does (wakes the screen, shows the details page).
+// BOOT press does (wakes the screen, steps through the screen pages).
 #define POWER_OFF_HOLD_MS     3000
 // Switched off, any button wakes the chip (GPIO 1-3 are all LP pins). The
 // screen lights at once with a bar that fills while the button is held; it
@@ -131,7 +131,7 @@
 
 // ---- Screen ----
 #define CATCH_BANNER_MS       10000
-#define DETAILS_PAGE_MS       10000     // the BOOT button's details page stays up this long
+#define PAGE_TIMEOUT_MS       30000     // the Trip and Details pages go back to Catches after this long
 #define UI_SLOW_REFRESH_MS    1000
 #define UI_FAST_REFRESH_MS    500       // logger screen, details page seconds, transfer progress
 // The backlight is bright for BACKLIGHT_AWAKE_MS after any button press, a mode

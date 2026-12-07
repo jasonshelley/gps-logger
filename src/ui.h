@@ -12,7 +12,7 @@ namespace ui {
 void begin(Mode initial);
 void showMode(Mode m);
 
-// Logger screen: status strip, catch counts, trip meter, speed and course, GPS.
+// Logger screen: three pages (Catches, Trip, Details; see ui.cpp).
 // 'slow' is unused: everything is cheap to refresh, since unchanged text isn't redrawn.
 void refreshLogger(uint32_t nowMs, bool slow);
 // The catch banner: the angler's new count for CATCH_BANNER_MS (angler is 0-based).
@@ -21,8 +21,9 @@ void showCatch(int angler, bool savedOk, uint32_t nowMs);
 void showUndo(int angler, tracklog::UndoResult r, uint32_t nowMs);
 // The anglers changed: rebuilds the catches card.
 void anglersChanged();
-// The details page (date, satellites, HDOP, position, card, firmware) for DETAILS_PAGE_MS.
-void showDetails(uint32_t nowMs);
+// The next logger page: Catches > Trip > Details > Catches. Trip and Details go
+// back to Catches by themselves after PAGE_TIMEOUT_MS.
+void nextPage(uint32_t nowMs);
 
 void refreshTransfer(uint32_t nowMs);
 
