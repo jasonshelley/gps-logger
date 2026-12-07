@@ -4,6 +4,8 @@
 #include <lvgl.h>
 #include <time.h>
 
+#include <initializer_list>
+
 #include "anglers.h"
 #include "battery.h"
 #include "ble_transfer.h"
@@ -16,9 +18,11 @@
 #include "storage.h"
 #include "trip_meter.h"
 
-LV_FONT_DECLARE(font_digits_110);  // src/fonts: Montserrat ExtraBold digits
-LV_FONT_DECLARE(font_digits_72);
-LV_FONT_DECLARE(font_bold_22);     // Montserrat Bold, printable ASCII
+// src/fonts: Press Start 2P, a pixel font (digits only at 64 px).
+LV_FONT_DECLARE(font_pixel_64);
+LV_FONT_DECLARE(font_pixel_32);
+LV_FONT_DECLARE(font_pixel_16);
+LV_FONT_DECLARE(font_pixel_8);
 
 namespace ui {
 
@@ -26,17 +30,19 @@ static lv_obj_t* s_loggerScreen;
 static lv_obj_t* s_transferScreen;
 static lv_obj_t* s_firmwareScreen;  // Transfer mode while a firmware update comes in
 
-// ---- Logger screen: three pages, one press apart ----
-// Catches (the page most people see): each angler fills their share of the
-// screen in their button's colour with a huge count, and a black pill at the
-// top shows the time and the battery (or "SD error"). The tiles are styled and
-// move gently while the screen is bright (see "The catch tiles' styling").
-// Trip: distance and time on the water, speed and course, satellites and HDOP,
-// and the battery. Details: the list of everything else. A press of BOOT or the
-// power button moves Catches > Trip > Details > Catches; Trip and Details go
-// back to Catches by themselves after PAGE_TIMEOUT_MS, and a catch always shows
-// on Catches. The border is the health light on every page: green logging,
-// orange no fix, red no GPS or a card error.
+// ---- Logger screen: three pages, one press apart (retro look) ----
+// The pages look like an old video game: Press Start 2P pixel text, flat colours
+// with bevelled edges, and pixel art. Catches (the page most people see): each
+// angler fills their share of the screen in their button's colour with a huge
+// pixel count, under a navy bar with the time and the battery (or "SD ERROR").
+// Stepped waves roll along each tile's bottom with a pixel fish swimming through
+// and square bubbles rising, while the screen is bright (see "Retro tiles").
+// Trip: a status screen with distance and time on the water, speed and course,
+// satellites and HDOP, and the battery. Details: the list of everything else.
+// A press of BOOT or the power button moves Catches > Trip > Details > Catches;
+// Trip and Details go back to Catches by themselves after PAGE_TIMEOUT_MS, and a
+// catch always shows on Catches. The border is the health light on every page:
+// green logging, orange no fix, red no GPS or a card error.
 static lv_obj_t* s_loggerBox;
 enum class Page { Catches, Trip, Details };
 static Page s_page = Page::Catches;
@@ -45,30 +51,42 @@ static lv_obj_t* s_catchPanel;
 static lv_obj_t* s_tripPanel;
 static lv_obj_t* s_catchesCard;  // the angler tiles, rebuilt when the anglers change
 static lv_obj_t* s_anglerCount[MAX_ANGLERS];  // null past anglers::count()
+static lv_obj_t* s_countShadow[MAX_ANGLERS];  // the count again, offset, in the tile's dark shade
 static const lv_font_t* s_countFont[MAX_ANGLERS];  // the biggest font the tile's count is drawn in
 static int s_tileW = 0;
-static lv_obj_t* s_pill;          // the time, over the tiles
-static lv_obj_t* s_clockLabel;    // "14:32", "--:--" or "SD error"
-static lv_obj_t* s_pillBatt;      // battery symbol: level, USB, or hidden without the divider
-static lv_obj_t* s_pillPct;       // "78%", orange or red when low
-static lv_obj_t* s_tripTitle;  // "Trip", or "Last trip" while at home
+static int s_shown = 0;  // anglers on the page
+
+// A pixel battery: an outline, a tip and four segments.
+struct PixelBatt {
+  lv_obj_t* body;
+  lv_obj_t* tip;
+  lv_obj_t* seg[4];
+};
+static lv_obj_t* s_hud;           // the navy bar along the top of Catches
+static lv_obj_t* s_clockLabel;    // "14:32", "--:--" or "SD ERROR"
+static lv_obj_t* s_hudPct;        // "78%" or "USB", orange or red when low
+
+static lv_obj_t* s_tripTitle;  // "TRIP", or "LAST TRIP" while at home
 static lv_obj_t* s_tripDistance;
-static lv_obj_t* s_tripUnit;
-static lv_obj_t* s_tripTime;
-static lv_obj_t* s_battBar;    // charge level, hidden off battery
+static lv_obj_t* s_tripUnit;   // "KM  3:42 ON WATER"
+static PixelBatt s_tripBatt;
 static lv_obj_t* s_battLabel;  // "78%", "USB" or "--"
-static lv_obj_t* s_battLeft;   // learned time left: "14 h left", "~14 h left" or ""
+static lv_obj_t* s_battLeft;   // learned time left: "14H LEFT", "~14H LEFT" or ""
 static lv_obj_t* s_speedLabel;
-static lv_obj_t* s_courseLabel;  // compass point and degrees: "NE 47°"
+static lv_obj_t* s_courseLabel;  // compass point and degrees: "NE 47"
 static lv_obj_t* s_satsLabel;
 static lv_obj_t* s_hdopLabel;
 
-// Catch banner: the angler's name and new count over the whole Catches page,
-// for CATCH_BANNER_MS. Also used for undo.
+// Catch banner: "CATCH!", the angler's name and new count over the whole Catches
+// page, for CATCH_BANNER_MS. Also used for undo.
 static lv_obj_t* s_banner;
+static lv_obj_t* s_bannerTitle;
 static lv_obj_t* s_bannerName;
+static lv_obj_t* s_bannerShadow;
 static lv_obj_t* s_bannerCount;
+static lv_obj_t* s_bannerFish;
 static lv_obj_t* s_bannerNote;
+static lv_obj_t* s_bannerHint;
 static uint32_t s_bannerUntil = 0;
 
 // Details page.
@@ -214,119 +232,291 @@ static lv_obj_t* rowLabel(lv_obj_t* row, const lv_font_t* font, const char* text
   return l;
 }
 
-// ---- The catch tiles' styling and motion ----
-// Each tile is a vertical gradient from a light tint of the angler's colour at the
-// top to the colour itself at the bottom. Along its bottom edge two waves in a darker
-// shade roll in opposite directions, and a few bubbles rise up the tile. The motion
-// only runs while the screen is bright and Catches is showing (ui::animate), and
-// only the wave strips and the bubbles are redrawn, so it costs a few ms a frame.
-static const int kWaveH = 30;      // the wave strip along each tile's bottom
-static const int kBubbles = 5;     // per tile
-static const uint32_t kFrameMs = 66;  // about 15 frames a second
+// ---- Retro tiles ----
+// A tile is the angler's colour, flat, with a light bevel on its top and left
+// edges and a black one on the bottom and right. Its bottom kFxH rows are a canvas
+// that holds a dithered band, two stepped waves (4 px steps) rolling opposite ways
+// and a pixel fish swimming through, all repainted together each frame. Square
+// bubbles rise up the tile. The motion runs about 10 frames a second (stepped
+// motion suits the look) only while the screen is bright and Catches is showing
+// (ui::animate); only the canvas strips and the bubbles are redrawn, and the
+// per-pixel work is integer (the C6 has no FPU).
+static const int kFxH = 46;        // the canvas strip along each tile's bottom
+static const int kBubbles = 4;     // per tile
+static const uint32_t kFrameMs = 100;
+static const int kHudH = 26;       // the navy bar over the top tile
+// The fish, facing left: X outline, O body, W eye. Drawn 2 px per pixel in the tiles.
+static const char* const kFish[] = {"...XXXXXX...XX", ".XXOOOOOOX.XOX", "XOWOOOOOOOXOOX", "XOOOOOOOOOOOX.",
+                                    "XOOOOOOOOOXOOX", ".XXOOOOOOX.XOX", "...XXXXXX...XX"};
+static const int kFishW = 14, kFishH = 7;
 struct TileFx {
-  lv_obj_t* canvas = nullptr;  // the wave strip, colour plus alpha, over the gradient
-  uint8_t* buf = nullptr;      // 3 bytes a pixel: lv_color_t, then alpha
+  lv_obj_t* canvas = nullptr;
+  lv_color_t* buf = nullptr;
   int w = 0, h = 0;            // the tile's size
-  lv_color_t deep;             // the waves' colour
+  bool fishRight = false;      // the first tile's fish swims right, the others left
+  lv_color_t base, dark, darker, light;
   lv_obj_t* bubble[kBubbles] = {};
 };
 static TileFx s_fx[MAX_ANGLERS];
-static lv_obj_t* s_countShadow[MAX_ANGLERS];  // a light copy of the count, 3 px lower
 // Every layout's strips together are two tiles' width (one, two, or four quarter tiles).
-static uint8_t s_waveBuf[2 * (LCD_WIDTH - 6) * kWaveH * LV_IMG_PX_SIZE_ALPHA_BYTE];
+static lv_color_t s_fxBuf[2 * (LCD_WIDTH - 6) * kFxH];
 static uint32_t s_lastFrame = 0;
 static uint32_t s_animMs = 0;      // time the motion has run, so it resumes where it froze
 
 static lv_color_t tint(lv_color_t c, uint8_t whiteMix) { return lv_color_mix(lv_color_white(), c, whiteMix); }
 static lv_color_t shade(lv_color_t c, uint8_t blackMix) { return lv_color_mix(lv_color_black(), c, blackMix); }
 
-// sin over one turn in 256 steps, scaled to +-256. The C6 has no FPU, so the
-// per-pixel work below is all integer.
-static int16_t s_sin[256];
-static void initSin() {
-  if (s_sin[64]) return;
-  for (int i = 0; i < 256; i++) s_sin[i] = (int16_t)lroundf(256 * sinf(i * 6.2831853f / 256));
+// A triangle wave of period 'len' px, amplitude +-amp steps, sampled at x + phase.
+// Integer only: a stepped wave looks right for the pixel style anyway.
+static int stepWave(int x, int len, int phase, int amp) {
+  int p = ((x + phase) % len + len) % len;  // 0..len-1
+  int tri = p < len / 2 ? p : len - p;      // 0..len/2
+  return (tri * 4 * amp + len / 2) / len - amp;
 }
 
-// Paints both waves into a tile's strip at time 't' (ms) and redraws it.
-static void drawWaves(TileFx& fx, uint32_t t) {
-  initSin();
-  int ph1 = (int)((t % 4000) * 256 / 4000);         // back wave: one cycle in 4 s, to the right
-  int ph2 = 256 - (int)((t % 2700) * 256 / 2700);   // front wave: faster, to the left
-  // Each wave's top for each column, in 1/256 px: 90 and 60 px long, 5 and 4 px high.
-  int16_t top1[LCD_WIDTH], top2[LCD_WIDTH];
-  for (int x = 0; x < fx.w; x++) {
-    top1[x] = (7 << 8) + 5 * s_sin[(x * 256 / 90 + ph1) & 255];
-    top2[x] = (15 << 8) + 4 * s_sin[(x * 256 / 60 + ph2 + 40) & 255];
+// Paints a tile's strip at time 't' (ms) and redraws it.
+static void drawFx(TileFx& fx, uint32_t t) {
+  const int w = fx.w;
+  int ph1 = (int)((t % 3000) * 48 / 3000);         // back wave: 48 px long, one length in 3 s, rightwards
+  int ph2 = 32 - (int)((t % 2000) * 32 / 2000);    // front wave: 32 px long, 2 s, leftwards
+  for (int x0 = 0; x0 < w; x0 += 4) {
+    int top1 = 16 + 2 * stepWave(x0, 48, -ph1, 3);   // back wave's top row in the strip
+    int top2 = 30 + 2 * stepWave(x0, 32, -ph2 + 8, 2);
+    for (int y = 0; y < kFxH; y++) {
+      lv_color_t c = fx.base;
+      if (y >= top2) c = fx.darker;
+      else if (y >= top1) c = fx.dark;
+      for (int x = x0; x < x0 + 4 && x < w; x++) fx.buf[y * w + x] = c;
+    }
   }
-  uint8_t* px = fx.buf;
-  for (int y = 0; y < kWaveH; y++) {
-    for (int x = 0; x < fx.w; x++, px += LV_IMG_PX_SIZE_ALPHA_BYTE) {
-      int y1 = top1[x], y2 = top2[x];
-      // Coverage of this pixel by each wave (0-256), with a one-pixel soft edge.
-      int c1 = ((y + 1) << 8) - y1, c2 = ((y + 1) << 8) - y2;
-      c1 = c1 < 0 ? 0 : c1 > 256 ? 256 : c1;
-      c2 = c2 < 0 ? 0 : c2 > 256 ? 256 : c2;
-      int a = (c2 * 128 + (((256 - c2) * c1) >> 8) * 90) >> 8;
-      memcpy(px, &fx.deep, sizeof(lv_color_t));
-      px[LV_IMG_PX_SIZE_ALPHA_BYTE - 1] = (uint8_t)a;
+  // The dither band above the waves: 2 x 2 checks of the dark shade, rows 0-15,
+  // only where the back wave hasn't reached.
+  for (int y = 0; y < 16; y++) {
+    for (int x = 0; x < w; x++) {
+      if ((((x >> 1) + (y >> 1)) & 1) == 0 && fx.buf[y * w + x].full == fx.base.full) fx.buf[y * w + x] = fx.dark;
+    }
+  }
+  // The fish: across the tile and back round in 6 s, 2 px per sprite pixel.
+  int span = w + 2 * kFishW * 2;
+  int pos = (int)((t % 6000) * span / 6000) - kFishW * 2;
+  int fxX = fx.fishRight ? pos : w - kFishW * 2 - pos;
+  int fxY = kFxH - kFishH * 2 - 4;
+  for (int j = 0; j < kFishH; j++) {
+    for (int i = 0; i < kFishW; i++) {
+      char ch = kFish[j][fx.fishRight ? kFishW - 1 - i : i];  // the sprite faces left; mirror it to swim right
+      if (ch == '.') continue;
+      lv_color_t c = ch == 'X' ? lv_color_black() : ch == 'W' ? lv_color_white() : fx.light;
+      for (int dy = 0; dy < 2; dy++) {
+        for (int dx = 0; dx < 2; dx++) {
+          int x = fxX + i * 2 + dx, y = fxY + j * 2 + dy;
+          if (x >= 0 && x < w && y >= 0 && y < kFxH) fx.buf[y * w + x] = c;
+        }
+      }
     }
   }
   lv_obj_invalidate(fx.canvas);
 }
 
 // Puts a tile's bubbles where they are at time 't' (ms): each rises at its own speed,
-// wobbling a little, and starts again at the bottom.
+// stepping sideways now and then, and starts again at the bottom.
 static void placeBubbles(TileFx& fx, uint32_t t) {
   for (int i = 0; i < kBubbles; i++) {
     if (!fx.bubble[i]) continue;
-    int speed = 18 + 7 * (i % 3);  // px per second
-    int span = fx.h + 20;
-    int y = fx.h - (int)((t / 1000.0f * speed + i * 37) ) % span;
-    int x = (fx.w * (2 * i + 1)) / (2 * kBubbles) + (int)(3 * sinf(t / 170.0f + i)) - 4;
-    lv_obj_set_pos(fx.bubble[i], x, y);
+    int speed = 24 + 16 * (i % 2);  // px per second
+    int span = fx.h - 16;
+    int y = fx.h - 10 - (int)((t / 1000 * speed + (t % 1000) * speed / 1000 + i * 41) % span);
+    int x = (fx.w * (2 * i + 1)) / (2 * kBubbles) - 2 + (int)(((t / 250) + i) % 2) * 2;
+    lv_obj_set_pos(fx.bubble[i], x & ~1, y & ~1);
   }
 }
 
-// Styles a new tile and adds its waves and bubbles (before its labels, so they're behind).
+// A thin solid rectangle: the tiles' bevels and the boxes' edges.
+static lv_obj_t* makeRect(lv_obj_t* parent, int x, int y, int w, int h, lv_color_t c) {
+  lv_obj_t* r = lv_obj_create(parent);
+  lv_obj_remove_style_all(r);
+  lv_obj_set_pos(r, x, y);
+  lv_obj_set_size(r, w, h);
+  lv_obj_set_style_bg_color(r, c, 0);
+  lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+  return r;
+}
+
+// Styles a new tile and adds its strip, bubbles and bevels (before its labels, so
+// the count is drawn over them).
 static void decorateTile(int i, lv_obj_t* tile, int w, int h, size_t& poolUsed) {
   lv_color_t c = anglerColour(i);
-  lv_obj_set_style_bg_color(tile, tint(c, 110), 0);
-  lv_obj_set_style_bg_grad_color(tile, c, 0);
-  lv_obj_set_style_bg_grad_dir(tile, LV_GRAD_DIR_VER, 0);
+  lv_obj_set_style_bg_color(tile, c, 0);
   TileFx& fx = s_fx[i];
   fx = TileFx();
   fx.w = w;
   fx.h = h;
-  fx.deep = shade(c, 90);
+  fx.fishRight = i % 2 == 0;
+  fx.base = c;
+  fx.dark = shade(c, 80);
+  fx.darker = shade(c, 130);
+  fx.light = tint(c, 150);
   for (int b = 0; b < kBubbles; b++) {
-    lv_obj_t* o = lv_obj_create(tile);
-    lv_obj_remove_style_all(o);
-    int d = 6 + 2 * (b % 3);
-    lv_obj_set_size(o, d, d);
-    lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(o, 2, 0);
-    lv_obj_set_style_border_color(o, lv_color_white(), 0);
-    lv_obj_set_style_border_opa(o, LV_OPA_50, 0);
-    lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t* o = makeRect(tile, 0, 0, 4, 4, lv_color_white());
+    lv_obj_set_style_bg_opa(o, LV_OPA_70, 0);
     fx.bubble[b] = o;
   }
-  size_t bytes = (size_t)w * kWaveH * LV_IMG_PX_SIZE_ALPHA_BYTE;
-  if (poolUsed + bytes <= sizeof(s_waveBuf)) {
-    fx.buf = s_waveBuf + poolUsed;
-    poolUsed += bytes;
+  size_t px = (size_t)w * kFxH;
+  if (poolUsed + px <= sizeof(s_fxBuf) / sizeof(s_fxBuf[0])) {
+    fx.buf = s_fxBuf + poolUsed;
+    poolUsed += px;
     fx.canvas = lv_canvas_create(tile);
-    lv_canvas_set_buffer(fx.canvas, fx.buf, w, kWaveH, LV_IMG_CF_TRUE_COLOR_ALPHA);
-    lv_obj_set_pos(fx.canvas, 0, h - kWaveH);
-    drawWaves(fx, s_animMs);
+    lv_canvas_set_buffer(fx.canvas, fx.buf, w, kFxH, LV_IMG_CF_TRUE_COLOR);
+    lv_obj_set_pos(fx.canvas, 0, h - kFxH);
+    drawFx(fx, s_animMs);
   }
   placeBubbles(fx, s_animMs);
+  makeRect(tile, 0, 0, w, 2, fx.light);
+  makeRect(tile, 0, 0, 2, h, fx.light);
+  makeRect(tile, 0, h - 2, w, 2, lv_color_black());
+  makeRect(tile, w - 2, 0, 2, h, lv_color_black());
+}
+
+// Copies 'in' to 'out' in capitals: the pixel font looks its best that way.
+static void upper(const char* in, char* out, size_t len) {
+  size_t i = 0;
+  for (; in[i] && i + 1 < len; i++) out[i] = (char)toupper((unsigned char)in[i]);
+  out[i] = 0;
+}
+
+// ---- Scenes (two anglers) ----
+// With two anglers the page is a pixel-art picture (tools/make_scenes.py): a green
+// lake under hills for the first angler, a wooden jetty across the middle, and
+// golden sunset water with cattails for the second. Each half has its angler's
+// name on a dark pill and the count in big white outlined digits (images, so
+// they keep their outline and shadow). The pictures are stored in flash (about
+// 100 KB) and drawn straight from there. While the screen is bright a few light
+// streaks drift across the lake and ripple rings spread on the sunset water;
+// only those small objects are redrawn.
+extern "C" {
+extern const lv_img_dsc_t scene_lake, scene_jetty, scene_sunset;
+extern const lv_img_dsc_t* const digit_big[10];
+extern const lv_img_dsc_t* const digit_small[10];
+}
+static const int kLakeH = 124, kJettyH = 20;
+static const int kMaxDigits = 4;
+static bool s_scene = false;  // the page is the two-angler scene, not tiles
+static lv_obj_t* s_digitRow[2];
+static lv_obj_t* s_digit[2][kMaxDigits];
+static const int kStreaks = 6, kRipples = 2;
+static lv_obj_t* s_streak[kStreaks];
+static lv_obj_t* s_ripple[kRipples];
+static int s_sunsetY = 0;
+
+static void buildScenes(int cardW, int cardH) {
+  s_scene = true;
+  lv_obj_t* lake = lv_img_create(s_catchesCard);
+  lv_img_set_src(lake, &scene_lake);
+  lv_obj_set_pos(lake, 0, kHudH);
+  lv_obj_t* jetty = lv_img_create(s_catchesCard);
+  lv_img_set_src(jetty, &scene_jetty);
+  lv_obj_set_pos(jetty, 0, kHudH + kLakeH);
+  s_sunsetY = kHudH + kLakeH + kJettyH;
+  lv_obj_t* sunset = lv_img_create(s_catchesCard);
+  lv_img_set_src(sunset, &scene_sunset);
+  lv_obj_set_pos(sunset, 0, s_sunsetY);
+
+  // The moving bits, behind the names and counts.
+  for (int i = 0; i < kStreaks; i++) {
+    s_streak[i] = makeRect(s_catchesCard, 0, 0, 8 + 4 * (i % 3), 2, lv_color_hex(0xC8FFE0));
+    lv_obj_set_style_bg_opa(s_streak[i], LV_OPA_60, 0);
+  }
+  for (int i = 0; i < kRipples; i++) {
+    lv_obj_t* r = lv_obj_create(s_catchesCard);
+    lv_obj_remove_style_all(r);
+    lv_obj_set_style_radius(r, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(r, 2, 0);
+    lv_obj_set_style_border_color(r, lv_color_hex(0xFFF3B0), 0);
+    s_ripple[i] = r;
+  }
+
+  const int tops[2] = {kHudH, s_sunsetY};
+  const int heights[2] = {kLakeH, cardH - s_sunsetY};
+  const uint32_t pillColours[2] = {0x1E5A3A, 0x6B4A08};
+  for (int i = 0; i < 2; i++) {
+    lv_obj_t* pill = lv_obj_create(s_catchesCard);
+    lv_obj_remove_style_all(pill);
+    lv_obj_set_size(pill, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(pill, lv_color_hex(pillColours[i]), 0);
+    lv_obj_set_style_bg_opa(pill, LV_OPA_80, 0);
+    lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_hor(pill, 12, 0);
+    lv_obj_set_style_pad_ver(pill, 3, 0);
+    char name[ANGLER_NAME_MAX + 1];
+    upper(anglers::get(i).name, name, sizeof(name));
+    lv_obj_t* l = lv_label_create(pill);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(l, kWhite, 0);
+    lv_label_set_text(l, name);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_max_width(l, cardW - 40, 0);
+    lv_obj_align(pill, LV_ALIGN_TOP_MID, 0, tops[i] + 8);
+
+    lv_obj_t* row = lv_obj_create(s_catchesCard);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(row, 0, 0);
+    // The digits sit in the middle of what's left below the pill.
+    int below = tops[i] + 36, digitH = digit_big[0]->header.h;
+    int y = below + (tops[i] + heights[i] - below - digitH) / 2;
+    if (i == 0 && y > below) y = below + 2;  // the lake's top half is its best background
+    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
+    s_digitRow[i] = row;
+    for (int d = 0; d < kMaxDigits; d++) {
+      s_digit[i][d] = lv_img_create(row);
+      lv_img_set_src(s_digit[i][d], digit_big[0]);
+      if (d) lv_obj_add_flag(s_digit[i][d], LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+}
+
+// A count in the scene: big digits, or the smaller ones from three digits up.
+static void setSceneCount(int i, const char* text) {
+  int n = strlen(text);
+  if (n > kMaxDigits) n = kMaxDigits;
+  const lv_img_dsc_t* const* set = n >= 3 ? digit_small : digit_big;
+  for (int d = 0; d < kMaxDigits; d++) {
+    lv_obj_t* img = s_digit[i][d];
+    bool show = d < n;
+    setHidden(img, !show);
+    if (show) {
+      const lv_img_dsc_t* src = set[text[d] - '0'];
+      if (lv_img_get_src(img) != src) lv_img_set_src(img, src);
+    }
+  }
+}
+
+// Where the lake's streaks and the sunset's ripples are at time 't' (ms).
+static void placeSceneFx(uint32_t t) {
+  const int w = LCD_WIDTH - 6;
+  for (int i = 0; i < kStreaks; i++) {
+    int speed = 6 + 3 * (i % 3);  // px per second, drifting right
+    int y = kHudH + 58 + i * 10 + (i % 2) * 3;
+    int x = (int)((t * speed / 1000 + i * 47) % (w + 30)) - 20;
+    lv_obj_set_pos(s_streak[i], x & ~1, y);
+  }
+  // Each ripple grows from a point over 3 s, fading, then starts again elsewhere.
+  for (int i = 0; i < kRipples; i++) {
+    uint32_t cycle = 3000, phase = (t + i * cycle / 2) % cycle;
+    uint32_t n = (t + i * cycle / 2) / cycle;  // which ripple this is
+    int cx = 40 + (int)((n * 53 + i * 31) % 70), cy = s_sunsetY + 40 + (int)((n * 29 + i * 17) % 50);
+    int rw = 8 + (int)(phase * 56 / cycle), rh = rw / 3 + 2;
+    lv_obj_set_size(s_ripple[i], rw & ~1, rh & ~1);
+    lv_obj_set_pos(s_ripple[i], (cx - rw / 2) & ~1, (cy - rh / 2) & ~1);
+    lv_obj_set_style_border_opa(s_ripple[i], (lv_opa_t)(220 - phase * 200 / cycle), 0);
+  }
 }
 
 // The catches card: one to MAX_ANGLERS anglers, each a tile filled edge to edge
 // with its button's colour and the name and count in black or white on top
 // (textOn). One angler fills the page, two get a half each (top and bottom), three
-// or four a quarter. The top tiles keep their text below the time pill.
+// or four a quarter. The top tiles keep their text below the HUD bar.
 static void buildCatches() {
   lv_obj_clean(s_catchesCard);
   for (lv_obj_t*& l : s_anglerCount) l = nullptr;
@@ -337,13 +527,16 @@ static void buildCatches() {
   bool grid = n > 2;
   lv_obj_update_layout(s_catchesCard);  // so its size reads back
   int cardW = lv_obj_get_width(s_catchesCard), cardH = lv_obj_get_height(s_catchesCard);
+  s_scene = false;
+  s_shown = n;
+  if (n == 2) return buildScenes(cardW, cardH);
   int w = grid ? cardW / 2 : cardW;
   int h = n == 1 ? cardH : cardH / 2;
   s_tileW = w;  // the narrowest tile, for setCount
-  const lv_font_t* nameFont = grid ? &lv_font_montserrat_16 : &font_bold_22;
-  const lv_font_t* countFont = grid ? &font_digits_72 : &font_digits_110;
+  const lv_font_t* nameFont = grid ? &font_pixel_8 : &font_pixel_16;
+  const lv_font_t* countFont = grid ? &font_pixel_32 : &font_pixel_64;
   int nameH = lv_font_get_line_height(nameFont), countH = lv_font_get_line_height(countFont);
-  const int kNameGap = 4, kPillClear = 40;  // the pill's bottom edge, plus a little
+  const int kNameGap = 8, kHudClear = kHudH + 8;
   int block = nameH + kNameGap + countH;
   int rows = grid ? (n + 1) / 2 : n;
   for (int i = 0; i < n; i++) {
@@ -360,30 +553,34 @@ static void buildCatches() {
     lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
     lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
     decorateTile(i, tile, tileW, tileH, poolUsed);
-    // The text block sits in the middle of the tile, or just below the pill if that's lower.
-    int top = (tileH - block) / 2;
-    if (row == 0 && top < kPillClear) top = kPillClear;
+    // The text sits in the space above the waves, below the HUD bar on the top row.
+    int room = tileH - kFxH + 10;
+    int top = (room - block) / 2;
+    if (row == 0 && top < kHudClear) top = kHudClear;
     lv_color_t fg = textOn(anglerRgb(i));
-    lv_obj_t* name = makeLabel(tile, nameFont, LV_ALIGN_TOP_MID, 0, top, anglers::get(i).name, fg);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(name, tileW - 10);
-    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
-    // The count, with a light copy of it just below as a highlight.
+    char name[ANGLER_NAME_MAX + 1];
+    upper(anglers::get(i).name, name, sizeof(name));
+    lv_obj_t* nameLabel = makeLabel(tile, nameFont, LV_ALIGN_TOP_MID, 0, top, name, fg);
+    lv_label_set_long_mode(nameLabel, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(nameLabel, tileW - 10);
+    lv_obj_set_style_text_align(nameLabel, LV_TEXT_ALIGN_CENTER, 0);
+    // The count, with a copy in the dark shade 4 px down and right as its shadow.
     int countY = top + nameH + kNameGap;
-    s_countShadow[i] = makeLabel(tile, countFont, LV_ALIGN_TOP_MID, 0, countY + 3, "0", tint(anglerColour(i), 150));
+    s_countShadow[i] = makeLabel(tile, countFont, LV_ALIGN_TOP_MID, 4, countY + 4, "0", s_fx[i].dark);
     s_anglerCount[i] = makeLabel(tile, countFont, LV_ALIGN_TOP_MID, 0, countY, "0", fg);
     s_countFont[i] = countFont;
   }
 }
 
-// A count in the biggest of its tile's font, the 72 px digits and Montserrat 48
-// that fits across the tile ("100" doesn't fit a half in 110 px digits).
+// A count in the biggest of its tile's font, the 32 px digits and the 16 px pixel
+// font that fits across the tile ("100" doesn't fit a half in 64 px digits).
 static void setCount(int i, const char* text) {
+  if (s_scene) return setSceneCount(i, text);
   lv_obj_t* l = s_anglerCount[i];
-  const lv_font_t* fonts[] = {s_countFont[i], &font_digits_72, &lv_font_montserrat_48};
+  const lv_font_t* fonts[] = {s_countFont[i], &font_pixel_32, &font_pixel_16};
   const lv_font_t* use = fonts[2];
   for (const lv_font_t* f : fonts) {
-    if (lv_txt_get_width(text, strlen(text), f, 0, LV_TEXT_FLAG_NONE) <= s_tileW - 8) {
+    if (lv_txt_get_width(text, strlen(text), f, 0, LV_TEXT_FLAG_NONE) <= s_tileW - 12) {
       use = f;
       break;
     }
@@ -409,10 +606,45 @@ static lv_obj_t* makePage(lv_obj_t* box) {
   return p;
 }
 
+// A pixel battery 'scale' px per pixel (body 11 x 6 pixels, tip 1 x 3) at x, y.
+static PixelBatt makePixelBatt(lv_obj_t* parent, int x, int y, int scale) {
+  PixelBatt b;
+  b.body = makeRect(parent, x, y, 11 * scale, 6 * scale, kWhite);
+  lv_obj_t* inner = makeRect(b.body, scale, scale, 9 * scale, 4 * scale, lv_color_black());
+  int pitch = 9 * scale / 4, gap = scale > 1 ? scale / 2 : 1;
+  for (int i = 0; i < 4; i++)
+    b.seg[i] = makeRect(inner, 1 + i * pitch, gap, pitch - gap, 4 * scale - 2 * gap, palette(LV_PALETTE_GREEN));
+  b.tip = makeRect(parent, x + 11 * scale, y + 3 * scale / 2, scale, 3 * scale, kWhite);
+  return b;
+}
+
+// Shows a pixel battery at 'percent' in 'colour', or hides it.
+static void setPixelBatt(PixelBatt& b, bool show, int percent, lv_color_t colour) {
+  setHidden(b.body, !show);
+  setHidden(b.tip, !show);
+  if (!show) return;
+  int segs = (percent + 12) / 25;  // 0-4, rounded
+  if (percent > 0 && segs == 0) segs = 1;
+  for (int i = 0; i < 4; i++) {
+    setHidden(b.seg[i], i >= segs);
+    setBgColour(b.seg[i], colour);
+  }
+}
+
+// A black box with a 2 px light blue edge, for the Trip page.
+static lv_obj_t* makeBox8(lv_obj_t* parent, int x, int y, int w, int h) {
+  lv_obj_t* b = makeRect(parent, x, y, w, h, lv_color_black());
+  lv_obj_set_style_border_width(b, 2, 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(0x55AAFF), 0);
+  lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+  return b;
+}
+
 static void buildLogger() {
   s_loggerScreen = lv_obj_create(nullptr);
   s_loggerBox = makeBox(s_loggerScreen);
   const int kPageW = LCD_WIDTH - 6, kPageH = LCD_HEIGHT - 6;
+  const lv_color_t kCaption = lv_color_hex(0x99CCFF);
 
   // ---- Catches ----
   s_catchPanel = makePage(s_loggerBox);
@@ -422,82 +654,73 @@ static void buildLogger() {
   lv_obj_clear_flag(s_catchesCard, LV_OBJ_FLAG_SCROLLABLE);
   buildCatches();
 
-  s_pill = lv_obj_create(s_catchPanel);
-  lv_obj_remove_style_all(s_pill);
-  lv_obj_set_size(s_pill, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  lv_obj_set_style_bg_color(s_pill, lv_color_hex(0x000000), 0);
-  lv_obj_set_style_bg_opa(s_pill, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(s_pill, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_pad_hor(s_pill, 12, 0);
-  lv_obj_set_style_pad_ver(s_pill, 3, 0);
-  lv_obj_set_style_pad_column(s_pill, 6, 0);
-  lv_obj_set_flex_flow(s_pill, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(s_pill, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_align(s_pill, LV_ALIGN_TOP_MID, 0, 6);
-  s_clockLabel = rowLabel(s_pill, &font_bold_22, "--:--", kWhite);
-  s_pillBatt = rowLabel(s_pill, &lv_font_montserrat_16, LV_SYMBOL_BATTERY_FULL, kWhite);
-  s_pillPct = rowLabel(s_pill, &lv_font_montserrat_16, "", kWhite);
+  // The HUD bar: the time on the left, the battery on the right.
+  s_hud = makeRect(s_catchPanel, 0, 0, kPageW, kHudH, lv_color_hex(0x1C2541));
+  s_clockLabel = makeLabel(s_hud, &font_pixel_16, LV_ALIGN_LEFT_MID, 8, 1, "--:--");
+  s_hudPct = makeLabel(s_hud, &font_pixel_16, LV_ALIGN_RIGHT_MID, -8, 1, "");
 
   // Catch banner, hidden until a button is pressed. It covers the whole page.
-  s_banner = lv_obj_create(s_catchPanel);
-  lv_obj_remove_style_all(s_banner);
-  lv_obj_set_size(s_banner, kPageW, kPageH);
-  lv_obj_set_style_bg_opa(s_banner, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_grad_dir(s_banner, LV_GRAD_DIR_VER, 0);
+  s_banner = makeRect(s_catchPanel, 0, 0, kPageW, kPageH, kWhite);
   lv_obj_clear_flag(s_banner, LV_OBJ_FLAG_SCROLLABLE);
-  s_bannerName = makeLabel(s_banner, &font_bold_22, LV_ALIGN_TOP_MID, 0, 44, "");
+  s_bannerTitle = makeLabel(s_banner, &font_pixel_16, LV_ALIGN_TOP_MID, 0, 28, "CATCH!");
+  s_bannerName = makeLabel(s_banner, &font_pixel_16, LV_ALIGN_TOP_MID, 0, 58, "");
   lv_label_set_long_mode(s_bannerName, LV_LABEL_LONG_DOT);
   lv_obj_set_width(s_bannerName, kPageW - 16);
   lv_obj_set_style_text_align(s_bannerName, LV_TEXT_ALIGN_CENTER, 0);
-  s_bannerCount = makeLabel(s_banner, &font_digits_110, LV_ALIGN_TOP_MID, 0, 96, "");
-  s_bannerNote = makeLabel(s_banner, &lv_font_montserrat_16, LV_ALIGN_TOP_MID, 0, 214, "");
+  s_bannerShadow = makeLabel(s_banner, &font_pixel_64, LV_ALIGN_TOP_MID, 4, 104, "");
+  s_bannerCount = makeLabel(s_banner, &font_pixel_64, LV_ALIGN_TOP_MID, 0, 100, "");
+  // A big fish, 4 px per sprite pixel, made of rectangles (it never moves).
+  s_bannerFish = lv_obj_create(s_banner);
+  lv_obj_remove_style_all(s_bannerFish);
+  lv_obj_set_size(s_bannerFish, kFishW * 4, kFishH * 4);
+  lv_obj_align(s_bannerFish, LV_ALIGN_TOP_MID, 0, 186);
+  for (int j = 0; j < kFishH; j++) {
+    for (int i = 0; i < kFishW;) {
+      char ch = kFish[j][i];
+      int run = 1;
+      while (i + run < kFishW && kFish[j][i + run] == ch) run++;
+      if (ch != '.') {
+        lv_color_t c = ch == 'X' ? lv_color_black() : ch == 'W' ? kWhite : lv_color_hex(0xFFFFFF);
+        lv_obj_t* r = makeRect(s_bannerFish, i * 4, j * 4, run * 4, 4, c);
+        if (ch == 'O') lv_obj_set_style_bg_opa(r, LV_OPA_60, 0);  // a light tint of the banner's colour
+      }
+      i += run;
+    }
+  }
+  s_bannerNote = makeLabel(s_banner, &font_pixel_16, LV_ALIGN_TOP_MID, 0, 238, "");
   lv_label_set_long_mode(s_bannerNote, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(s_bannerNote, kPageW - 16);
   lv_obj_set_style_text_align(s_bannerNote, LV_TEXT_ALIGN_CENTER, 0);
+  s_bannerHint = makeLabel(s_banner, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 278, "");
   lv_obj_add_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
 
   // ---- Trip ----
-  // Cards: trip, speed and GPS side by side, battery. Cards are kCardX from each side.
+  // A status screen: a night sky, the title, and three boxes.
   s_tripPanel = makePage(s_loggerBox);
-  const int kCardX = 7, kCardW = kPageW - 2 * kCardX, kHalfW = (kCardW - 8) / 2;
-  s_tripTitle = makeLabel(s_tripPanel, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 9, "Trip", kGrey);
+  lv_obj_set_style_bg_color(s_tripPanel, lv_color_hex(0x0A0A2A), 0);
+  for (int i = 0; i < 24; i++) makeRect(s_tripPanel, (i * 53 + 11) % kPageW & ~1, (i * 97 + 5) % kPageH & ~1, 2, 2, lv_color_hex(0x2A2A4A));
+  s_tripTitle = makeLabel(s_tripPanel, &font_pixel_16, LV_ALIGN_TOP_MID, 0, 10, "TRIP", lv_color_hex(0xFFD600));
 
-  lv_obj_t* trip = makeCard(s_tripPanel, kCardX, 32, kCardW, 94);
-  lv_obj_t* distRow = makeRow(trip, 8);
-  s_tripDistance = rowLabel(distRow, &lv_font_montserrat_48, "0", kWhite);
-  s_tripUnit = rowLabel(distRow, &lv_font_montserrat_20, "m", kWhite, 8);
-  lv_obj_t* waterRow = makeRow(trip, 64);
-  s_tripTime = rowLabel(waterRow, &lv_font_montserrat_16, "0:00", kWhite);
-  rowLabel(waterRow, &lv_font_montserrat_12, "on water", kGrey, 1);
+  const int kBoxX = 7, kBoxW = kPageW - 2 * kBoxX;
+  lv_obj_t* trip = makeBox8(s_tripPanel, kBoxX, 34, kBoxW, 68);
+  s_tripDistance = makeLabel(trip, &font_pixel_32, LV_ALIGN_TOP_MID, 0, 10, "0");
+  s_tripUnit = makeLabel(trip, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 50, "", kCaption);
 
-  lv_obj_t* speed = makeCard(s_tripPanel, kCardX, 132, kHalfW, 76);
-  makeLabel(speed, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 5, "km/h", kGrey);
-  s_speedLabel = makeLabel(speed, &lv_font_montserrat_28, LV_ALIGN_TOP_MID, 0, 18, "--");
-  s_courseLabel = makeLabel(speed, &lv_font_montserrat_16, LV_ALIGN_TOP_MID, 0, 52, "--");
+  lv_obj_t* moving = makeBox8(s_tripPanel, kBoxX, 108, kBoxW, 68);
+  int colL = kBoxW / 4 - 2, colR = 3 * kBoxW / 4 - 2;  // the two columns' centres
+  s_speedLabel = makeLabel(moving, &font_pixel_16, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 10, "--");
+  makeLabel(moving, &font_pixel_8, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 32, "KM/H", kCaption);
+  s_courseLabel = makeLabel(moving, &font_pixel_8, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 46, "--");
+  s_satsLabel = makeLabel(moving, &font_pixel_16, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 10, "--");
+  makeLabel(moving, &font_pixel_8, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 32, "SATS", kCaption);
+  s_hdopLabel = makeLabel(moving, &font_pixel_8, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 46, "--");
 
-  lv_obj_t* gpsCard = makeCard(s_tripPanel, kCardX + kHalfW + 8, 132, kHalfW, 76);
-  makeLabel(gpsCard, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 5, "sats", kGrey);
-  s_satsLabel = makeLabel(gpsCard, &lv_font_montserrat_28, LV_ALIGN_TOP_MID, 0, 18, "--");
-  lv_obj_t* hdopRow = makeRow(gpsCard, 52);
-  rowLabel(hdopRow, &lv_font_montserrat_12, "HDOP", kGrey, 1);
-  s_hdopLabel = rowLabel(hdopRow, &lv_font_montserrat_16, "--", kWhite);
-
-  // The battery: a bar and the percentage, and under them the time left learned on
-  // this pack (battery_gauge.h).
-  lv_obj_t* batt = makeCard(s_tripPanel, kCardX, 214, kCardW, 94);
-  makeLabel(batt, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 6, "Battery", kGrey);
-  lv_obj_t* battRow = makeRow(batt, 26);
-  lv_obj_set_flex_align(battRow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(battRow, 8, 0);
-  s_battBar = lv_bar_create(battRow);
-  lv_obj_set_size(s_battBar, 40, 18);
-  lv_bar_set_range(s_battBar, 0, 100);
-  lv_obj_set_style_radius(s_battBar, 4, LV_PART_MAIN);
-  lv_obj_set_style_radius(s_battBar, 3, LV_PART_INDICATOR);
-  lv_obj_set_style_bg_color(s_battBar, lv_color_hex(0x3A3A3A), LV_PART_MAIN);
-  lv_obj_set_style_bg_color(s_battBar, palette(LV_PALETTE_GREEN), LV_PART_INDICATOR);
-  s_battLabel = rowLabel(battRow, &lv_font_montserrat_28, "--", kWhite);
-  s_battLeft = makeLabel(batt, &lv_font_montserrat_16, LV_ALIGN_TOP_MID, 0, 66, "");
+  lv_obj_t* batt = makeBox8(s_tripPanel, kBoxX, 182, kBoxW, 76);
+  makeLabel(batt, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 8, "BATTERY", kCaption);
+  s_tripBatt = makePixelBatt(batt, 14, 24, 5);
+  s_battLabel = makeLabel(batt, &font_pixel_16, LV_ALIGN_TOP_RIGHT, -10, 32, "--");
+  s_battLeft = makeLabel(batt, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 60, "");
+  makeLabel(s_tripPanel, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 280, "PRESS FOR MORE", lv_color_hex(0x666688));
   lv_obj_add_flag(s_tripPanel, LV_OBJ_FLAG_HIDDEN);
 
   // ---- Details ----
@@ -699,9 +922,9 @@ void refreshLogger(uint32_t nowMs, bool) {
   lv_palette_t health = !cardOk || !comms ? LV_PALETTE_RED : !lock ? LV_PALETTE_ORANGE : LV_PALETTE_GREEN;
   setBorder(s_loggerBox, palette(health));
 
-  // The pill: the time, or "SD error" on red while the card isn't working.
+  // The HUD bar: the time, or "SD ERROR" in red while the card isn't working.
   if (!cardOk) {
-    snprintf(buf, sizeof(buf), "SD error");
+    snprintf(buf, sizeof(buf), "SD ERROR");
   } else if (clk::isSet()) {
     time_t t = clk::now();
     struct tm tm;
@@ -711,62 +934,41 @@ void refreshLogger(uint32_t nowMs, bool) {
     snprintf(buf, sizeof(buf), "--:--");
   }
   setText(s_clockLabel, buf);
-  setBgColour(s_pill, cardOk ? lv_color_hex(0x000000) : palette(LV_PALETTE_RED));
+  setTextColour(s_clockLabel, cardOk ? kWhite : palette(LV_PALETTE_RED));
 
-  // Battery card (Trip): "--" without the divider, "USB" on an external supply,
-  // otherwise a bar and the percentage, orange from the knee of the curve and
-  // red when the 3.3 V rail is about to sag, and the time left once learned. The
-  // same orange or red battery symbol joins the time on the pill.
+  // The battery, on the HUD bar and the Trip page: "--" without the divider, "USB"
+  // on an external supply, otherwise the segments and the percentage, orange from
+  // the knee of the curve and red when the 3.3 V rail is about to sag, and on Trip
+  // the time left once learned.
   uint16_t mv = battery::millivolts();
   battery::Level level = battery::level();
   lv_color_t battColour = kWhite;
   bool onBattery = battery::source() == battery::Source::Battery;
-  bool battLow = false;
   switch (battery::source()) {
     case battery::Source::Unknown: snprintf(buf, sizeof(buf), "--"); battColour = kGrey; break;
     case battery::Source::External: snprintf(buf, sizeof(buf), "USB"); battColour = kGrey; break;
     case battery::Source::Battery:
       snprintf(buf, sizeof(buf), "%d%%", level.percent);
-      battLow = mv <= BATT_WARN_MV;
       if (mv <= BATT_CRITICAL_MV) battColour = palette(LV_PALETTE_RED);
-      else if (battLow) battColour = palette(LV_PALETTE_ORANGE);
+      else if (mv <= BATT_WARN_MV) battColour = palette(LV_PALETTE_ORANGE);
       break;
   }
   setText(s_battLabel, buf);
   setTextColour(s_battLabel, battColour);
-  setHidden(s_battBar, !onBattery);
-  if (onBattery) {
-    if (lv_bar_get_value(s_battBar) != level.percent) lv_bar_set_value(s_battBar, level.percent, LV_ANIM_OFF);
-    lv_color_t barColour = battColour.full == kWhite.full ? palette(LV_PALETTE_GREEN) : battColour;
-    if (lv_obj_get_style_bg_color(s_battBar, LV_PART_INDICATOR).full != barColour.full)
-      lv_obj_set_style_bg_color(s_battBar, barColour, LV_PART_INDICATOR);
-  }
-  // The pill's battery: a symbol for the level and the percentage, or the USB symbol.
-  // Hidden without the divider, and while the pill says "SD error" (there's no room).
-  bool pillBatt = cardOk && battery::source() != battery::Source::Unknown;
-  setHidden(s_pillBatt, !pillBatt);
-  setHidden(s_pillPct, !pillBatt || !onBattery);
-  if (onBattery) {
-    int p = level.percent;
-    setText(s_pillBatt, p >= 80 ? LV_SYMBOL_BATTERY_FULL : p >= 55 ? LV_SYMBOL_BATTERY_3 : p >= 30 ? LV_SYMBOL_BATTERY_2
-                        : p >= 10 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY);
-    snprintf(buf, sizeof(buf), "%d%%", p);
-    setText(s_pillPct, buf);
-    lv_color_t pillColour = battLow ? battColour : kWhite;
-    setTextColour(s_pillBatt, pillColour);
-    setTextColour(s_pillPct, pillColour);
-  } else {
-    setText(s_pillBatt, LV_SYMBOL_USB);
-    setTextColour(s_pillBatt, kGrey);
-  }
+  lv_color_t segColour = battColour.full == kWhite.full ? palette(LV_PALETTE_GREEN) : battColour;
+  setPixelBatt(s_tripBatt, onBattery, level.percent, segColour);
+  // The HUD has no room beside "SD ERROR".
+  setHidden(s_hudPct, !cardOk || battery::source() == battery::Source::Unknown);
+  setText(s_hudPct, buf);
+  setTextColour(s_hudPct, battColour.full == kWhite.full ? lv_color_hex(0x4CAF50) : battColour);
   // Time left, on its own line under the percentage.
   buf[0] = 0;
   if (onBattery && level.known) {
     float h = level.hoursLeft;
     const char* tilde = level.rough ? "~" : "";
-    if (h >= 999) snprintf(buf, sizeof(buf), "%s999+ h left", tilde);
-    else if (h >= 10) snprintf(buf, sizeof(buf), "%s%.0f h left", tilde, h);
-    else snprintf(buf, sizeof(buf), "%s%.1f h left", tilde, h);
+    if (h >= 999) snprintf(buf, sizeof(buf), "%s999+H LEFT", tilde);
+    else if (h >= 10) snprintf(buf, sizeof(buf), "%s%.0fH LEFT", tilde, h);
+    else snprintf(buf, sizeof(buf), "%s%.1fH LEFT", tilde, h);
   }
   setText(s_battLeft, buf);
   setTextColour(s_battLeft, battColour);
@@ -775,20 +977,19 @@ void refreshLogger(uint32_t nowMs, bool) {
   // switched on or last left Transfer mode.
   const trip::Meter& tm = trip::meter();
   for (int i = 0; i < MAX_ANGLERS; i++) {
-    if (!s_anglerCount[i]) continue;
+    if (i >= s_shown) continue;
     snprintf(buf, sizeof(buf), "%lu", (unsigned long)tm.catches[i]);
     setCount(i, buf);
   }
-  setText(s_tripTitle, trip::atHome() ? "Last trip" : "Trip");
+  setText(s_tripTitle, trip::atHome() ? "LAST TRIP" : "TRIP");
   char dist[20];
   formatDistance(tm.distanceM, dist, sizeof(dist));
-  char* unit = strchr(dist, ' ');  // "12.4 km": the number big, the unit small
+  char* unit = strchr(dist, ' ');  // "12.4 km": the number big, the unit with the time on water
   if (unit) *unit++ = 0;
   setText(s_tripDistance, dist);
-  setText(s_tripUnit, unit ? unit : "");
   unsigned long mins = tm.waterS / 60;
-  snprintf(buf, sizeof(buf), "%lu:%02lu", mins / 60, mins % 60);
-  setText(s_tripTime, buf);
+  snprintf(buf, sizeof(buf), "%s  %lu:%02lu ON WATER", unit && unit[0] == 'k' ? "KM" : "M", mins / 60, mins % 60);
+  setText(s_tripUnit, buf);
 
   // Speed and course: "--" when invalid, stale or the fix isn't good enough.
   bool good = comms && gpsrx::hdop() <= MAX_HDOP;
@@ -797,7 +998,7 @@ void refreshLogger(uint32_t nowMs, bool) {
   setText(s_speedLabel, buf);
   if (good && gps.course.isValid() && gps.course.age() < 3000) {
     double deg = gps.course.deg();
-    snprintf(buf, sizeof(buf), "%s %.0f\xC2\xB0", TinyGPSPlus::cardinal(deg), deg);  // UTF-8 degree sign
+    snprintf(buf, sizeof(buf), "%s %.0f", TinyGPSPlus::cardinal(deg), deg);  // the pixel font has no degree sign
     setText(s_courseLabel, buf);
   } else {
     setText(s_courseLabel, "--");
@@ -812,8 +1013,8 @@ void refreshLogger(uint32_t nowMs, bool) {
   setText(s_satsLabel, buf);
   double hdop = gpsrx::hdop();
   bool hdopKnown = comms && gps.hdop.isValid() && hdop < 99;
-  if (hdopKnown) snprintf(buf, sizeof(buf), "%.1f", hdop);
-  else snprintf(buf, sizeof(buf), "--");
+  if (hdopKnown) snprintf(buf, sizeof(buf), "HDOP %.1f", hdop);
+  else snprintf(buf, sizeof(buf), "HDOP --");
   setText(s_hdopLabel, buf);
   lv_color_t hdopColour = kWhite;
   if (hdopKnown && hdop > MAX_HDOP) hdopColour = palette(LV_PALETTE_ORANGE);
@@ -828,20 +1029,29 @@ void refreshLogger(uint32_t nowMs, bool) {
   if (s_page == Page::Details) refreshDetails(nowMs);
 }
 
-// Shows the banner for angler 'a' with their count now, a note and a colour.
-static void showBanner(int a, const char* note, lv_color_t bg, uint32_t nowMs, lv_color_t fg = kWhite) {
+// Shows the banner for angler 'a' with their count now: a title, a note, a small
+// hint and a colour.
+static void showBanner(int a, const char* title, const char* note, const char* hint, lv_color_t bg,
+                       uint32_t nowMs, lv_color_t fg = kWhite) {
   showPage(Page::Catches, nowMs);  // a catch always shows on Catches
-  char buf[16];
-  setText(s_bannerName, anglers::get(a).name);
+  char buf[ANGLER_NAME_MAX + 1];
+  setText(s_bannerTitle, title);
+  upper(anglers::get(a).name, buf, sizeof(buf));
+  setText(s_bannerName, buf);
   snprintf(buf, sizeof(buf), "%lu", (unsigned long)trip::meter().catches[a]);
-  setText(s_bannerCount, buf);
+  // Long counts drop to the 32 px digits, as on the tiles.
+  const lv_font_t* f =
+      lv_txt_get_width(buf, strlen(buf), &font_pixel_64, 0, LV_TEXT_FLAG_NONE) <= LCD_WIDTH - 20 ? &font_pixel_64
+                                                                                               : &font_pixel_32;
+  for (lv_obj_t* o : {s_bannerCount, s_bannerShadow}) {
+    if (lv_obj_get_style_text_font(o, LV_PART_MAIN) != f) lv_obj_set_style_text_font(o, f, 0);
+    setText(o, buf);
+  }
   setText(s_bannerNote, note);
-  setBgColour(s_banner, tint(bg, 110));
-  if (lv_obj_get_style_bg_grad_color(s_banner, LV_PART_MAIN).full != bg.full)
-    lv_obj_set_style_bg_grad_color(s_banner, bg, 0);
-  setTextColour(s_bannerName, fg);
-  setTextColour(s_bannerCount, fg);
-  setTextColour(s_bannerNote, fg);
+  setText(s_bannerHint, hint);
+  setBgColour(s_banner, bg);
+  for (lv_obj_t* o : {s_bannerTitle, s_bannerName, s_bannerCount, s_bannerNote, s_bannerHint}) setTextColour(o, fg);
+  setTextColour(s_bannerShadow, shade(bg, 90));
   lv_obj_clear_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(s_banner);
   s_bannerUntil = nowMs + CATCH_BANNER_MS;
@@ -850,19 +1060,20 @@ static void showBanner(int a, const char* note, lv_color_t bg, uint32_t nowMs, l
 }
 
 void showCatch(int angler, bool savedOk, uint32_t nowMs) {
-  if (savedOk) showBanner(angler, "Saved. Hold 2 s to undo", anglerColour(angler), nowMs, textOn(anglerRgb(angler)));
-  else showBanner(angler, "NOT SAVED", palette(LV_PALETTE_RED), nowMs);
+  if (savedOk)
+    showBanner(angler, "CATCH!", "SAVED", "HOLD 2S TO UNDO", anglerColour(angler), nowMs, textOn(anglerRgb(angler)));
+  else showBanner(angler, "CATCH!", "NOT SAVED", "", palette(LV_PALETTE_RED), nowMs);
 }
 
 void showUndo(int angler, tracklog::UndoResult r, uint32_t nowMs) {
   const lv_color_t grey = lv_color_hex(0x424242);
   switch (r) {
     case tracklog::UndoResult::Undone:
-      return showBanner(angler, "undone", grey, nowMs);
+      return showBanner(angler, "UNDO", "UNDONE", "", grey, nowMs);
     case tracklog::UndoResult::NothingToUndo:
-      return showBanner(angler, "nothing to undo", grey, nowMs);
+      return showBanner(angler, "UNDO", "NOTHING TO UNDO", "", grey, nowMs);
     case tracklog::UndoResult::NotSaved:
-      return showBanner(angler, "undo NOT SAVED", palette(LV_PALETTE_RED), nowMs);
+      return showBanner(angler, "UNDO", "NOT SAVED", "", palette(LV_PALETTE_RED), nowMs);
   }
 }
 
@@ -884,8 +1095,9 @@ void animate(uint32_t nowMs, bool bright) {
   uint32_t step = s_lastFrame ? nowMs - s_lastFrame : kFrameMs;
   s_animMs += step > 4 * kFrameMs ? kFrameMs : step;
   s_lastFrame = nowMs;
+  if (s_scene) placeSceneFx(s_animMs);
   for (TileFx& fx : s_fx) {
-    if (fx.canvas) drawWaves(fx, s_animMs);
+    if (fx.canvas) drawFx(fx, s_animMs);
     if (fx.w) placeBubbles(fx, s_animMs);
   }
 }
