@@ -14,6 +14,7 @@ import '../data/repository.dart';
 import '../main.dart';
 import 'catch_card.dart';
 import 'format.dart';
+import 'match_report.dart';
 import 'theme.dart';
 import 'trip_extras.dart';
 import 'trip_map.dart';
@@ -33,6 +34,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   TripData? _data;
   Object? _loadError;
   bool _loaded = false;
+  bool _hasHome = false;  // for the match report (Early Bird)
   final _mapKey = GlobalKey<TripMapState>();
   final _sheet = DraggableScrollableController();
   final _catchKeys = <int, GlobalKey>{};
@@ -73,6 +75,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     try {
       final services = AppScope.of(context);
       final d = await services.repo.tripData(widget.tripId);
+      _hasHome = (await services.repo.home())?.set ?? false;
       if (!mounted) return;
       setState(() {
         _data = d;
@@ -333,6 +336,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                 SliverToBoxAdapter(child: _sheetHeader(d)),
                 SliverToBoxAdapter(child: _replayBar(d)),
                 SliverToBoxAdapter(child: _stats(d)),
+                if (d.catches.isNotEmpty) SliverToBoxAdapter(child: MatchReport(data: d, fromHome: _hasHome)),
                 SliverToBoxAdapter(child: _catchesHeader(d)),
                 if (_photos != null && _photos!.access != PhotoAccess.granted && d.catches.isNotEmpty)
                   SliverToBoxAdapter(child: _photoPrompt()),
