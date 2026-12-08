@@ -43,9 +43,10 @@
 // GPIO 1-3 are on header U2, have nothing else attached, and aren't strapping pins.
 // Catch buttons, in angler order: button 1 is angler 1 (see /anglers.txt).
 // More buttons go here when there are pins for them (up to MAX_ANGLERS).
-// Button 1 is the membrane switch's green button, on GPIO 2; button 2 is its
-// yellow button, on GPIO 1 (green is Jason's, and he's angler 1).
-#define ANGLER_BUTTON_PINS { 2, 1 }
+// Button 1 is the membrane switch's green button, on GPIO 1; button 2 is its
+// yellow button, on GPIO 2. The ribbon plugs onto the header in the order green,
+// yellow, red, earth = IO1, IO2, IO3, GND (green is Jason's, and he's angler 1).
+#define ANGLER_BUTTON_PINS { 1, 2 }
 // Each catch button's colour on the screen, to match the membrane switch:
 // button 1 green, button 2 yellow (its red button is the power button). The
 // screen shows a button's angler in this colour whatever colour the app gave
