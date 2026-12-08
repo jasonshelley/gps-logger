@@ -2,7 +2,7 @@
 
 The logger and Catch Log are a little game for the anglers on the boat. The
 catch count stays the main number on the screen; **points come only from
-achievements**, and a Leaderboard page ranks the anglers by them. The full
+achievements**, and a Scores page ranks the anglers by them. The full
 design (the catalogue of achievements still to come, seasons and tours) is in
 the design doc: https://claude.ai/artifact/V71r9JfMgN9A9dpdid9nWr
 
