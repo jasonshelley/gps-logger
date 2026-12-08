@@ -65,11 +65,12 @@ static const lv_font_t* s_countFont[MAX_ANGLERS];  // the biggest font the tile'
 static int s_tileW = 0;
 static int s_shown = 0;  // anglers on the page
 
-// A pixel battery: an outline, a tip and four segments.
+// A cartoon battery in the digits' style: white with a black outline and a drop
+// shadow, and four rounded cells, each with a highlight along its top.
 struct PixelBatt {
-  lv_obj_t* body;
-  lv_obj_t* tip;
+  lv_obj_t* box;     // holds the rest, hidden together
   lv_obj_t* seg[4];
+  lv_obj_t* shine[4];
 };
 // The navy bar along the top of every page: the time and the battery.
 static const int kHudCount = 6;   // one per page, and the banner
@@ -83,6 +84,7 @@ static lv_obj_t* s_tripUnit;   // "KM" or "M", beside the distance
 static lv_obj_t* s_tripWater;  // "3:42 ON WATER"
 static PixelBatt s_tripBatt;
 static lv_obj_t* s_battLabel;  // "78%", "USB" or "--"
+static lv_obj_t* s_battShadow; // the same, in black, behind it
 static lv_obj_t* s_battLeft;   // learned time left: "14H LEFT", "~14H LEFT" or ""
 static lv_obj_t* s_speedLabel;
 static lv_obj_t* s_courseLabel;  // compass point and degrees: "NE 47"
@@ -711,22 +713,51 @@ static lv_obj_t* makePage(lv_obj_t* box) {
   return p;
 }
 
-// A pixel battery 'scale' px per pixel (body 11 x 6 pixels, tip 1 x 3) at x, y.
-static PixelBatt makePixelBatt(lv_obj_t* parent, int x, int y, int scale) {
+// A battery w x h (the body; the tip adds w / 10) at x, y.
+static PixelBatt makePixelBatt(lv_obj_t* parent, int x, int y, int w, int h) {
   PixelBatt b;
-  b.body = makeRect(parent, x, y, 11 * scale, 6 * scale, kWhite);
-  lv_obj_t* inner = makeRect(b.body, scale, scale, 9 * scale, 4 * scale, lv_color_black());
-  int pitch = 9 * scale / 4, gap = scale > 1 ? scale / 2 : 1;
-  for (int i = 0; i < 4; i++)
-    b.seg[i] = makeRect(inner, 1 + i * pitch, gap, pitch - gap, 4 * scale - 2 * gap, palette(LV_PALETTE_GREEN));
-  b.tip = makeRect(parent, x + 11 * scale, y + 3 * scale / 2, scale, 3 * scale, kWhite);
+  const int tipW = w / 10 + 5, tipH = h / 2 + 2, kShadow = 3, kRadius = 7, kBorder = 3;
+  b.box = lv_obj_create(parent);
+  lv_obj_remove_style_all(b.box);
+  lv_obj_set_pos(b.box, x, y);
+  lv_obj_set_size(b.box, w + tipW + kShadow, h + kShadow + 2);
+  lv_obj_clear_flag(b.box, LV_OBJ_FLAG_SCROLLABLE);
+  // The shadow, offset down and right like the digits'.
+  lv_obj_t* sh = makeRect(b.box, kShadow + 1, kShadow + 1, w, h, lv_color_black());
+  lv_obj_set_style_radius(sh, kRadius, 0);
+  lv_obj_t* tipSh = makeRect(b.box, w + kShadow - 2, (h - tipH) / 2 + kShadow + 1, tipW, tipH, lv_color_black());
+  lv_obj_set_style_radius(tipSh, 3, 0);
+  // The tip, then the body over its left edge, both outlined in black.
+  lv_obj_t* tip = makeRect(b.box, w - 3, (h - tipH) / 2 + 1, tipW, tipH, kWhite);
+  lv_obj_set_style_radius(tip, 3, 0);
+  lv_obj_set_style_border_width(tip, 3, 0);
+  lv_obj_set_style_border_color(tip, lv_color_black(), 0);
+  lv_obj_t* body = makeRect(b.box, 1, 1, w, h, kWhite);
+  lv_obj_set_style_radius(body, kRadius, 0);
+  lv_obj_set_style_border_width(body, kBorder, 0);
+  lv_obj_set_style_border_color(body, lv_color_black(), 0);
+  lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  // The well the cells sit in.
+  const int kWall = 6;  // the white wall, border included; children sit inside the border
+  lv_obj_t* well = makeRect(body, kWall - kBorder, kWall - kBorder, w - 2 * kWall, h - 2 * kWall, lv_color_hex(0x10162B));
+  lv_obj_set_style_radius(well, 3, 0);
+  lv_obj_clear_flag(well, LV_OBJ_FLAG_SCROLLABLE);
+  const int kGap = 2, wellW = w - 2 * kWall, wellH = h - 2 * kWall;
+  const int cellW = (wellW - 5 * kGap) / 4, cellH = wellH - 2 * kGap;
+  for (int i = 0; i < 4; i++) {
+    b.seg[i] = makeRect(well, kGap + i * (cellW + kGap), kGap, cellW, cellH, palette(LV_PALETTE_GREEN));
+    lv_obj_set_style_radius(b.seg[i], 2, 0);
+    lv_obj_clear_flag(b.seg[i], LV_OBJ_FLAG_SCROLLABLE);
+    b.shine[i] = makeRect(b.seg[i], 2, 2, cellW - 4, cellH / 4 > 2 ? cellH / 4 : 2, kWhite);
+    lv_obj_set_style_radius(b.shine[i], 1, 0);
+    lv_obj_set_style_bg_opa(b.shine[i], LV_OPA_50, 0);
+  }
   return b;
 }
 
-// Shows a pixel battery at 'percent' in 'colour', or hides it.
+// Shows the battery at 'percent' in 'colour', or hides it.
 static void setPixelBatt(PixelBatt& b, bool show, int percent, lv_color_t colour) {
-  setHidden(b.body, !show);
-  setHidden(b.tip, !show);
+  setHidden(b.box, !show);
   if (!show) return;
   int segs = (percent + 12) / 25;  // 0-4, rounded
   if (percent > 0 && segs == 0) segs = 1;
@@ -735,7 +766,6 @@ static void setPixelBatt(PixelBatt& b, bool show, int percent, lv_color_t colour
     setBgColour(b.seg[i], colour);
   }
 }
-
 
 // ---- The retro style shared by every page ----
 // Taken from Catches: the lake picture, name pills, white digits with a black
@@ -1037,8 +1067,10 @@ static void buildLogger() {
     y += 66 + 6;
     lv_obj_t* batt = makeWindow(s_tripPanel, kBoxX, y, kBoxW, kContentBottom - y);
     makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "BATTERY", kCaption);
-    s_tripBatt = makePixelBatt(batt, 12, 22, 5);
-    s_battLabel = makeLabel(batt, &font_fredoka_20, LV_ALIGN_TOP_RIGHT, -8, 26, "--");
+    s_tripBatt = makePixelBatt(batt, 10, 21, 64, 30);
+    // The percentage with a black drop shadow, like the digits.
+    s_battShadow = makeLabel(batt, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8 + 2, 23 + 2, "--", lv_color_black());
+    s_battLabel = makeLabel(batt, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8, 23, "--");
     s_battLeft = makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 56, "");
   }
   lv_obj_add_flag(s_tripPanel, LV_OBJ_FLAG_HIDDEN);
@@ -1393,6 +1425,7 @@ void refreshLogger(uint32_t nowMs, bool) {
       break;
   }
   setText(s_battLabel, buf);
+  setText(s_battShadow, buf);
   setTextColour(s_battLabel, battColour);
   lv_color_t segColour = battColour.full == kWhite.full ? palette(LV_PALETTE_GREEN) : battColour;
   setPixelBatt(s_tripBatt, onBattery, level.percent, segColour);
