@@ -143,7 +143,7 @@ static lv_obj_t* s_boatTop;      // the top angler's name
 // The main page's small scores, one per angler: "120 PTS".
 static lv_obj_t* s_scoreChip[MAX_ANGLERS];
 static lv_obj_t* s_scoreLabel[MAX_ANGLERS];
-static bool s_wasOver = false;  // the trip was over at the last refresh
+static int8_t s_wasOver = -1;  // the trip was over at the last refresh (-1 before the first)
 
 // The awards the catch on the banner earned; with more than one, the banner
 // shows each in turn for kAwardStepMs.
@@ -1467,7 +1467,13 @@ void refreshLogger(uint32_t nowMs, bool) {
   }
   // The trip just ended (back home): the final scores come up, and stay.
   bool over = play::standing().over;
-  if (over && !s_wasOver && !s_bannerUntil) showPage(Page::Leaderboard, nowMs);
+  // Only when it ends while the logger is on, not at power-on at home, and only
+  // if anyone caught a fish.
+  if (over && s_wasOver == 0 && !s_bannerUntil) {
+    unsigned long fish = 0;
+    for (int i = 0; i < MAX_ANGLERS; i++) fish += trip::meter().catches[i];
+    if (fish) showPage(Page::Leaderboard, nowMs);
+  }
   s_wasOver = over;
 
   bool finalUp = s_page == Page::Leaderboard && over;
