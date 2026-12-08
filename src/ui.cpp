@@ -392,7 +392,7 @@ static void upper(const char* in, char* out, size_t len) {
 // (tools/convert_backgrounds.py, ~95 KB each in flash, drawn straight from
 // there) have their name pills painted out; each half gets a pill in the
 // picture's colour with the angler's name, and the count in big white outlined
-// digits (images, so they keep their outline and shadow). While the screen is
+// digits (Fredoka, as images, so they keep their outline and shadow). While the screen is
 // bright a few light streaks drift across the top water and ripple rings
 // spread on the bottom water; only those small objects are redrawn.
 extern "C" {

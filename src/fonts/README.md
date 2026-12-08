@@ -17,5 +17,9 @@ npx lv_font_conv --bpp 1 --format lvgl --lv-include lvgl.h --no-compress \
   --font press-start-2p-latin-400-normal.woff --size 64 -r 0x30-0x39 -o font_pixel_64.c
 ```
 
-The two-angler scene pictures and their outlined digits are drawn by
-`tools/make_scenes.py` into `src/scene_assets.c`; it needs the font as a TTF.
+The catch counts on the two-angler backgrounds are images, not a font:
+`tools/make_scenes.py` draws them into `src/scene_assets.c` from Fredoka Bold
+(SIL OFL, `@fontsource/fredoka`, converted to TTF), smooth white with a black
+outline and shadow: `python tools/make_scenes.py Fredoka-Bold.ttf`. (`--pixel`
+makes hard-edged pixel digits from a pixel font instead.) The backgrounds come
+from `tools/convert_backgrounds.py`.
