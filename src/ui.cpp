@@ -21,11 +21,14 @@
 #include "daypart.h"
 #include "game.h"
 
-// src/fonts: Press Start 2P, a pixel font (digits only at 64 px).
-LV_FONT_DECLARE(font_pixel_64);
-LV_FONT_DECLARE(font_pixel_32);
-LV_FONT_DECLARE(font_pixel_16);
-LV_FONT_DECLARE(font_pixel_8);
+// src/fonts: Fredoka Bold, the catch digits' font, everywhere (see src/fonts/README.md).
+LV_FONT_DECLARE(font_fredoka_72);
+LV_FONT_DECLARE(font_fredoka_48);
+LV_FONT_DECLARE(font_fredoka_36);
+LV_FONT_DECLARE(font_fredoka_24);
+LV_FONT_DECLARE(font_fredoka_20);
+LV_FONT_DECLARE(font_fredoka_16);
+LV_FONT_DECLARE(font_fredoka_12);
 
 namespace ui {
 
@@ -34,7 +37,7 @@ static lv_obj_t* s_transferScreen;
 static lv_obj_t* s_firmwareScreen;  // Transfer mode while a firmware update comes in
 
 // ---- Logger screen: four pages, one press apart (retro look) ----
-// The pages look like an old video game: Press Start 2P pixel text, flat colours
+// The pages look like an old video game: Fredoka text (the catch digits' font), flat colours
 // with bevelled edges, and pixel art. Catches (the page most people see): each
 // angler fills their share of the screen in their button's colour with a huge
 // pixel count, under a navy bar with the time and the battery (or "SD ERROR").
@@ -411,7 +414,7 @@ static void decorateTile(int i, lv_obj_t* tile, int w, int h, size_t& poolUsed) 
   makeRect(tile, w - 2, 0, 2, h, lv_color_black());
 }
 
-// Copies 'in' to 'out' in capitals: the pixel font looks its best that way.
+// Copies 'in' to 'out' in capitals: they read best on the small screen.
 static void upper(const char* in, char* out, size_t len) {
   size_t i = 0;
   for (; in[i] && i + 1 < len; i++) out[i] = (char)toupper((unsigned char)in[i]);
@@ -431,6 +434,7 @@ static void upper(const char* in, char* out, size_t len) {
 extern "C" {
 extern const lv_img_dsc_t* const digit_big[10];
 extern const lv_img_dsc_t* const digit_small[10];
+extern const lv_img_dsc_t fish_banner;
 }
 static const int kMaxDigits = 4;
 static bool s_scene = false;  // the page is the two-angler scene, not tiles
@@ -487,7 +491,7 @@ static void buildScenes(int cardW, int cardH) {
     char name[ANGLER_NAME_MAX + 1];
     upper(anglers::get(i).name, name, sizeof(name));
     lv_obj_t* l = lv_label_create(pill);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(l, &font_fredoka_16, 0);
     lv_obj_set_style_text_color(l, kWhite, 0);
     lv_label_set_text(l, name);
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
@@ -578,8 +582,8 @@ static void buildCatches() {
   int w = grid ? cardW / 2 : cardW;
   int h = n == 1 ? cardH : cardH / 2;
   s_tileW = w;  // the narrowest tile, for setCount
-  const lv_font_t* nameFont = grid ? &font_pixel_8 : &font_pixel_16;
-  const lv_font_t* countFont = grid ? &font_pixel_32 : &font_pixel_64;
+  const lv_font_t* nameFont = grid ? &font_fredoka_12 : &font_fredoka_20;
+  const lv_font_t* countFont = grid ? &font_fredoka_36 : &font_fredoka_72;
   int nameH = lv_font_get_line_height(nameFont), countH = lv_font_get_line_height(countFont);
   const int kNameGap = 8, kHudClear = kHudH + 8;
   int block = nameH + kNameGap + countH;
@@ -622,7 +626,7 @@ static void buildCatches() {
 static void setCount(int i, const char* text) {
   if (s_scene) return setSceneCount(i, text);
   lv_obj_t* l = s_anglerCount[i];
-  const lv_font_t* fonts[] = {s_countFont[i], &font_pixel_32, &font_pixel_16};
+  const lv_font_t* fonts[] = {s_countFont[i], &font_fredoka_36, &font_fredoka_20};
   const lv_font_t* use = fonts[2];
   for (const lv_font_t* f : fonts) {
     if (lv_txt_get_width(text, strlen(text), f, 0, LV_TEXT_FLAG_NONE) <= s_tileW - 12) {
@@ -701,26 +705,30 @@ static void buildBoard() {
   for (int i = 0; i < n; i++) {
     BoardRow& r = s_row[i];
     r.box = makeBox8(s_boardRows, kBoxX, kTop + i * (h + kGap), kBoxW, h);
-    r.rank = makeLabel(r.box, &font_pixel_8, LV_ALIGN_TOP_LEFT, 8, 8, "1ST", lv_color_hex(0xFFD600));
+    r.rank = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 8, "1ST", lv_color_hex(0xFFD600));
     r.pill = makeRect(r.box, 40, 4, kBoxW - 48, 16, kWhite);
-    r.name = makeLabel(r.pill, &font_pixel_8, LV_ALIGN_LEFT_MID, 4, 1, "");
+    r.name = makeLabel(r.pill, &font_fredoka_12, LV_ALIGN_LEFT_MID, 4, 1, "");
     lv_label_set_long_mode(r.name, LV_LABEL_LONG_DOT);
     lv_obj_set_width(r.name, kBoxW - 56 - 56);  // room for "99 FISH" on the right
     // Fish go on the pill's right; the points under it, the latest award at the bottom.
-    r.fish = makeLabel(r.pill, &font_pixel_8, LV_ALIGN_RIGHT_MID, -4, 1, "");
+    r.fish = makeLabel(r.pill, &font_fredoka_12, LV_ALIGN_RIGHT_MID, -4, 1, "");
     if (s_boardCompact) {
-      r.points = makeLabel(r.box, &font_pixel_16, LV_ALIGN_TOP_LEFT, 8, 25, "0");
-      r.pts = makeLabel(r.box, &font_pixel_8, LV_ALIGN_TOP_LEFT, 8, 31, "PTS", kCaption);
-      r.award = makeLabel(r.box, &font_pixel_8, LV_ALIGN_TOP_LEFT, 8, 43, "");
-      r.count = makeLabel(r.box, &font_pixel_8, LV_ALIGN_TOP_RIGHT, -8, 43, "", kCaption);
+      // One line under the pill: the points on the left, the latest award on the right.
+      r.points = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 8, 26, "0");
+      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 29, "PTS", kCaption);
+      r.award = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -8, 29, "");
+      r.count = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -8, 29, "", kCaption);
+      lv_obj_add_flag(r.count, LV_OBJ_FLAG_HIDDEN);  // no room
     } else {
-      r.points = makeLabel(r.box, &font_pixel_32, LV_ALIGN_TOP_LEFT, 8, 30, "0");
-      r.pts = makeLabel(r.box, &font_pixel_8, LV_ALIGN_TOP_LEFT, 8, 54, "PTS", kCaption);
-      r.award = makeLabel(r.box, &font_pixel_8, LV_ALIGN_BOTTOM_LEFT, 8, -8, "");
-      r.count = makeLabel(r.box, &font_pixel_8, LV_ALIGN_BOTTOM_RIGHT, -8, -8, "", kCaption);
+      r.points = makeLabel(r.box, &font_fredoka_36, LV_ALIGN_TOP_LEFT, 8, 26, "0");
+      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 48, "PTS", kCaption);
+      r.award = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_BOTTOM_LEFT, 8, -8, "");
+      r.count = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_BOTTOM_RIGHT, -8, -8, "", kCaption);
     }
     lv_label_set_long_mode(r.award, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(r.award, kBoxW - 48);
+    lv_obj_set_width(r.award, s_boardCompact ? kBoxW - 80 : kBoxW - 48);
+    lv_obj_set_height(r.award, lv_font_get_line_height(&font_fredoka_12));  // one line, cut short with "..." 
+    if (s_boardCompact) lv_obj_set_style_text_align(r.award, LV_TEXT_ALIGN_RIGHT, 0);
   }
 }
 
@@ -740,43 +748,28 @@ static void buildLogger() {
 
   // The HUD bar: the time on the left, the battery on the right.
   s_hud = makeRect(s_catchPanel, 0, 0, kPageW, kHudH, lv_color_hex(0x1C2541));
-  s_clockLabel = makeLabel(s_hud, &font_pixel_16, LV_ALIGN_LEFT_MID, 8, 1, "--:--");
-  s_hudPct = makeLabel(s_hud, &font_pixel_16, LV_ALIGN_RIGHT_MID, -8, 1, "");
+  s_clockLabel = makeLabel(s_hud, &font_fredoka_20, LV_ALIGN_LEFT_MID, 8, 1, "--:--");
+  s_hudPct = makeLabel(s_hud, &font_fredoka_20, LV_ALIGN_RIGHT_MID, -8, 1, "");
 
   // Catch banner, hidden until a button is pressed. It covers the whole page.
   s_banner = makeRect(s_catchPanel, 0, 0, kPageW, kPageH, kWhite);
   lv_obj_clear_flag(s_banner, LV_OBJ_FLAG_SCROLLABLE);
-  s_bannerTitle = makeLabel(s_banner, &font_pixel_16, LV_ALIGN_TOP_MID, 0, 28, "CATCH!");
-  s_bannerName = makeLabel(s_banner, &font_pixel_16, LV_ALIGN_TOP_MID, 0, 58, "");
+  s_bannerTitle = makeLabel(s_banner, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 28, "CATCH!");
+  s_bannerName = makeLabel(s_banner, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 54, "");
   lv_label_set_long_mode(s_bannerName, LV_LABEL_LONG_DOT);
   lv_obj_set_width(s_bannerName, kPageW - 16);
   lv_obj_set_style_text_align(s_bannerName, LV_TEXT_ALIGN_CENTER, 0);
-  s_bannerShadow = makeLabel(s_banner, &font_pixel_64, LV_ALIGN_TOP_MID, 4, 104, "");
-  s_bannerCount = makeLabel(s_banner, &font_pixel_64, LV_ALIGN_TOP_MID, 0, 100, "");
-  // A big fish, 4 px per sprite pixel, made of rectangles (it never moves).
-  s_bannerFish = lv_obj_create(s_banner);
-  lv_obj_remove_style_all(s_bannerFish);
-  lv_obj_set_size(s_bannerFish, kFishW * 4, kFishH * 4);
-  lv_obj_align(s_bannerFish, LV_ALIGN_TOP_MID, 0, 186);
-  for (int j = 0; j < kFishH; j++) {
-    for (int i = 0; i < kFishW;) {
-      char ch = kFish[j][i];
-      int run = 1;
-      while (i + run < kFishW && kFish[j][i + run] == ch) run++;
-      if (ch != '.') {
-        lv_color_t c = ch == 'X' ? lv_color_black() : ch == 'W' ? kWhite : lv_color_hex(0xFFFFFF);
-        lv_obj_t* r = makeRect(s_bannerFish, i * 4, j * 4, run * 4, 4, c);
-        if (ch == 'O') lv_obj_set_style_bg_opa(r, LV_OPA_60, 0);  // a light tint of the banner's colour
-      }
-      i += run;
-    }
-  }
-  s_bannerNote = makeLabel(s_banner, &font_pixel_16, LV_ALIGN_TOP_MID, 0, 238, "");
+  s_bannerShadow = makeLabel(s_banner, &font_fredoka_72, LV_ALIGN_TOP_MID, 4, 84, "");
+  s_bannerCount = makeLabel(s_banner, &font_fredoka_72, LV_ALIGN_TOP_MID, 0, 80, "");
+  // A big cartoon fish (tools/make_fish.py), white and outlined like the digits.
+  s_bannerFish = lv_img_create(s_banner);
+  lv_img_set_src(s_bannerFish, &fish_banner);
+  lv_obj_align(s_bannerFish, LV_ALIGN_TOP_MID, 0, 170);
+  s_bannerNote = makeLabel(s_banner, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 236, "");
   lv_label_set_long_mode(s_bannerNote, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_text_line_space(s_bannerNote, 4, 0);  // two-line award names ("DOUBLE HOOKUP")
-  lv_obj_set_width(s_bannerNote, kPageW - 16);
+  lv_obj_set_width(s_bannerNote, kPageW - 8);
   lv_obj_set_style_text_align(s_bannerNote, LV_TEXT_ALIGN_CENTER, 0);
-  s_bannerHint = makeLabel(s_banner, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 284, "");
+  s_bannerHint = makeLabel(s_banner, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 288, "");
   lv_obj_add_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
 
   // ---- Trip ----
@@ -784,47 +777,47 @@ static void buildLogger() {
   s_tripPanel = makePage(s_loggerBox);
   lv_obj_set_style_bg_color(s_tripPanel, lv_color_hex(0x0A0A2A), 0);
   for (int i = 0; i < 24; i++) makeRect(s_tripPanel, (i * 53 + 11) % kPageW & ~1, (i * 97 + 5) % kPageH & ~1, 2, 2, lv_color_hex(0x2A2A4A));
-  s_tripTitle = makeLabel(s_tripPanel, &font_pixel_16, LV_ALIGN_TOP_MID, 0, 10, "TRIP", lv_color_hex(0xFFD600));
+  s_tripTitle = makeLabel(s_tripPanel, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 10, "TRIP", lv_color_hex(0xFFD600));
 
   const int kBoxX = 7, kBoxW = kPageW - 2 * kBoxX;
   lv_obj_t* trip = makeBox8(s_tripPanel, kBoxX, 34, kBoxW, 68);
-  s_tripDistance = makeLabel(trip, &font_pixel_32, LV_ALIGN_TOP_MID, 0, 10, "0");
-  s_tripUnit = makeLabel(trip, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 50, "", kCaption);
+  s_tripDistance = makeLabel(trip, &font_fredoka_36, LV_ALIGN_TOP_MID, 0, 10, "0");
+  s_tripUnit = makeLabel(trip, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 50, "", kCaption);
 
   lv_obj_t* moving = makeBox8(s_tripPanel, kBoxX, 108, kBoxW, 68);
   int colL = kBoxW / 4 - 2, colR = 3 * kBoxW / 4 - 2;  // the two columns' centres
-  s_speedLabel = makeLabel(moving, &font_pixel_16, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 10, "--");
-  makeLabel(moving, &font_pixel_8, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 32, "KM/H", kCaption);
-  s_courseLabel = makeLabel(moving, &font_pixel_8, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 46, "--");
-  s_satsLabel = makeLabel(moving, &font_pixel_16, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 10, "--");
-  makeLabel(moving, &font_pixel_8, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 32, "SATS", kCaption);
-  s_hdopLabel = makeLabel(moving, &font_pixel_8, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 46, "--");
+  s_speedLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 10, "--");
+  makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 32, "KM/H", kCaption);
+  s_courseLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 46, "--");
+  s_satsLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 10, "--");
+  makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 32, "SATS", kCaption);
+  s_hdopLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 46, "--");
 
   lv_obj_t* batt = makeBox8(s_tripPanel, kBoxX, 182, kBoxW, 76);
-  makeLabel(batt, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 8, "BATTERY", kCaption);
+  makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 8, "BATTERY", kCaption);
   s_tripBatt = makePixelBatt(batt, 14, 24, 5);
-  s_battLabel = makeLabel(batt, &font_pixel_16, LV_ALIGN_TOP_RIGHT, -10, 32, "--");
-  s_battLeft = makeLabel(batt, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 60, "");
-  makeLabel(s_tripPanel, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 280, "PRESS FOR MORE", lv_color_hex(0x666688));
+  s_battLabel = makeLabel(batt, &font_fredoka_20, LV_ALIGN_TOP_RIGHT, -10, 32, "--");
+  s_battLeft = makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 60, "");
+  makeLabel(s_tripPanel, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 280, "PRESS FOR MORE", lv_color_hex(0x666688));
   lv_obj_add_flag(s_tripPanel, LV_OBJ_FLAG_HIDDEN);
 
   // ---- Leaderboard ----
   s_board = makePage(s_loggerBox);
   lv_obj_set_style_bg_color(s_board, lv_color_hex(0x0A0A2A), 0);
   for (int i = 0; i < 24; i++) makeRect(s_board, (i * 61 + 23) % kPageW & ~1, (i * 89 + 13) % kPageH & ~1, 2, 2, lv_color_hex(0x2A2A4A));
-  s_boardTitle = makeLabel(s_board, &font_pixel_16, LV_ALIGN_TOP_MID, 0, 10, "SCORES", lv_color_hex(0xFFD600));
+  s_boardTitle = makeLabel(s_board, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 10, "SCORES", lv_color_hex(0xFFD600));
   s_boardRows = lv_obj_create(s_board);
   lv_obj_remove_style_all(s_boardRows);
   lv_obj_set_size(s_boardRows, kPageW, kPageH);
   lv_obj_clear_flag(s_boardRows, LV_OBJ_FLAG_SCROLLABLE);
   buildBoard();
-  s_boardBoat = makeLabel(s_board, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 280, "BOAT 0 PTS", kCaption);
-  makeLabel(s_board, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 296, "PRESS FOR MORE", lv_color_hex(0x666688));
+  s_boardBoat = makeLabel(s_board, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 280, "BOAT 0 PTS", kCaption);
+  makeLabel(s_board, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 296, "PRESS FOR MORE", lv_color_hex(0x666688));
   lv_obj_add_flag(s_board, LV_OBJ_FLAG_HIDDEN);
 
   // ---- Details ----
   s_details = makePage(s_loggerBox);
-  makeLabel(s_details, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 10, "Details", kGrey);
+  makeLabel(s_details, &font_fredoka_16, LV_ALIGN_TOP_MID, 0, 10, "Details", kGrey);
   static const char* kCaptions[kDetailRows] = {"Date",    "Time",        "Satellites", "HDOP",
                                                "Lat",     "Lon",         "Trip points", "Card",
                                                "Battery", "Battery run", "Trip since",  "Firmware"};
@@ -834,10 +827,10 @@ static void buildLogger() {
   const lv_coord_t rowWidth = LCD_WIDTH - 6 - 2 * kMargin;
   for (int i = 0; i < kDetailRows; i++) {
     int y = 36 + i * 22;
-    makeLabel(s_details, &lv_font_montserrat_12, LV_ALIGN_TOP_LEFT, kMargin, y + 2, kCaptions[i], kGrey);
-    lv_coord_t capW = lv_txt_get_width(kCaptions[i], strlen(kCaptions[i]), &lv_font_montserrat_12, 0,
+    makeLabel(s_details, &font_fredoka_12, LV_ALIGN_TOP_LEFT, kMargin, y + 2, kCaptions[i], kGrey);
+    lv_coord_t capW = lv_txt_get_width(kCaptions[i], strlen(kCaptions[i]), &font_fredoka_12, 0,
                                        LV_TEXT_FLAG_NONE);
-    lv_obj_t* v = makeLabel(s_details, &lv_font_montserrat_14, LV_ALIGN_TOP_RIGHT, -kMargin, y, "--");
+    lv_obj_t* v = makeLabel(s_details, &font_fredoka_16, LV_ALIGN_TOP_RIGHT, -kMargin, y, "--");
     lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
     lv_obj_set_width(v, rowWidth - capW - kGap);
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
@@ -851,28 +844,28 @@ static void buildTransfer() {
   s_transferBox = makeBox(s_transferScreen);
   lv_obj_set_style_border_color(s_transferBox, palette(LV_PALETTE_BLUE), 0);
 
-  makeLabel(s_transferBox, &lv_font_montserrat_24, LV_ALIGN_TOP_MID, 0, 16, "Transfer");
-  s_bleLabel = makeLabel(s_transferBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 52, "");
+  makeLabel(s_transferBox, &font_fredoka_24, LV_ALIGN_TOP_MID, 0, 16, "Transfer");
+  s_bleLabel = makeLabel(s_transferBox, &font_fredoka_16, LV_ALIGN_TOP_MID, 0, 52, "");
   makeSeparator(s_transferBox, 80);
 
-  makeLabel(s_transferBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 90, "Sending", kGrey);
-  s_fileLabel = makeLabel(s_transferBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 106);
+  makeLabel(s_transferBox, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 90, "Sending", kGrey);
+  s_fileLabel = makeLabel(s_transferBox, &font_fredoka_16, LV_ALIGN_TOP_MID, 0, 106);
 
   s_progressBar = lv_bar_create(s_transferBox);
   lv_obj_set_size(s_progressBar, 140, 14);
   lv_obj_align(s_progressBar, LV_ALIGN_TOP_MID, 0, 130);
   lv_bar_set_range(s_progressBar, 0, 1000);
   lv_obj_set_style_bg_color(s_progressBar, palette(LV_PALETTE_GREEN), LV_PART_INDICATOR);
-  s_progressLabel = makeLabel(s_transferBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 150, "");
+  s_progressLabel = makeLabel(s_transferBox, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 150, "");
 
   makeSeparator(s_transferBox, 175);
-  s_leftLabel = makeLabel(s_transferBox, &lv_font_montserrat_20, LV_ALIGN_TOP_MID, 0, 186, "");
-  s_lastMsgLabel = makeLabel(s_transferBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 222, "");
+  s_leftLabel = makeLabel(s_transferBox, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 186, "");
+  s_lastMsgLabel = makeLabel(s_transferBox, &font_fredoka_16, LV_ALIGN_TOP_MID, 0, 222, "");
   lv_label_set_long_mode(s_lastMsgLabel, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(s_lastMsgLabel, 150);
   lv_obj_set_style_text_align(s_lastMsgLabel, LV_TEXT_ALIGN_CENTER, 0);
 
-  lv_obj_t* hint = makeLabel(s_transferBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 272,
+  lv_obj_t* hint = makeLabel(s_transferBox, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 272,
                              "Sync from the\nCatch Log app", kGrey);
   lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
 }
@@ -882,20 +875,20 @@ static void buildFirmware() {
   s_fwBox = makeBox(s_firmwareScreen);
   lv_obj_set_style_border_color(s_fwBox, palette(LV_PALETTE_BLUE), 0);
 
-  makeLabel(s_fwBox, &lv_font_montserrat_24, LV_ALIGN_TOP_MID, 0, 16, "Firmware");
-  makeLabel(s_fwBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 52, "Updating", kGrey);
+  makeLabel(s_fwBox, &font_fredoka_24, LV_ALIGN_TOP_MID, 0, 16, "Firmware");
+  makeLabel(s_fwBox, &font_fredoka_16, LV_ALIGN_TOP_MID, 0, 52, "Updating", kGrey);
   makeSeparator(s_fwBox, 80);
 
-  s_fwBuilds = makeLabel(s_fwBox, &lv_font_montserrat_16, LV_ALIGN_TOP_MID, 0, 96, "");
-  s_fwPercent = makeLabel(s_fwBox, &lv_font_montserrat_48, LV_ALIGN_TOP_MID, 0, 128, "");
+  s_fwBuilds = makeLabel(s_fwBox, &font_fredoka_16, LV_ALIGN_TOP_MID, 0, 96, "");
+  s_fwPercent = makeLabel(s_fwBox, &font_fredoka_48, LV_ALIGN_TOP_MID, 0, 128, "");
   s_fwBar = lv_bar_create(s_fwBox);
   lv_obj_set_size(s_fwBar, 140, 14);
   lv_obj_align(s_fwBar, LV_ALIGN_TOP_MID, 0, 192);
   lv_bar_set_range(s_fwBar, 0, 1000);
   lv_obj_set_style_bg_color(s_fwBar, palette(LV_PALETTE_GREEN), LV_PART_INDICATOR);
-  s_fwBytes = makeLabel(s_fwBox, &lv_font_montserrat_12, LV_ALIGN_TOP_MID, 0, 212, "");
+  s_fwBytes = makeLabel(s_fwBox, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 212, "");
 
-  s_fwMsg = makeLabel(s_fwBox, &lv_font_montserrat_14, LV_ALIGN_TOP_MID, 0, 248, "");
+  s_fwMsg = makeLabel(s_fwBox, &font_fredoka_16, LV_ALIGN_TOP_MID, 0, 248, "");
   lv_label_set_long_mode(s_fwMsg, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(s_fwMsg, 150);
   lv_obj_set_style_text_align(s_fwMsg, LV_TEXT_ALIGN_CENTER, 0);
@@ -1052,11 +1045,15 @@ static void refreshBoard() {
     // "PTS" sits just after the digits.
     const lv_font_t* f = lv_obj_get_style_text_font(r.points, LV_PART_MAIN);
     int w = lv_txt_get_width(buf, strlen(buf), f, 0, LV_TEXT_FLAG_NONE);
-    lv_obj_align(r.pts, LV_ALIGN_TOP_LEFT, 8 + w + 4, s_boardCompact ? 31 : 54);
+    lv_obj_align(r.pts, LV_ALIGN_TOP_LEFT, 8 + w + 4, s_boardCompact ? 29 : 48);
+    if (s_boardCompact) {  // the award takes the rest of the line
+      int end = 8 + w + 4 + lv_txt_get_width("PTS", 3, &font_fredoka_12, 0, LV_TEXT_FLAG_NONE);
+      lv_obj_set_width(r.award, LCD_WIDTH - 6 - 14 - end - 8 - 6);
+    }
     snprintf(buf, sizeof(buf), "%lu FISH", (unsigned long)tm.catches[a]);
     setText(r.fish, buf);
     setTextColour(r.fish, textOn(anglerRgb(a)));
-    setText(r.award, st.lastKind[a] >= 0 ? game::name((game::Kind)st.lastKind[a]) : "NO AWARDS YET");
+    setText(r.award, st.lastKind[a] >= 0 ? game::name((game::Kind)st.lastKind[a]) : s_boardCompact ? "" : "NO AWARDS YET");
     setTextColour(r.award, st.lastKind[a] >= 0 ? kWhite : lv_color_hex(0x666688));
     if (st.awards[a]) snprintf(buf, sizeof(buf), "X%d", st.awards[a]);
     else buf[0] = 0;
@@ -1164,7 +1161,7 @@ void refreshLogger(uint32_t nowMs, bool) {
   setText(s_speedLabel, buf);
   if (good && gps.course.isValid() && gps.course.age() < 3000) {
     double deg = gps.course.deg();
-    snprintf(buf, sizeof(buf), "%s %.0f", TinyGPSPlus::cardinal(deg), deg);  // the pixel font has no degree sign
+    snprintf(buf, sizeof(buf), "%s %.0f", TinyGPSPlus::cardinal(deg), deg);  // the font has no degree sign
     setText(s_courseLabel, buf);
   } else {
     setText(s_courseLabel, "--");
@@ -1214,8 +1211,8 @@ static void showBanner(int a, const char* title, const char* note, const char* h
   snprintf(buf, sizeof(buf), "%lu", (unsigned long)trip::meter().catches[a]);
   // Long counts drop to the 32 px digits, as on the tiles.
   const lv_font_t* f =
-      lv_txt_get_width(buf, strlen(buf), &font_pixel_64, 0, LV_TEXT_FLAG_NONE) <= LCD_WIDTH - 20 ? &font_pixel_64
-                                                                                               : &font_pixel_32;
+      lv_txt_get_width(buf, strlen(buf), &font_fredoka_72, 0, LV_TEXT_FLAG_NONE) <= LCD_WIDTH - 20 ? &font_fredoka_72
+                                                                                               : &font_fredoka_36;
   for (lv_obj_t* o : {s_bannerCount, s_bannerShadow}) {
     if (lv_obj_get_style_text_font(o, LV_PART_MAIN) != f) lv_obj_set_style_text_font(o, f, 0);
     setText(o, buf);
@@ -1402,8 +1399,8 @@ void showNotice(const char* line1, const char* line2) {
     lv_obj_set_style_border_color(s_notice, palette(LV_PALETTE_ORANGE), 0);
     lv_obj_set_style_pad_all(s_notice, 0, 0);
     lv_obj_clear_flag(s_notice, LV_OBJ_FLAG_SCROLLABLE);
-    s_noticeLine1 = makeLabel(s_notice, &lv_font_montserrat_24, LV_ALIGN_CENTER, 0, -20, "");
-    s_noticeLine2 = makeLabel(s_notice, &lv_font_montserrat_16, LV_ALIGN_CENTER, 0, 24, "");
+    s_noticeLine1 = makeLabel(s_notice, &font_fredoka_24, LV_ALIGN_CENTER, 0, -20, "");
+    s_noticeLine2 = makeLabel(s_notice, &font_fredoka_16, LV_ALIGN_CENTER, 0, 24, "");
     lv_obj_t* lines[] = {s_noticeLine1, s_noticeLine2};
     for (lv_obj_t* l : lines) {
       lv_obj_set_width(l, LCD_WIDTH - 20);
