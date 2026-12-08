@@ -71,9 +71,11 @@ struct PixelBatt {
   lv_obj_t* tip;
   lv_obj_t* seg[4];
 };
-static lv_obj_t* s_hud;           // the navy bar along the top of Catches
-static lv_obj_t* s_clockLabel;    // "14:32", "--:--" or "SD ERROR"
-static lv_obj_t* s_hudPct;        // "78%" or "USB", orange or red when low
+// The navy bar along the top of every page: the time and the battery.
+static const int kHudCount = 6;   // one per page, and the banner
+static lv_obj_t* s_clockLabels[kHudCount];  // "14:32", "--:--" or "SD ERROR"
+static lv_obj_t* s_hudPcts[kHudCount];      // "78%" or "USB", orange or red when low
+static int s_huds = 0;
 
 static lv_obj_t* s_tripTitle;  // "TRIP", or "LAST TRIP" while at home
 static lv_obj_t* s_tripDistance;
@@ -86,13 +88,21 @@ static lv_obj_t* s_courseLabel;  // compass point and degrees: "NE 47"
 static lv_obj_t* s_satsLabel;
 static lv_obj_t* s_hdopLabel;
 
+// A number drawn with the outlined digit images (as on Catches).
+static const int kRowDigits = 4;
+struct DigitRow {
+  lv_obj_t* row;
+  lv_obj_t* d[kRowDigits];
+};
+
 // Catch banner: "CATCH!", the angler's name and new count over the whole Catches
 // page, for CATCH_BANNER_MS. Also used for undo.
 static lv_obj_t* s_banner;
 static lv_obj_t* s_bannerTitle;
 static lv_obj_t* s_bannerName;
-static lv_obj_t* s_bannerShadow;
-static lv_obj_t* s_bannerCount;
+static lv_obj_t* s_bannerBg;      // the lake picture behind the banner's window
+static lv_obj_t* s_bannerWin;     // the window, in the angler's colour
+static DigitRow s_bannerDigits;    // the angler's count
 static lv_obj_t* s_bannerFish;
 static lv_obj_t* s_bannerNote;
 static lv_obj_t* s_bannerHint;
@@ -106,7 +116,8 @@ struct BoardRow {
   lv_obj_t* rank;    // "1ST"
   lv_obj_t* pill;    // the name, in the angler's colour
   lv_obj_t* name;
-  lv_obj_t* points;  // big digits
+  lv_obj_t* points;  // the points as text (3 or 4 anglers)
+  DigitRow digits;   // the points in outlined digits (1 or 2 anglers)
   lv_obj_t* pts;     // "PTS"
   lv_obj_t* fish;    // "12 FISH"
   lv_obj_t* award;   // their latest award (3 or 4 anglers)
@@ -122,7 +133,7 @@ static bool s_boardCompact = false;  // 3 or 4 anglers: smaller rows
 // Boat page: the boat's totals, the co-op view of the game.
 static lv_obj_t* s_boat;
 static lv_obj_t* s_boatTitle;    // "BOAT", or "BOAT - FINAL"
-static lv_obj_t* s_boatFish;     // total fish
+static DigitRow s_boatFish;      // total fish
 static lv_obj_t* s_boatPoints;   // "145 PTS  12 AWARDS"
 static lv_obj_t* s_boatRate;     // fish per hour
 static lv_obj_t* s_boatLast;     // time since the last fish
@@ -141,6 +152,15 @@ static int s_bannerAwardCount = 0;
 static uint32_t s_bannerShownMs = 0;
 static int s_bannerAwardShown = -1;
 static const uint32_t kAwardStepMs = 2500;
+
+// Every page but Catches sits on the lake picture for the part of the day,
+// dimmed, with its title in a pill like the anglers' names (makeScenePage).
+static const int kScenePages = 4;
+static lv_obj_t* s_pageBg[kScenePages];
+static lv_obj_t* s_pageTitlePill[kScenePages];
+static int s_scenePages = 0;
+static int s_pagesPart = -1;  // the part of the day the pictures show
+
 
 // Details page.
 static const int kDetailRows = 12;
@@ -715,14 +735,142 @@ static void setPixelBatt(PixelBatt& b, bool show, int percent, lv_color_t colour
   }
 }
 
-// A black box with a 2 px light blue edge, for the Trip page.
-static lv_obj_t* makeBox8(lv_obj_t* parent, int x, int y, int w, int h) {
-  lv_obj_t* b = makeRect(parent, x, y, w, h, lv_color_black());
+
+// ---- The retro style shared by every page ----
+// Taken from Catches: the lake picture, name pills, white digits with a black
+// outline, and the navy time bar. Panels are old-game "windows": navy, mostly
+// opaque, with a white border and a black outline.
+static const lv_color_t kNavy = lv_color_hex(0x1C2541);
+static const lv_color_t kGold = lv_color_hex(0xFFD600);
+static const lv_color_t kCaption = lv_color_hex(0x99CCFF);
+
+static lv_obj_t* makeWindow(lv_obj_t* parent, int x, int y, int w, int h) {
+  lv_obj_t* b = makeRect(parent, x, y, w, h, kNavy);
+  lv_obj_set_style_bg_opa(b, LV_OPA_90, 0);
+  lv_obj_set_style_radius(b, 6, 0);
   lv_obj_set_style_border_width(b, 2, 0);
-  lv_obj_set_style_border_color(b, lv_color_hex(0x55AAFF), 0);
+  lv_obj_set_style_border_color(b, kWhite, 0);
+  lv_obj_set_style_outline_width(b, 1, 0);
+  lv_obj_set_style_outline_color(b, lv_color_black(), 0);
   lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
   return b;
 }
+
+// A pill like the anglers' names on Catches, sized to its text.
+static lv_obj_t* makePill(lv_obj_t* parent, const lv_font_t* font, const char* text, lv_color_t bg, lv_color_t fg,
+                          lv_obj_t** label = nullptr, int h = 22) {
+  lv_obj_t* pill = lv_obj_create(parent);
+  lv_obj_remove_style_all(pill);
+  lv_obj_set_size(pill, LV_SIZE_CONTENT, h);
+  lv_obj_set_style_bg_color(pill, bg, 0);
+  lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_pad_hor(pill, 10, 0);
+  lv_obj_clear_flag(pill, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t* l = lv_label_create(pill);
+  lv_obj_set_style_text_font(l, font, 0);
+  lv_obj_set_style_text_color(l, fg, 0);
+  lv_label_set_text(l, text);
+  lv_obj_center(l);
+  if (label) *label = l;
+  return pill;
+}
+
+static DigitRow makeDigitRow(lv_obj_t* parent, lv_align_t align, int x, int y) {
+  DigitRow r;
+  r.row = lv_obj_create(parent);
+  lv_obj_remove_style_all(r.row);
+  lv_obj_set_size(r.row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(r.row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(r.row, 0, 0);
+  lv_obj_align(r.row, align, x, y);
+  for (int d = 0; d < kRowDigits; d++) {
+    r.d[d] = lv_img_create(r.row);
+    lv_img_set_src(r.d[d], digit_small[0]);
+    if (d) lv_obj_add_flag(r.d[d], LV_OBJ_FLAG_HIDDEN);
+  }
+  return r;
+}
+
+// Shows 'value' in the row's digits ('set': digit_big or digit_small).
+static void setDigits(DigitRow& r, unsigned long value, const lv_img_dsc_t* const* set) {
+  char text[12];
+  snprintf(text, sizeof(text), "%lu", value);
+  int n = strlen(text);
+  if (n > kRowDigits) n = kRowDigits;
+  for (int d = 0; d < kRowDigits; d++) {
+    bool show = d < n;
+    setHidden(r.d[d], !show);
+    if (show && lv_img_get_src(r.d[d]) != set[text[d] - '0']) lv_img_set_src(r.d[d], set[text[d] - '0']);
+  }
+}
+
+// The navy time-and-battery bar along a page's top.
+static void makeHud(lv_obj_t* page) {
+  lv_obj_t* hud = makeRect(page, 0, 0, LCD_WIDTH - 6, kHudH, kNavy);
+  if (s_huds >= kHudCount) return;
+  s_clockLabels[s_huds] = makeLabel(hud, &font_fredoka_20, LV_ALIGN_LEFT_MID, 8, 1, "--:--");
+  s_hudPcts[s_huds] = makeLabel(hud, &font_fredoka_20, LV_ALIGN_RIGHT_MID, -8, 1, "");
+  s_huds++;
+}
+
+// Where a page sits in the cycle, as a row of dots along the bottom.
+static void makePageDots(lv_obj_t* page, int index) {
+  // The page's own dot is a longer gold bar.
+  const int kPages = 5, kDot = 6, kOwn = 16, kGap = 6;
+  int x = (LCD_WIDTH - 6 - ((kPages - 1) * kDot + kOwn + (kPages - 1) * kGap)) / 2;
+  for (int i = 0; i < kPages; i++) {
+    int w = i == index ? kOwn : kDot;
+    lv_obj_t* d = makeRect(page, x, LCD_HEIGHT - 6 - 14, w, kDot, i == index ? kGold : kWhite);
+    x += w + kGap;
+    lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_outline_width(d, 1, 0);
+    lv_obj_set_style_outline_color(d, lv_color_black(), 0);
+    if (i != index) lv_obj_set_style_bg_opa(d, LV_OPA_60, 0);
+  }
+}
+
+// A page on the lake picture: the time bar, the picture dimmed, and the title in
+// a pill. 'index' is its place in the cycle. The title's label goes in 'title'.
+static lv_obj_t* makeScenePage(lv_obj_t* box, const char* text, int index, lv_obj_t** title) {
+  lv_obj_t* page = makePage(box);
+  const Background& bg = kBackgrounds[(int)daypart::Part::Daytime];
+  lv_obj_t* img = lv_img_create(page);
+  lv_img_set_src(img, bg.img);
+  lv_obj_set_pos(img, 0, kHudH);
+  lv_obj_t* dim = makeRect(page, 0, kHudH, LCD_WIDTH - 6, LCD_HEIGHT - 6 - kHudH, lv_color_black());
+  lv_obj_set_style_bg_opa(dim, LV_OPA_30, 0);
+  makeHud(page);
+  lv_obj_t* pill = makePill(page, &font_fredoka_16, text, lv_color_hex(bg.pillRgb[0]), kWhite, title, 24);
+  lv_obj_set_style_outline_width(pill, 1, 0);
+  lv_obj_set_style_outline_color(pill, lv_color_black(), 0);
+  lv_obj_align(pill, LV_ALIGN_TOP_MID, 0, kHudH + 6);
+  makePageDots(page, index);
+  if (s_scenePages < kScenePages) {
+    s_pageBg[s_scenePages] = img;
+    s_pageTitlePill[s_scenePages] = pill;
+    s_scenePages++;
+  }
+  return page;
+}
+
+// The pictures and title pills follow the part of the day, like Catches.
+static void applyPart(daypart::Part part) {
+  if (s_pagesPart == (int)part) return;
+  s_pagesPart = (int)part;
+  const Background& bg = kBackgrounds[(int)part];
+  for (int i = 0; i < s_scenePages; i++) {
+    lv_img_set_src(s_pageBg[i], bg.img);
+    setBgColour(s_pageTitlePill[i], lv_color_hex(bg.pillRgb[0]));
+  }
+  if (s_bannerBg) lv_img_set_src(s_bannerBg, bg.img);
+}
+
+// The page's content runs from under the title to above the dots.
+static const int kContentTop = kHudH + 36, kContentBottom = LCD_HEIGHT - 6 - 22;
+
+// Where the points sit in a row: the digits (1 or 2 anglers) or text (3 or 4).
+static const int kBoardDigitsY = 22, kBoardPtsY = 26;
 
 // The leaderboard's rows for the anglers now.
 static void buildBoard() {
@@ -732,38 +880,39 @@ static void buildBoard() {
   if (n < 1) n = 1;
   s_boardShown = n;
   s_boardCompact = n > 2;
-  const int kPageW = LCD_WIDTH - 6, kBoxX = 7, kBoxW = kPageW - 2 * kBoxX, kGap = 6, kTop = 34, kRoom = 238;
+  const int kPageW = LCD_WIDTH - 6, kBoxX = 6, kBoxW = kPageW - 2 * kBoxX, kGap = 6;
+  const int kRoom = kContentBottom - kContentTop;
   int h = (kRoom - kGap * (n - 1)) / n;
-  if (h > 118) h = 118;
-  const lv_color_t kCaption = lv_color_hex(0x99CCFF);
+  if (h > 124) h = 124;
   const int lineH = lv_font_get_line_height(&font_fredoka_12);
   for (int i = 0; i < MAX_ANGLERS; i++) s_row[i] = BoardRow();
   for (int i = 0; i < n; i++) {
     BoardRow& r = s_row[i];
-    r.box = makeBox8(s_boardRows, kBoxX, kTop + i * (h + kGap), kBoxW, h);
-    r.rank = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 6, "1ST", lv_color_hex(0xFFD600));
-    r.pill = makeRect(r.box, 40, 4, kBoxW - 48, 16, kWhite);
-    r.name = makeLabel(r.pill, &font_fredoka_12, LV_ALIGN_LEFT_MID, 4, 0, "");
+    r.box = makeWindow(s_boardRows, kBoxX, kContentTop + i * (h + kGap), kBoxW, h);
+    r.rank = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, 4, "1ST", kGold);
+    // The name in a pill in the angler's colour, as on Catches; the fish to its right.
+    r.pill = makePill(r.box, &font_fredoka_12, "", kWhite, kWhite, &r.name, 18);
+    lv_obj_align(r.pill, LV_ALIGN_TOP_LEFT, 40, 4);
     lv_label_set_long_mode(r.name, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(r.name, kBoxW - 56 - 56);  // room for "99 FISH" on the right
-    // Fish go on the pill's right, the points under it.
-    r.fish = makeLabel(r.pill, &font_fredoka_12, LV_ALIGN_RIGHT_MID, -4, 0, "");
+    lv_obj_set_style_max_width(r.name, kBoxW - 110, 0);
+    r.fish = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, 6, "", kCaption);
     if (s_boardCompact) {
       // One line under the pill: the points on the left, the latest award on the right.
-      r.points = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 8, 26, "0");
-      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 29, "PTS", kCaption);
-      r.award = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -8, 29, "");
+      r.points = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, kBoardPtsY - 3, "0");
+      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, kBoardPtsY, "PTS", kCaption);
+      r.award = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, kBoardPtsY, "");
       lv_label_set_long_mode(r.award, LV_LABEL_LONG_DOT);
       lv_obj_set_size(r.award, kBoxW - 80, lineH);
       lv_obj_set_style_text_align(r.award, LV_TEXT_ALIGN_RIGHT, 0);
     } else {
-      // The points big, then the latest three awards.
-      r.points = makeLabel(r.box, &font_fredoka_36, LV_ALIGN_TOP_LEFT, 8, 22, "0");
-      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 44, "PTS", kCaption);
+      // The points in outlined digits, then the latest three awards.
+      r.digits = makeDigitRow(r.box, LV_ALIGN_TOP_LEFT, 4, kBoardDigitsY);
+      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, kBoardDigitsY + 28, "PTS", kCaption);
+      int y0 = kBoardDigitsY + digit_small[0]->header.h - 2;
       for (int k = 0; k < 3; k++) {
-        r.recent[k] = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 64 + k * (lineH + 1), "");
+        r.recent[k] = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, y0 + k * lineH, "");
         lv_label_set_long_mode(r.recent[k], LV_LABEL_LONG_DOT);
-        lv_obj_set_size(r.recent[k], kBoxW - 16, lineH);
+        lv_obj_set_size(r.recent[k], kBoxW - 12, lineH);
       }
     }
   }
@@ -773,7 +922,8 @@ static void buildLogger() {
   s_loggerScreen = lv_obj_create(nullptr);
   s_loggerBox = makeBox(s_loggerScreen);
   const int kPageW = LCD_WIDTH - 6, kPageH = LCD_HEIGHT - 6;
-  const lv_color_t kCaption = lv_color_hex(0x99CCFF);
+  const int kBoxX = 6, kBoxW = kPageW - 2 * kBoxX;
+  const int colL = kBoxW / 4 - 2, colR = 3 * kBoxW / 4 - 2;  // two columns' centres in a window
 
   // ---- Catches ----
   s_catchPanel = makePage(s_loggerBox);
@@ -782,127 +932,126 @@ static void buildLogger() {
   lv_obj_set_size(s_catchesCard, kPageW, kPageH);
   lv_obj_clear_flag(s_catchesCard, LV_OBJ_FLAG_SCROLLABLE);
   buildCatches();
+  makeHud(s_catchPanel);
 
-  // The HUD bar: the time on the left, the battery on the right.
-  s_hud = makeRect(s_catchPanel, 0, 0, kPageW, kHudH, lv_color_hex(0x1C2541));
-  s_clockLabel = makeLabel(s_hud, &font_fredoka_20, LV_ALIGN_LEFT_MID, 8, 1, "--:--");
-  s_hudPct = makeLabel(s_hud, &font_fredoka_20, LV_ALIGN_RIGHT_MID, -8, 1, "");
-
-  // Catch banner, hidden until a button is pressed. It covers the whole page.
-  s_banner = makeRect(s_catchPanel, 0, 0, kPageW, kPageH, kWhite);
+  // Catch banner, hidden until a button is pressed: a window in the angler's
+  // colour over the lake picture, under the time bar.
+  s_banner = lv_obj_create(s_catchPanel);
+  lv_obj_remove_style_all(s_banner);
+  lv_obj_set_size(s_banner, kPageW, kPageH);
   lv_obj_clear_flag(s_banner, LV_OBJ_FLAG_SCROLLABLE);
-  s_bannerTitle = makeLabel(s_banner, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 28, "CATCH!");
-  s_bannerName = makeLabel(s_banner, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 54, "");
+  s_bannerBg = lv_img_create(s_banner);
+  lv_img_set_src(s_bannerBg, kBackgrounds[(int)daypart::Part::Daytime].img);
+  lv_obj_set_pos(s_bannerBg, 0, kHudH);
+  makeHud(s_banner);
+  s_bannerWin = makeWindow(s_banner, 6, kHudH + 6, kPageW - 12, kPageH - kHudH - 12);
+  lv_obj_set_style_bg_opa(s_bannerWin, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(s_bannerWin, 3, 0);
+  lv_obj_set_style_outline_width(s_bannerWin, 2, 0);
+  s_bannerTitle = makeLabel(s_bannerWin, &font_fredoka_24, LV_ALIGN_TOP_MID, 0, 6, "CATCH!");
+  s_bannerName = makeLabel(s_bannerWin, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 34, "");
   lv_label_set_long_mode(s_bannerName, LV_LABEL_LONG_DOT);
-  lv_obj_set_width(s_bannerName, kPageW - 16);
+  lv_obj_set_width(s_bannerName, kPageW - 28);
   lv_obj_set_style_text_align(s_bannerName, LV_TEXT_ALIGN_CENTER, 0);
-  s_bannerShadow = makeLabel(s_banner, &font_fredoka_72, LV_ALIGN_TOP_MID, 4, 84, "");
-  s_bannerCount = makeLabel(s_banner, &font_fredoka_72, LV_ALIGN_TOP_MID, 0, 80, "");
+  // The count in the big outlined digits, as on Catches.
+  s_bannerDigits = makeDigitRow(s_bannerWin, LV_ALIGN_TOP_MID, 0, 60);
   // A big cartoon fish (tools/make_fish.py), white and outlined like the digits.
-  s_bannerFish = lv_img_create(s_banner);
+  s_bannerFish = lv_img_create(s_bannerWin);
   lv_img_set_src(s_bannerFish, &fish_banner);
-  lv_obj_align(s_bannerFish, LV_ALIGN_TOP_MID, 0, 170);
-  s_bannerNote = makeLabel(s_banner, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 236, "");
+  lv_obj_align(s_bannerFish, LV_ALIGN_TOP_MID, 0, 136);
+  s_bannerNote = makeLabel(s_bannerWin, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 200, "");
   lv_label_set_long_mode(s_bannerNote, LV_LABEL_LONG_WRAP);
-  lv_obj_set_width(s_bannerNote, kPageW - 8);
+  lv_obj_set_width(s_bannerNote, kPageW - 24);
   lv_obj_set_style_text_align(s_bannerNote, LV_TEXT_ALIGN_CENTER, 0);
-  s_bannerHint = makeLabel(s_banner, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 288, "");
+  s_bannerHint = makeLabel(s_bannerWin, &font_fredoka_12, LV_ALIGN_BOTTOM_MID, 0, -6, "");
   lv_obj_add_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
 
-  // ---- Trip ----
-  // A status screen: a night sky, the title, and three boxes.
-  s_tripPanel = makePage(s_loggerBox);
-  lv_obj_set_style_bg_color(s_tripPanel, lv_color_hex(0x0A0A2A), 0);
-  for (int i = 0; i < 24; i++) makeRect(s_tripPanel, (i * 53 + 11) % kPageW & ~1, (i * 97 + 5) % kPageH & ~1, 2, 2, lv_color_hex(0x2A2A4A));
-  s_tripTitle = makeLabel(s_tripPanel, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 10, "TRIP", lv_color_hex(0xFFD600));
-
-  const int kBoxX = 7, kBoxW = kPageW - 2 * kBoxX;
-  lv_obj_t* trip = makeBox8(s_tripPanel, kBoxX, 34, kBoxW, 68);
-  s_tripDistance = makeLabel(trip, &font_fredoka_36, LV_ALIGN_TOP_MID, 0, 10, "0");
-  s_tripUnit = makeLabel(trip, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 50, "", kCaption);
-
-  lv_obj_t* moving = makeBox8(s_tripPanel, kBoxX, 108, kBoxW, 68);
-  int colL = kBoxW / 4 - 2, colR = 3 * kBoxW / 4 - 2;  // the two columns' centres
-  s_speedLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 10, "--");
-  makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 32, "KM/H", kCaption);
-  s_courseLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 46, "--");
-  s_satsLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 10, "--");
-  makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 32, "SATS", kCaption);
-  s_hdopLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 46, "--");
-
-  lv_obj_t* batt = makeBox8(s_tripPanel, kBoxX, 182, kBoxW, 76);
-  makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 8, "BATTERY", kCaption);
-  s_tripBatt = makePixelBatt(batt, 14, 24, 5);
-  s_battLabel = makeLabel(batt, &font_fredoka_20, LV_ALIGN_TOP_RIGHT, -10, 32, "--");
-  s_battLeft = makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 60, "");
-  makeLabel(s_tripPanel, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 280, "PRESS FOR MORE", lv_color_hex(0x666688));
-  lv_obj_add_flag(s_tripPanel, LV_OBJ_FLAG_HIDDEN);
-
-  // ---- Leaderboard ----
-  s_board = makePage(s_loggerBox);
-  lv_obj_set_style_bg_color(s_board, lv_color_hex(0x0A0A2A), 0);
-  for (int i = 0; i < 24; i++) makeRect(s_board, (i * 61 + 23) % kPageW & ~1, (i * 89 + 13) % kPageH & ~1, 2, 2, lv_color_hex(0x2A2A4A));
-  s_boardTitle = makeLabel(s_board, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 10, "SCORES", lv_color_hex(0xFFD600));
+  // ---- Scores ----
+  s_board = makeScenePage(s_loggerBox, "SCORES", 1, &s_boardTitle);
   s_boardRows = lv_obj_create(s_board);
   lv_obj_remove_style_all(s_boardRows);
   lv_obj_set_size(s_boardRows, kPageW, kPageH);
   lv_obj_clear_flag(s_boardRows, LV_OBJ_FLAG_SCROLLABLE);
   buildBoard();
-  makeLabel(s_board, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 280, "PRESS FOR MORE", lv_color_hex(0x666688));
   lv_obj_add_flag(s_board, LV_OBJ_FLAG_HIDDEN);
 
   // ---- Boat ----
-  // The boat's totals, laid out like the Trip page.
-  s_boat = makePage(s_loggerBox);
-  lv_obj_set_style_bg_color(s_boat, lv_color_hex(0x0A0A2A), 0);
-  for (int i = 0; i < 24; i++) makeRect(s_boat, (i * 47 + 31) % kPageW & ~1, (i * 83 + 29) % kPageH & ~1, 2, 2, lv_color_hex(0x2A2A4A));
-  s_boatTitle = makeLabel(s_boat, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 10, "BOAT", lv_color_hex(0xFFD600));
+  // The boat's totals: everyone's fish and points together.
+  s_boat = makeScenePage(s_loggerBox, "BOAT", 2, &s_boatTitle);
   {
-    const int kBoxX = 7, kBoxW = kPageW - 2 * kBoxX;
-    int colL = kBoxW / 4 - 2, colR = 3 * kBoxW / 4 - 2;
-    lv_obj_t* tot = makeBox8(s_boat, kBoxX, 34, kBoxW, 76);
-    s_boatFish = makeLabel(tot, &font_fredoka_36, LV_ALIGN_TOP_MID, 0, 4, "0");
-    makeLabel(tot, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 42, "FISH ON THE BOAT", kCaption);
-    s_boatPoints = makeLabel(tot, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 56, "");
-    lv_obj_t* pace = makeBox8(s_boat, kBoxX, 116, kBoxW, 68);
-    s_boatRate = makeLabel(pace, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 10, "--");
-    makeLabel(pace, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 38, "FISH / HR", kCaption);
-    s_boatLast = makeLabel(pace, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 10, "--");
-    makeLabel(pace, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 38, "SINCE A FISH", kCaption);
-    lv_obj_t* team = makeBox8(s_boat, kBoxX, 190, kBoxW, 68);
-    s_boatHookups = makeLabel(team, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 10, "0");
-    makeLabel(team, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 38, "HOOKUPS", kCaption);
-    s_boatTop = makeLabel(team, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 10, "--");
+    int y = kContentTop;
+    lv_obj_t* tot = makeWindow(s_boat, kBoxX, y, kBoxW, 86);
+    s_boatFish = makeDigitRow(tot, LV_ALIGN_TOP_MID, 0, 2);
+    makeLabel(tot, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 50, "FISH ON THE BOAT", kCaption);
+    s_boatPoints = makeLabel(tot, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 64, "", kGold);
+    y += 86 + 6;
+    lv_obj_t* pace = makeWindow(s_boat, kBoxX, y, kBoxW, 60);
+    s_boatRate = makeLabel(pace, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 6, "--");
+    makeLabel(pace, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 34, "FISH / HR", kCaption);
+    s_boatLast = makeLabel(pace, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 6, "--");
+    makeLabel(pace, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 34, "SINCE A FISH", kCaption);
+    y += 60 + 6;
+    lv_obj_t* team = makeWindow(s_boat, kBoxX, y, kBoxW, 60);
+    s_boatHookups = makeLabel(team, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 6, "0");
+    makeLabel(team, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 34, "HOOKUPS", kCaption);
+    s_boatTop = makeLabel(team, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 6, "--");
     lv_label_set_long_mode(s_boatTop, LV_LABEL_LONG_DOT);
     lv_obj_set_width(s_boatTop, kBoxW / 2 - 8);
     lv_obj_set_style_text_align(s_boatTop, LV_TEXT_ALIGN_CENTER, 0);
-    makeLabel(team, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 38, "TOP SCORER", kCaption);
+    makeLabel(team, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 34, "TOP SCORER", kCaption);
   }
-  makeLabel(s_boat, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 280, "PRESS FOR MORE", lv_color_hex(0x666688));
   lv_obj_add_flag(s_boat, LV_OBJ_FLAG_HIDDEN);
 
+  // ---- Trip ----
+  s_tripPanel = makeScenePage(s_loggerBox, "TRIP", 3, &s_tripTitle);
+  {
+    int y = kContentTop;
+    lv_obj_t* trip = makeWindow(s_tripPanel, kBoxX, y, kBoxW, 66);
+    s_tripDistance = makeLabel(trip, &font_fredoka_36, LV_ALIGN_TOP_MID, 0, 2, "0");
+    s_tripUnit = makeLabel(trip, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 44, "", kCaption);
+    y += 66 + 6;
+    lv_obj_t* moving = makeWindow(s_tripPanel, kBoxX, y, kBoxW, 66);
+    s_speedLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 4, "--");
+    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 28, "KM/H", kCaption);
+    s_courseLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 44, "--");
+    s_satsLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 4, "--");
+    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 28, "SATS", kCaption);
+    s_hdopLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 44, "--");
+    y += 66 + 6;
+    lv_obj_t* batt = makeWindow(s_tripPanel, kBoxX, y, kBoxW, kContentBottom - y);
+    makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "BATTERY", kCaption);
+    s_tripBatt = makePixelBatt(batt, 12, 22, 5);
+    s_battLabel = makeLabel(batt, &font_fredoka_20, LV_ALIGN_TOP_RIGHT, -8, 26, "--");
+    s_battLeft = makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 56, "");
+  }
+  lv_obj_add_flag(s_tripPanel, LV_OBJ_FLAG_HIDDEN);
+
   // ---- Details ----
-  s_details = makePage(s_loggerBox);
-  makeLabel(s_details, &font_fredoka_16, LV_ALIGN_TOP_MID, 0, 10, "Details", kGrey);
+  // Everything else, in one window.
+  lv_obj_t* detailsTitle;
+  s_details = makeScenePage(s_loggerBox, "DETAILS", 4, &detailsTitle);
+  lv_obj_t* win = makeWindow(s_details, kBoxX, kContentTop, kBoxW, kContentBottom - kContentTop);
   static const char* kCaptions[kDetailRows] = {"Date",    "Time",        "Satellites", "HDOP",
                                                "Lat",     "Lon",         "Trip points", "Card",
                                                "Battery", "Battery run", "Trip since",  "Firmware"};
   // Each value gets the row's width left over after its caption, right-aligned, and is cut
   // short with "..." rather than drawn over the caption if it's ever too long.
-  const lv_coord_t kMargin = 12, kGap = 8;
-  const lv_coord_t rowWidth = LCD_WIDTH - 6 - 2 * kMargin;
+  const lv_coord_t kMargin = 6, kGap = 6;
+  const lv_coord_t rowWidth = kBoxW - 4 - 2 * kMargin;
+  const int rowH = (kContentBottom - kContentTop - 8) / kDetailRows;
   for (int i = 0; i < kDetailRows; i++) {
-    int y = 36 + i * 22;
-    makeLabel(s_details, &font_fredoka_12, LV_ALIGN_TOP_LEFT, kMargin, y + 2, kCaptions[i], kGrey);
+    int y = 3 + i * rowH;
+    makeLabel(win, &font_fredoka_12, LV_ALIGN_TOP_LEFT, kMargin, y, kCaptions[i], kCaption);
     lv_coord_t capW = lv_txt_get_width(kCaptions[i], strlen(kCaptions[i]), &font_fredoka_12, 0,
                                        LV_TEXT_FLAG_NONE);
-    lv_obj_t* v = makeLabel(s_details, &font_fredoka_16, LV_ALIGN_TOP_RIGHT, -kMargin, y, "--");
+    lv_obj_t* v = makeLabel(win, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -kMargin, y, "--");
     lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
     lv_obj_set_width(v, rowWidth - capW - kGap);
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
     s_detailValue[i] = v;
   }
   lv_obj_add_flag(s_details, LV_OBJ_FLAG_HIDDEN);
+  applyPart(partNow());
 }
 
 static void buildTransfer() {
@@ -1107,18 +1256,26 @@ static void refreshBoard() {
     setTextColour(r.name, textOn(anglerRgb(a)));
     upper(anglers::get(a).name, buf, sizeof(buf));
     setText(r.name, buf);
-    snprintf(buf, sizeof(buf), "%d", st.points[a]);
-    setText(r.points, buf);
-    // "PTS" sits just after the digits.
-    const lv_font_t* f = lv_obj_get_style_text_font(r.points, LV_PART_MAIN);
-    int w = lv_txt_get_width(buf, strlen(buf), f, 0, LV_TEXT_FLAG_NONE);
-    lv_obj_align(r.pts, LV_ALIGN_TOP_LEFT, 8 + w + 4, s_boardCompact ? 29 : 44);
+    // "PTS" sits just after the points.
+    int w;
+    if (s_boardCompact) {
+      snprintf(buf, sizeof(buf), "%d", st.points[a]);
+      setText(r.points, buf);
+      w = lv_txt_get_width(buf, strlen(buf), &font_fredoka_16, 0, LV_TEXT_FLAG_NONE);
+      lv_obj_align(r.pts, LV_ALIGN_TOP_LEFT, 6 + w + 4, kBoardPtsY);
+    } else {
+      int pts = st.points[a] < 0 ? 0 : st.points[a];  // the digits can't show a minus
+      setDigits(r.digits, pts, digit_small);
+      w = 0;
+      for (int d = 0; d < kRowDigits; d++)
+        if (!lv_obj_has_flag(r.digits.d[d], LV_OBJ_FLAG_HIDDEN)) w += digit_small[0]->header.w;
+      lv_obj_align(r.pts, LV_ALIGN_TOP_LEFT, 4 + w + 2, kBoardDigitsY + digit_small[0]->header.h - 20);
+    }
     snprintf(buf, sizeof(buf), "%lu FISH", (unsigned long)tm.catches[a]);
     setText(r.fish, buf);
-    setTextColour(r.fish, textOn(anglerRgb(a)));
     if (s_boardCompact) {
-      int end = 8 + w + 4 + lv_txt_get_width("PTS", 3, &font_fredoka_12, 0, LV_TEXT_FLAG_NONE);
-      lv_obj_set_width(r.award, LCD_WIDTH - 6 - 14 - end - 8 - 6);  // the rest of the line
+      int end = 6 + w + 4 + lv_txt_get_width("PTS", 3, &font_fredoka_12, 0, LV_TEXT_FLAG_NONE);
+      lv_obj_set_width(r.award, LCD_WIDTH - 6 - 12 - 4 - end - 8 - 6);  // the rest of the line
       setText(r.award, st.lastKind[a] >= 0 ? game::name((game::Kind)st.lastKind[a]) : "");
     } else {
       for (int j = 0; j < 3; j++) {
@@ -1128,7 +1285,7 @@ static void refreshBoard() {
         else buf[0] = 0;
         setText(r.recent[j], buf);
         // Newest brightest.
-        setTextColour(r.recent[j], kind < 0 ? lv_color_hex(0x666688) : j == 0 ? kWhite : lv_color_hex(0xAAAACC));
+        setTextColour(r.recent[j], kind < 0 ? lv_color_hex(0x8888AA) : j == 0 ? kWhite : lv_color_hex(0xAAAACC));
       }
     }
   }
@@ -1142,8 +1299,7 @@ static void refreshBoat() {
   char buf[40];
   unsigned long fish = 0;
   for (int i = 0; i < s_boardShown; i++) fish += tm.catches[i];
-  snprintf(buf, sizeof(buf), "%lu", fish);
-  setText(s_boatFish, buf);
+  setDigits(s_boatFish, fish, digit_small);
   snprintf(buf, sizeof(buf), "%d PTS  -  %d AWARDS", st.boatPoints, st.boatAwards);
   setText(s_boatPoints, buf);
   setText(s_boatTitle, st.over ? "BOAT - FINAL" : "BOAT");
@@ -1197,8 +1353,10 @@ void refreshLogger(uint32_t nowMs, bool) {
   } else {
     snprintf(buf, sizeof(buf), "--:--");
   }
-  setText(s_clockLabel, buf);
-  setTextColour(s_clockLabel, cardOk ? kWhite : palette(LV_PALETTE_RED));
+  for (int i = 0; i < s_huds; i++) {
+    setText(s_clockLabels[i], buf);
+    setTextColour(s_clockLabels[i], cardOk ? kWhite : palette(LV_PALETTE_RED));
+  }
 
   // The battery, on the HUD bar and the Trip page: "--" without the divider, "USB"
   // on an external supply, otherwise the segments and the percentage, orange from
@@ -1222,9 +1380,11 @@ void refreshLogger(uint32_t nowMs, bool) {
   lv_color_t segColour = battColour.full == kWhite.full ? palette(LV_PALETTE_GREEN) : battColour;
   setPixelBatt(s_tripBatt, onBattery, level.percent, segColour);
   // The HUD has no room beside "SD ERROR".
-  setHidden(s_hudPct, !cardOk || battery::source() == battery::Source::Unknown);
-  setText(s_hudPct, buf);
-  setTextColour(s_hudPct, battColour.full == kWhite.full ? lv_color_hex(0x4CAF50) : battColour);
+  for (int i = 0; i < s_huds; i++) {
+    setHidden(s_hudPcts[i], !cardOk || battery::source() == battery::Source::Unknown);
+    setText(s_hudPcts[i], buf);
+    setTextColour(s_hudPcts[i], battColour.full == kWhite.full ? lv_color_hex(0x4CAF50) : battColour);
+  }
   // Time left, on its own line under the percentage.
   buf[0] = 0;
   if (onBattery && level.known) {
@@ -1242,9 +1402,11 @@ void refreshLogger(uint32_t nowMs, bool) {
     s_sunLat = gps.location.lat();
     s_sunLon = gps.location.lng();
   }
-  if (s_scene && (!s_partCheckedMs || nowMs - s_partCheckedMs >= 60000)) {
+  if (!s_partCheckedMs || nowMs - s_partCheckedMs >= 60000) {
     s_partCheckedMs = nowMs;
-    if (partNow() != s_part) buildCatches();
+    daypart::Part part = partNow();
+    if (s_scene && part != s_part) buildCatches();
+    applyPart(part);
   }
 
   // Trip meter: catches, distance and time on the water since the logger was
@@ -1324,20 +1486,13 @@ static void showBanner(int a, const char* title, const char* note, const char* h
   setText(s_bannerTitle, title);
   upper(anglers::get(a).name, buf, sizeof(buf));
   setText(s_bannerName, buf);
-  snprintf(buf, sizeof(buf), "%lu", (unsigned long)trip::meter().catches[a]);
-  // Long counts drop to the 32 px digits, as on the tiles.
-  const lv_font_t* f =
-      lv_txt_get_width(buf, strlen(buf), &font_fredoka_72, 0, LV_TEXT_FLAG_NONE) <= LCD_WIDTH - 20 ? &font_fredoka_72
-                                                                                               : &font_fredoka_36;
-  for (lv_obj_t* o : {s_bannerCount, s_bannerShadow}) {
-    if (lv_obj_get_style_text_font(o, LV_PART_MAIN) != f) lv_obj_set_style_text_font(o, f, 0);
-    setText(o, buf);
-  }
+  unsigned long count = trip::meter().catches[a];
+  // Long counts drop to the smaller digits, as on Catches.
+  setDigits(s_bannerDigits, count, count >= 100 ? digit_small : digit_big);
   setText(s_bannerNote, note);
   setText(s_bannerHint, hint);
-  setBgColour(s_banner, bg);
-  for (lv_obj_t* o : {s_bannerTitle, s_bannerName, s_bannerCount, s_bannerNote, s_bannerHint}) setTextColour(o, fg);
-  setTextColour(s_bannerShadow, shade(bg, 90));
+  setBgColour(s_bannerWin, bg);
+  for (lv_obj_t* o : {s_bannerTitle, s_bannerName, s_bannerNote, s_bannerHint}) setTextColour(o, fg);
   lv_obj_clear_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(s_banner);
   s_bannerUntil = nowMs + CATCH_BANNER_MS;
