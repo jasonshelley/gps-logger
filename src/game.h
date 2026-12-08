@@ -28,7 +28,12 @@ struct Standing {
   int points[game::kMaxAnglers] = {};
   int awards[game::kMaxAnglers] = {};           // how many each angler has earned
   int8_t lastKind[game::kMaxAnglers] = {-1, -1, -1, -1};  // their latest award, -1 for none
+  // Their latest three awards, newest first; -1 past the ones they have.
+  int8_t recent[game::kMaxAnglers][3] = {{-1, -1, -1}, {-1, -1, -1}, {-1, -1, -1}, {-1, -1, -1}};
   int boatPoints = 0;
+  int boatAwards = 0;
+  int hookups = 0;           // Double Hookups (each counted once, not per angler)
+  int64_t lastCatchUtc = 0;  // the boat's latest catch that stands; 0 if none or no clock
   bool over = false;  // the trip has ended (back home): trip-end awards are in
 };
 // The leaderboard now. Cheap: it's worked out again only when something changed.

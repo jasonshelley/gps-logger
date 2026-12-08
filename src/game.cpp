@@ -149,8 +149,19 @@ static void rescore() {
     if (a >= game::kMaxAnglers) continue;
     s.awards[a]++;
     s.lastKind[a] = s_awards[i].kind;
+    s.recent[a][2] = s.recent[a][1];
+    s.recent[a][1] = s.recent[a][0];
+    s.recent[a][0] = s_awards[i].kind;
+    s.boatAwards++;
+    if (s_awards[i].kind == game::DoubleHookup) s.hookups++;
   }
+  s.hookups /= 2;  // both anglers get one
   for (int a = 0; a < anglers; a++) s.boatPoints += s.points[a];
+  for (int i = s_count - 1; i >= 0; i--)
+    if (!s_catches[i].undone) {
+      s.lastCatchUtc = s_catches[i].utc;
+      break;
+    }
   s_standing = s;
 }
 

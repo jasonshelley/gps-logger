@@ -36,7 +36,7 @@ static lv_obj_t* s_loggerScreen;
 static lv_obj_t* s_transferScreen;
 static lv_obj_t* s_firmwareScreen;  // Transfer mode while a firmware update comes in
 
-// ---- Logger screen: four pages, one press apart (retro look) ----
+// ---- Logger screen: five pages, one press apart (retro look) ----
 // The pages look like an old video game: Fredoka text (the catch digits' font), flat colours
 // with bevelled edges, and pixel art. Catches (the page most people see): each
 // angler fills their share of the screen in their button's colour with a huge
@@ -45,13 +45,15 @@ static lv_obj_t* s_firmwareScreen;  // Transfer mode while a firmware update com
 // and square bubbles rising, while the screen is bright (see "Retro tiles").
 // Trip: a status screen with distance and time on the water, speed and course,
 // satellites and HDOP, and the battery. Details: the list of everything else.
-// Leaderboard: the fishing game's points (game.h), ranked, with the boat's total.
-// A press of BOOT or the power button moves Catches > Leaderboard > Trip > Details >
+// Each angler's score shows small on Catches too. Scores: the fishing game's
+// points (game.h), ranked, with each angler's latest three awards. Boat: the
+// boat's totals (fish, points, fish an hour, time since a fish, hookups).
+// A press of BOOT or the power button moves Catches > Scores > Boat > Trip > Details >
 // Catches; the others go back to Catches by themselves after PAGE_TIMEOUT_MS, and a
 // catch always shows on Catches. The border is the health light on every page:
 // green logging, orange no fix, red no GPS or a card error.
 static lv_obj_t* s_loggerBox;
-enum class Page { Catches, Leaderboard, Trip, Details };
+enum class Page { Catches, Leaderboard, Boat, Trip, Details };
 static Page s_page = Page::Catches;
 static uint32_t s_pageUntil = 0;  // when another page goes back to Catches
 static lv_obj_t* s_catchPanel;
@@ -107,8 +109,8 @@ struct BoardRow {
   lv_obj_t* points;  // big digits
   lv_obj_t* pts;     // "PTS"
   lv_obj_t* fish;    // "12 FISH"
-  lv_obj_t* award;   // their latest award
-  lv_obj_t* count;   // "X5": how many awards
+  lv_obj_t* award;   // their latest award (3 or 4 anglers)
+  lv_obj_t* recent[3];  // their latest three awards, newest first (1 or 2 anglers)
 };
 static lv_obj_t* s_board;
 static lv_obj_t* s_boardTitle;  // "SCORES", or "FINAL" once the trip is over
@@ -116,7 +118,20 @@ static lv_obj_t* s_boardRows;   // holds the rows, rebuilt with the anglers
 static BoardRow s_row[MAX_ANGLERS];
 static int s_boardShown = 0;
 static bool s_boardCompact = false;  // 3 or 4 anglers: smaller rows
-static lv_obj_t* s_boardBoat;   // "BOAT 145 PTS"
+
+// Boat page: the boat's totals, the co-op view of the game.
+static lv_obj_t* s_boat;
+static lv_obj_t* s_boatTitle;    // "BOAT", or "BOAT - FINAL"
+static lv_obj_t* s_boatFish;     // total fish
+static lv_obj_t* s_boatPoints;   // "145 PTS  12 AWARDS"
+static lv_obj_t* s_boatRate;     // fish per hour
+static lv_obj_t* s_boatLast;     // time since the last fish
+static lv_obj_t* s_boatHookups;  // Double Hookups
+static lv_obj_t* s_boatTop;      // the top angler's name
+
+// The main page's small scores, one per angler: "120 PTS".
+static lv_obj_t* s_scoreChip[MAX_ANGLERS];
+static lv_obj_t* s_scoreLabel[MAX_ANGLERS];
 static bool s_wasOver = false;  // the trip was over at the last refresh
 
 // The awards the catch on the banner earned; with more than one, the banner
@@ -500,6 +515,22 @@ static void buildScenes(int cardW, int cardH) {
     int pillTop = box.y + box.h / 2 - ph / 2;
     lv_obj_align(pill, LV_ALIGN_TOP_MID, box.x + box.w / 2 - cardW / 2, pillTop);
 
+    // The score, small, in a dark chip at the bottom right of the count (placed below).
+    lv_obj_t* chip = lv_obj_create(s_catchesCard);
+    lv_obj_remove_style_all(chip);
+    lv_obj_set_size(chip, LV_SIZE_CONTENT, 18);
+    lv_obj_set_style_bg_color(chip, lv_color_hex(0x1C2541), 0);
+    lv_obj_set_style_bg_opa(chip, LV_OPA_80, 0);
+    lv_obj_set_style_radius(chip, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_hor(chip, 6, 0);
+    lv_obj_t* sl = lv_label_create(chip);
+    lv_obj_set_style_text_font(sl, &font_fredoka_12, 0);
+    lv_obj_set_style_text_color(sl, lv_color_hex(0xFFD600), 0);
+    lv_label_set_text(sl, "0");
+    lv_obj_center(sl);
+    s_scoreChip[i] = chip;
+    s_scoreLabel[i] = sl;
+
     lv_obj_t* row = lv_obj_create(s_catchesCard);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -514,6 +545,7 @@ static void buildScenes(int cardW, int cardH) {
     if (y < below) y = below;
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
     s_digitRow[i] = row;
+    lv_obj_align(s_scoreChip[i], LV_ALIGN_TOP_RIGHT, -6, y + digitH - 22);
     for (int d = 0; d < kMaxDigits; d++) {
       s_digit[i][d] = lv_img_create(row);
       lv_img_set_src(s_digit[i][d], digit_big[0]);
@@ -570,6 +602,8 @@ static void buildCatches() {
   lv_obj_clean(s_catchesCard);
   for (lv_obj_t*& l : s_anglerCount) l = nullptr;
   for (lv_obj_t*& l : s_countShadow) l = nullptr;
+  for (lv_obj_t*& l : s_scoreLabel) l = nullptr;
+  for (lv_obj_t*& l : s_scoreChip) l = nullptr;
   for (TileFx& fx : s_fx) fx = TileFx();
   size_t poolUsed = 0;
   int n = anglers::count();
@@ -618,6 +652,7 @@ static void buildCatches() {
     s_countShadow[i] = makeLabel(tile, countFont, LV_ALIGN_TOP_MID, 4, countY + 4, "0", s_fx[i].dark);
     s_anglerCount[i] = makeLabel(tile, countFont, LV_ALIGN_TOP_MID, 0, countY, "0", fg);
     s_countFont[i] = countFont;
+    s_scoreLabel[i] = makeLabel(tile, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, countY + countH + 2, "0 PTS", fg);
   }
 }
 
@@ -699,36 +734,38 @@ static void buildBoard() {
   s_boardCompact = n > 2;
   const int kPageW = LCD_WIDTH - 6, kBoxX = 7, kBoxW = kPageW - 2 * kBoxX, kGap = 6, kTop = 34, kRoom = 238;
   int h = (kRoom - kGap * (n - 1)) / n;
-  if (h > 92) h = 92;
+  if (h > 118) h = 118;
   const lv_color_t kCaption = lv_color_hex(0x99CCFF);
+  const int lineH = lv_font_get_line_height(&font_fredoka_12);
   for (int i = 0; i < MAX_ANGLERS; i++) s_row[i] = BoardRow();
   for (int i = 0; i < n; i++) {
     BoardRow& r = s_row[i];
     r.box = makeBox8(s_boardRows, kBoxX, kTop + i * (h + kGap), kBoxW, h);
-    r.rank = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 8, "1ST", lv_color_hex(0xFFD600));
+    r.rank = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 6, "1ST", lv_color_hex(0xFFD600));
     r.pill = makeRect(r.box, 40, 4, kBoxW - 48, 16, kWhite);
-    r.name = makeLabel(r.pill, &font_fredoka_12, LV_ALIGN_LEFT_MID, 4, 1, "");
+    r.name = makeLabel(r.pill, &font_fredoka_12, LV_ALIGN_LEFT_MID, 4, 0, "");
     lv_label_set_long_mode(r.name, LV_LABEL_LONG_DOT);
     lv_obj_set_width(r.name, kBoxW - 56 - 56);  // room for "99 FISH" on the right
-    // Fish go on the pill's right; the points under it, the latest award at the bottom.
-    r.fish = makeLabel(r.pill, &font_fredoka_12, LV_ALIGN_RIGHT_MID, -4, 1, "");
+    // Fish go on the pill's right, the points under it.
+    r.fish = makeLabel(r.pill, &font_fredoka_12, LV_ALIGN_RIGHT_MID, -4, 0, "");
     if (s_boardCompact) {
       // One line under the pill: the points on the left, the latest award on the right.
       r.points = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 8, 26, "0");
       r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 29, "PTS", kCaption);
       r.award = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -8, 29, "");
-      r.count = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -8, 29, "", kCaption);
-      lv_obj_add_flag(r.count, LV_OBJ_FLAG_HIDDEN);  // no room
+      lv_label_set_long_mode(r.award, LV_LABEL_LONG_DOT);
+      lv_obj_set_size(r.award, kBoxW - 80, lineH);
+      lv_obj_set_style_text_align(r.award, LV_TEXT_ALIGN_RIGHT, 0);
     } else {
-      r.points = makeLabel(r.box, &font_fredoka_36, LV_ALIGN_TOP_LEFT, 8, 26, "0");
-      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 48, "PTS", kCaption);
-      r.award = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_BOTTOM_LEFT, 8, -8, "");
-      r.count = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_BOTTOM_RIGHT, -8, -8, "", kCaption);
+      // The points big, then the latest three awards.
+      r.points = makeLabel(r.box, &font_fredoka_36, LV_ALIGN_TOP_LEFT, 8, 22, "0");
+      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 44, "PTS", kCaption);
+      for (int k = 0; k < 3; k++) {
+        r.recent[k] = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 8, 64 + k * (lineH + 1), "");
+        lv_label_set_long_mode(r.recent[k], LV_LABEL_LONG_DOT);
+        lv_obj_set_size(r.recent[k], kBoxW - 16, lineH);
+      }
     }
-    lv_label_set_long_mode(r.award, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(r.award, s_boardCompact ? kBoxW - 80 : kBoxW - 48);
-    lv_obj_set_height(r.award, lv_font_get_line_height(&font_fredoka_12));  // one line, cut short with "..." 
-    if (s_boardCompact) lv_obj_set_style_text_align(r.award, LV_TEXT_ALIGN_RIGHT, 0);
   }
 }
 
@@ -811,9 +848,38 @@ static void buildLogger() {
   lv_obj_set_size(s_boardRows, kPageW, kPageH);
   lv_obj_clear_flag(s_boardRows, LV_OBJ_FLAG_SCROLLABLE);
   buildBoard();
-  s_boardBoat = makeLabel(s_board, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 280, "BOAT 0 PTS", kCaption);
-  makeLabel(s_board, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 296, "PRESS FOR MORE", lv_color_hex(0x666688));
+  makeLabel(s_board, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 280, "PRESS FOR MORE", lv_color_hex(0x666688));
   lv_obj_add_flag(s_board, LV_OBJ_FLAG_HIDDEN);
+
+  // ---- Boat ----
+  // The boat's totals, laid out like the Trip page.
+  s_boat = makePage(s_loggerBox);
+  lv_obj_set_style_bg_color(s_boat, lv_color_hex(0x0A0A2A), 0);
+  for (int i = 0; i < 24; i++) makeRect(s_boat, (i * 47 + 31) % kPageW & ~1, (i * 83 + 29) % kPageH & ~1, 2, 2, lv_color_hex(0x2A2A4A));
+  s_boatTitle = makeLabel(s_boat, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 10, "BOAT", lv_color_hex(0xFFD600));
+  {
+    const int kBoxX = 7, kBoxW = kPageW - 2 * kBoxX;
+    int colL = kBoxW / 4 - 2, colR = 3 * kBoxW / 4 - 2;
+    lv_obj_t* tot = makeBox8(s_boat, kBoxX, 34, kBoxW, 76);
+    s_boatFish = makeLabel(tot, &font_fredoka_36, LV_ALIGN_TOP_MID, 0, 4, "0");
+    makeLabel(tot, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 42, "FISH ON THE BOAT", kCaption);
+    s_boatPoints = makeLabel(tot, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 56, "");
+    lv_obj_t* pace = makeBox8(s_boat, kBoxX, 116, kBoxW, 68);
+    s_boatRate = makeLabel(pace, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 10, "--");
+    makeLabel(pace, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 38, "FISH / HR", kCaption);
+    s_boatLast = makeLabel(pace, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 10, "--");
+    makeLabel(pace, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 38, "SINCE A FISH", kCaption);
+    lv_obj_t* team = makeBox8(s_boat, kBoxX, 190, kBoxW, 68);
+    s_boatHookups = makeLabel(team, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 10, "0");
+    makeLabel(team, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 38, "HOOKUPS", kCaption);
+    s_boatTop = makeLabel(team, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 10, "--");
+    lv_label_set_long_mode(s_boatTop, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(s_boatTop, kBoxW / 2 - 8);
+    lv_obj_set_style_text_align(s_boatTop, LV_TEXT_ALIGN_CENTER, 0);
+    makeLabel(team, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 38, "TOP SCORER", kCaption);
+  }
+  makeLabel(s_boat, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 280, "PRESS FOR MORE", lv_color_hex(0x666688));
+  lv_obj_add_flag(s_boat, LV_OBJ_FLAG_HIDDEN);
 
   // ---- Details ----
   s_details = makePage(s_loggerBox);
@@ -1001,6 +1067,7 @@ static void showPage(Page p, uint32_t nowMs) {
   s_pageUntil = nowMs + PAGE_TIMEOUT_MS;
   setHidden(s_catchPanel, p != Page::Catches);
   setHidden(s_board, p != Page::Leaderboard);
+  setHidden(s_boat, p != Page::Boat);
   setHidden(s_tripPanel, p != Page::Trip);
   setHidden(s_details, p != Page::Details);
 }
@@ -1045,23 +1112,67 @@ static void refreshBoard() {
     // "PTS" sits just after the digits.
     const lv_font_t* f = lv_obj_get_style_text_font(r.points, LV_PART_MAIN);
     int w = lv_txt_get_width(buf, strlen(buf), f, 0, LV_TEXT_FLAG_NONE);
-    lv_obj_align(r.pts, LV_ALIGN_TOP_LEFT, 8 + w + 4, s_boardCompact ? 29 : 48);
-    if (s_boardCompact) {  // the award takes the rest of the line
-      int end = 8 + w + 4 + lv_txt_get_width("PTS", 3, &font_fredoka_12, 0, LV_TEXT_FLAG_NONE);
-      lv_obj_set_width(r.award, LCD_WIDTH - 6 - 14 - end - 8 - 6);
-    }
+    lv_obj_align(r.pts, LV_ALIGN_TOP_LEFT, 8 + w + 4, s_boardCompact ? 29 : 44);
     snprintf(buf, sizeof(buf), "%lu FISH", (unsigned long)tm.catches[a]);
     setText(r.fish, buf);
     setTextColour(r.fish, textOn(anglerRgb(a)));
-    setText(r.award, st.lastKind[a] >= 0 ? game::name((game::Kind)st.lastKind[a]) : s_boardCompact ? "" : "NO AWARDS YET");
-    setTextColour(r.award, st.lastKind[a] >= 0 ? kWhite : lv_color_hex(0x666688));
-    if (st.awards[a]) snprintf(buf, sizeof(buf), "X%d", st.awards[a]);
-    else buf[0] = 0;
-    setText(r.count, buf);
+    if (s_boardCompact) {
+      int end = 8 + w + 4 + lv_txt_get_width("PTS", 3, &font_fredoka_12, 0, LV_TEXT_FLAG_NONE);
+      lv_obj_set_width(r.award, LCD_WIDTH - 6 - 14 - end - 8 - 6);  // the rest of the line
+      setText(r.award, st.lastKind[a] >= 0 ? game::name((game::Kind)st.lastKind[a]) : "");
+    } else {
+      for (int j = 0; j < 3; j++) {
+        int8_t kind = st.recent[a][j];
+        if (kind >= 0) snprintf(buf, sizeof(buf), "%s  +%d", game::name((game::Kind)kind), game::points((game::Kind)kind));
+        else if (j == 0) snprintf(buf, sizeof(buf), "NO AWARDS YET");
+        else buf[0] = 0;
+        setText(r.recent[j], buf);
+        // Newest brightest.
+        setTextColour(r.recent[j], kind < 0 ? lv_color_hex(0x666688) : j == 0 ? kWhite : lv_color_hex(0xAAAACC));
+      }
+    }
   }
-  setText(s_boardTitle, st.over ? "FINAL" : "SCORES");
-  snprintf(buf, sizeof(buf), "BOAT %d PTS", st.boatPoints);
-  setText(s_boardBoat, buf);
+  setText(s_boardTitle, st.over ? "FINAL SCORES" : "SCORES");
+}
+
+// The Boat page: everyone's fish and points together.
+static void refreshBoat() {
+  const play::Standing& st = play::standing();
+  const trip::Meter& tm = trip::meter();
+  char buf[40];
+  unsigned long fish = 0;
+  for (int i = 0; i < s_boardShown; i++) fish += tm.catches[i];
+  snprintf(buf, sizeof(buf), "%lu", fish);
+  setText(s_boatFish, buf);
+  snprintf(buf, sizeof(buf), "%d PTS  -  %d AWARDS", st.boatPoints, st.boatAwards);
+  setText(s_boatPoints, buf);
+  setText(s_boatTitle, st.over ? "BOAT - FINAL" : "BOAT");
+  // Fish an hour, from the trip's start, once it's 15 minutes old.
+  time_t now = clk::isSet() ? clk::now() : 0;
+  long tripS = now && tm.startUtc ? (long)(now - tm.startUtc) : 0;
+  if (tripS >= 15 * 60) snprintf(buf, sizeof(buf), "%.1f", fish * 3600.0 / tripS);
+  else snprintf(buf, sizeof(buf), "--");
+  setText(s_boatRate, buf);
+  // Time since the last fish: the drought clock.
+  long since = now && st.lastCatchUtc ? (long)(now - st.lastCatchUtc) : -1;
+  if (since < 0) snprintf(buf, sizeof(buf), "--");
+  else if (since < 3600) snprintf(buf, sizeof(buf), "%ldM", since / 60);
+  else snprintf(buf, sizeof(buf), "%ldH %02ldM", since / 3600, since / 60 % 60);
+  setText(s_boatLast, buf);
+  setTextColour(s_boatLast, since >= 3600 ? palette(LV_PALETTE_ORANGE) : kWhite);
+  snprintf(buf, sizeof(buf), "%d", st.hookups);
+  setText(s_boatHookups, buf);
+  int top = -1;
+  for (int i = 0; i < s_boardShown; i++)
+    if (st.points[i] > 0 && (top < 0 || st.points[i] > st.points[top])) top = i;
+  if (top >= 0) {
+    upper(anglers::get(top).name, buf, sizeof(buf));
+    setText(s_boatTop, buf);
+    setTextColour(s_boatTop, anglerColour(top));
+  } else {
+    setText(s_boatTop, "--");
+    setTextColour(s_boatTop, kWhite);
+  }
 }
 
 void refreshLogger(uint32_t nowMs, bool) {
@@ -1143,6 +1254,10 @@ void refreshLogger(uint32_t nowMs, bool) {
     if (i >= s_shown) continue;
     snprintf(buf, sizeof(buf), "%lu", (unsigned long)tm.catches[i]);
     setCount(i, buf);
+    if (s_scoreLabel[i]) {
+      snprintf(buf, sizeof(buf), "%d PTS", play::standing().points[i]);
+      setText(s_scoreLabel[i], buf);
+    }
   }
   setText(s_tripTitle, trip::atHome() ? "LAST TRIP" : "TRIP");
   char dist[20];
@@ -1197,6 +1312,7 @@ void refreshLogger(uint32_t nowMs, bool) {
   if (s_page != Page::Catches && !finalUp && (int32_t)(nowMs - s_pageUntil) >= 0) showPage(Page::Catches, nowMs);
   if (s_page == Page::Details) refreshDetails(nowMs);
   if (s_page == Page::Leaderboard) refreshBoard();
+  if (s_page == Page::Boat) refreshBoat();
 }
 
 // Shows the banner for angler 'a' with their count now: a title, a note, a small
@@ -1300,7 +1416,8 @@ void nextPage(uint32_t nowMs) {
   setHidden(s_banner, true);
   s_bannerUntil = 0;
   Page next = s_page == Page::Catches       ? Page::Leaderboard
-              : s_page == Page::Leaderboard ? Page::Trip
+              : s_page == Page::Leaderboard ? Page::Boat
+              : s_page == Page::Boat        ? Page::Trip
               : s_page == Page::Trip        ? Page::Details
                                             : Page::Catches;
   showPage(next, nowMs);

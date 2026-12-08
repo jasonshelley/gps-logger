@@ -42,9 +42,13 @@ Sun times come from the catch's own position.
   (`trip::serial()`), so they survive switch-offs like the trip does.
 - A catch's awards show on the catch banner in place of "SAVED", with their
   points; several take turns every 2.5 s.
-- The Leaderboard page comes after Catches (Catches > Leaderboard > Trip >
-  Details). It ranks the anglers by points, then fish, with each one's latest
-  award and how many they have, and the boat's total.
+- The main page keeps the big catch counts, with each angler's score small
+  beside their count.
+- The pages go Catches > Scores > Boat > Trip > Details. Scores ranks the
+  anglers by points, then fish, with each one's latest three awards (just the
+  latest with 3 or 4 anglers). Boat shows the boat's fish, points and awards,
+  fish an hour, time since the last fish (orange after an hour), Double
+  Hookups and the top scorer. Up to MAX_ANGLERS (4) anglers fit every page.
 - A trip ends when the logger gets back inside the home area. Then the
   trip-end awards are added, the page says FINAL, and it comes up by itself and
   stays until a press.
