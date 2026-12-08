@@ -19,6 +19,7 @@
 #include "trip_meter.h"
 #include "backgrounds.h"
 #include "daypart.h"
+#include "game.h"
 
 // src/fonts: Press Start 2P, a pixel font (digits only at 64 px).
 LV_FONT_DECLARE(font_pixel_64);
@@ -32,7 +33,7 @@ static lv_obj_t* s_loggerScreen;
 static lv_obj_t* s_transferScreen;
 static lv_obj_t* s_firmwareScreen;  // Transfer mode while a firmware update comes in
 
-// ---- Logger screen: three pages, one press apart (retro look) ----
+// ---- Logger screen: four pages, one press apart (retro look) ----
 // The pages look like an old video game: Press Start 2P pixel text, flat colours
 // with bevelled edges, and pixel art. Catches (the page most people see): each
 // angler fills their share of the screen in their button's colour with a huge
@@ -41,14 +42,15 @@ static lv_obj_t* s_firmwareScreen;  // Transfer mode while a firmware update com
 // and square bubbles rising, while the screen is bright (see "Retro tiles").
 // Trip: a status screen with distance and time on the water, speed and course,
 // satellites and HDOP, and the battery. Details: the list of everything else.
-// A press of BOOT or the power button moves Catches > Trip > Details > Catches;
-// Trip and Details go back to Catches by themselves after PAGE_TIMEOUT_MS, and a
+// Leaderboard: the fishing game's points (game.h), ranked, with the boat's total.
+// A press of BOOT or the power button moves Catches > Leaderboard > Trip > Details >
+// Catches; the others go back to Catches by themselves after PAGE_TIMEOUT_MS, and a
 // catch always shows on Catches. The border is the health light on every page:
 // green logging, orange no fix, red no GPS or a card error.
 static lv_obj_t* s_loggerBox;
-enum class Page { Catches, Trip, Details };
+enum class Page { Catches, Leaderboard, Trip, Details };
 static Page s_page = Page::Catches;
-static uint32_t s_pageUntil = 0;  // when Trip or Details goes back to Catches
+static uint32_t s_pageUntil = 0;  // when another page goes back to Catches
 static lv_obj_t* s_catchPanel;
 static lv_obj_t* s_tripPanel;
 static lv_obj_t* s_catchesCard;  // the angler tiles, rebuilt when the anglers change
@@ -90,6 +92,37 @@ static lv_obj_t* s_bannerFish;
 static lv_obj_t* s_bannerNote;
 static lv_obj_t* s_bannerHint;
 static uint32_t s_bannerUntil = 0;
+
+// Leaderboard page (the fishing game, game.h): a row per angler, ranked by
+// points, with their fish and latest award, and the boat's total. A box like
+// the Trip page's per row; rows are rebuilt when the anglers change.
+struct BoardRow {
+  lv_obj_t* box;
+  lv_obj_t* rank;    // "1ST"
+  lv_obj_t* pill;    // the name, in the angler's colour
+  lv_obj_t* name;
+  lv_obj_t* points;  // big digits
+  lv_obj_t* pts;     // "PTS"
+  lv_obj_t* fish;    // "12 FISH"
+  lv_obj_t* award;   // their latest award
+  lv_obj_t* count;   // "X5": how many awards
+};
+static lv_obj_t* s_board;
+static lv_obj_t* s_boardTitle;  // "SCORES", or "FINAL" once the trip is over
+static lv_obj_t* s_boardRows;   // holds the rows, rebuilt with the anglers
+static BoardRow s_row[MAX_ANGLERS];
+static int s_boardShown = 0;
+static bool s_boardCompact = false;  // 3 or 4 anglers: smaller rows
+static lv_obj_t* s_boardBoat;   // "BOAT 145 PTS"
+static bool s_wasOver = false;  // the trip was over at the last refresh
+
+// The awards the catch on the banner earned; with more than one, the banner
+// shows each in turn for kAwardStepMs.
+static game::Award s_bannerAwards[8];
+static int s_bannerAwardCount = 0;
+static uint32_t s_bannerShownMs = 0;
+static int s_bannerAwardShown = -1;
+static const uint32_t kAwardStepMs = 2500;
 
 // Details page.
 static const int kDetailRows = 12;
@@ -652,6 +685,45 @@ static lv_obj_t* makeBox8(lv_obj_t* parent, int x, int y, int w, int h) {
   return b;
 }
 
+// The leaderboard's rows for the anglers now.
+static void buildBoard() {
+  lv_obj_clean(s_boardRows);
+  int n = anglers::count();
+  if (n > MAX_ANGLERS) n = MAX_ANGLERS;
+  if (n < 1) n = 1;
+  s_boardShown = n;
+  s_boardCompact = n > 2;
+  const int kPageW = LCD_WIDTH - 6, kBoxX = 7, kBoxW = kPageW - 2 * kBoxX, kGap = 6, kTop = 34, kRoom = 238;
+  int h = (kRoom - kGap * (n - 1)) / n;
+  if (h > 92) h = 92;
+  const lv_color_t kCaption = lv_color_hex(0x99CCFF);
+  for (int i = 0; i < MAX_ANGLERS; i++) s_row[i] = BoardRow();
+  for (int i = 0; i < n; i++) {
+    BoardRow& r = s_row[i];
+    r.box = makeBox8(s_boardRows, kBoxX, kTop + i * (h + kGap), kBoxW, h);
+    r.rank = makeLabel(r.box, &font_pixel_8, LV_ALIGN_TOP_LEFT, 8, 8, "1ST", lv_color_hex(0xFFD600));
+    r.pill = makeRect(r.box, 40, 4, kBoxW - 48, 16, kWhite);
+    r.name = makeLabel(r.pill, &font_pixel_8, LV_ALIGN_LEFT_MID, 4, 1, "");
+    lv_label_set_long_mode(r.name, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(r.name, kBoxW - 56 - 56);  // room for "99 FISH" on the right
+    // Fish go on the pill's right; the points under it, the latest award at the bottom.
+    r.fish = makeLabel(r.pill, &font_pixel_8, LV_ALIGN_RIGHT_MID, -4, 1, "");
+    if (s_boardCompact) {
+      r.points = makeLabel(r.box, &font_pixel_16, LV_ALIGN_TOP_LEFT, 8, 25, "0");
+      r.pts = makeLabel(r.box, &font_pixel_8, LV_ALIGN_TOP_LEFT, 8, 31, "PTS", kCaption);
+      r.award = makeLabel(r.box, &font_pixel_8, LV_ALIGN_TOP_LEFT, 8, 43, "");
+      r.count = makeLabel(r.box, &font_pixel_8, LV_ALIGN_TOP_RIGHT, -8, 43, "", kCaption);
+    } else {
+      r.points = makeLabel(r.box, &font_pixel_32, LV_ALIGN_TOP_LEFT, 8, 30, "0");
+      r.pts = makeLabel(r.box, &font_pixel_8, LV_ALIGN_TOP_LEFT, 8, 54, "PTS", kCaption);
+      r.award = makeLabel(r.box, &font_pixel_8, LV_ALIGN_BOTTOM_LEFT, 8, -8, "");
+      r.count = makeLabel(r.box, &font_pixel_8, LV_ALIGN_BOTTOM_RIGHT, -8, -8, "", kCaption);
+    }
+    lv_label_set_long_mode(r.award, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(r.award, kBoxW - 48);
+  }
+}
+
 static void buildLogger() {
   s_loggerScreen = lv_obj_create(nullptr);
   s_loggerBox = makeBox(s_loggerScreen);
@@ -701,9 +773,10 @@ static void buildLogger() {
   }
   s_bannerNote = makeLabel(s_banner, &font_pixel_16, LV_ALIGN_TOP_MID, 0, 238, "");
   lv_label_set_long_mode(s_bannerNote, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_line_space(s_bannerNote, 4, 0);  // two-line award names ("DOUBLE HOOKUP")
   lv_obj_set_width(s_bannerNote, kPageW - 16);
   lv_obj_set_style_text_align(s_bannerNote, LV_TEXT_ALIGN_CENTER, 0);
-  s_bannerHint = makeLabel(s_banner, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 278, "");
+  s_bannerHint = makeLabel(s_banner, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 284, "");
   lv_obj_add_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
 
   // ---- Trip ----
@@ -734,6 +807,20 @@ static void buildLogger() {
   s_battLeft = makeLabel(batt, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 60, "");
   makeLabel(s_tripPanel, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 280, "PRESS FOR MORE", lv_color_hex(0x666688));
   lv_obj_add_flag(s_tripPanel, LV_OBJ_FLAG_HIDDEN);
+
+  // ---- Leaderboard ----
+  s_board = makePage(s_loggerBox);
+  lv_obj_set_style_bg_color(s_board, lv_color_hex(0x0A0A2A), 0);
+  for (int i = 0; i < 24; i++) makeRect(s_board, (i * 61 + 23) % kPageW & ~1, (i * 89 + 13) % kPageH & ~1, 2, 2, lv_color_hex(0x2A2A4A));
+  s_boardTitle = makeLabel(s_board, &font_pixel_16, LV_ALIGN_TOP_MID, 0, 10, "SCORES", lv_color_hex(0xFFD600));
+  s_boardRows = lv_obj_create(s_board);
+  lv_obj_remove_style_all(s_boardRows);
+  lv_obj_set_size(s_boardRows, kPageW, kPageH);
+  lv_obj_clear_flag(s_boardRows, LV_OBJ_FLAG_SCROLLABLE);
+  buildBoard();
+  s_boardBoat = makeLabel(s_board, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 280, "BOAT 0 PTS", kCaption);
+  makeLabel(s_board, &font_pixel_8, LV_ALIGN_TOP_MID, 0, 296, "PRESS FOR MORE", lv_color_hex(0x666688));
+  lv_obj_add_flag(s_board, LV_OBJ_FLAG_HIDDEN);
 
   // ---- Details ----
   s_details = makePage(s_loggerBox);
@@ -914,13 +1001,70 @@ static void refreshDetails(uint32_t nowMs) {
   setText(s_detailValue[11], buf);
 }
 
-// Shows one of the logger's pages. Trip and Details go back to Catches after PAGE_TIMEOUT_MS.
+// Shows one of the logger's pages. The others go back to Catches after PAGE_TIMEOUT_MS
+// (but the final scores stay up once the trip is over).
 static void showPage(Page p, uint32_t nowMs) {
   s_page = p;
   s_pageUntil = nowMs + PAGE_TIMEOUT_MS;
   setHidden(s_catchPanel, p != Page::Catches);
+  setHidden(s_board, p != Page::Leaderboard);
   setHidden(s_tripPanel, p != Page::Trip);
   setHidden(s_details, p != Page::Details);
+}
+
+static const char* ordinal(int r) {
+  static const char* const k[] = {"1ST", "2ND", "3RD", "4TH"};
+  return r >= 0 && r < 4 ? k[r] : "";
+}
+
+// The leaderboard: anglers by points (then fish), ties sharing a place.
+static void refreshBoard() {
+  if (anglers::count() != s_boardShown && anglers::count() <= MAX_ANGLERS) buildBoard();
+  const play::Standing& st = play::standing();
+  const trip::Meter& tm = trip::meter();
+  int order[MAX_ANGLERS];
+  int n = s_boardShown;
+  for (int i = 0; i < n; i++) order[i] = i;
+  auto ahead = [&](int a, int b) {
+    if (st.points[a] != st.points[b]) return st.points[a] > st.points[b];
+    return tm.catches[a] > tm.catches[b];
+  };
+  for (int i = 1; i < n; i++)
+    for (int j = i; j > 0 && ahead(order[j], order[j - 1]); j--) {
+      int t = order[j];
+      order[j] = order[j - 1];
+      order[j - 1] = t;
+    }
+  char buf[40];
+  int place = 0;
+  for (int k = 0; k < n; k++) {
+    int a = order[k];
+    BoardRow& r = s_row[k];
+    if (!r.box) continue;
+    if (k > 0 && (st.points[a] != st.points[order[k - 1]] || tm.catches[a] != tm.catches[order[k - 1]])) place = k;
+    setText(r.rank, ordinal(place));
+    setBgColour(r.pill, anglerColour(a));
+    setTextColour(r.name, textOn(anglerRgb(a)));
+    upper(anglers::get(a).name, buf, sizeof(buf));
+    setText(r.name, buf);
+    snprintf(buf, sizeof(buf), "%d", st.points[a]);
+    setText(r.points, buf);
+    // "PTS" sits just after the digits.
+    const lv_font_t* f = lv_obj_get_style_text_font(r.points, LV_PART_MAIN);
+    int w = lv_txt_get_width(buf, strlen(buf), f, 0, LV_TEXT_FLAG_NONE);
+    lv_obj_align(r.pts, LV_ALIGN_TOP_LEFT, 8 + w + 4, s_boardCompact ? 31 : 54);
+    snprintf(buf, sizeof(buf), "%lu FISH", (unsigned long)tm.catches[a]);
+    setText(r.fish, buf);
+    setTextColour(r.fish, textOn(anglerRgb(a)));
+    setText(r.award, st.lastKind[a] >= 0 ? game::name((game::Kind)st.lastKind[a]) : "NO AWARDS YET");
+    setTextColour(r.award, st.lastKind[a] >= 0 ? kWhite : lv_color_hex(0x666688));
+    if (st.awards[a]) snprintf(buf, sizeof(buf), "X%d", st.awards[a]);
+    else buf[0] = 0;
+    setText(r.count, buf);
+  }
+  setText(s_boardTitle, st.over ? "FINAL" : "SCORES");
+  snprintf(buf, sizeof(buf), "BOAT %d PTS", st.boatPoints);
+  setText(s_boardBoat, buf);
 }
 
 void refreshLogger(uint32_t nowMs, bool) {
@@ -1047,8 +1191,15 @@ void refreshLogger(uint32_t nowMs, bool) {
     lv_obj_add_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
     s_bannerUntil = 0;
   }
-  if (s_page != Page::Catches && (int32_t)(nowMs - s_pageUntil) >= 0) showPage(Page::Catches, nowMs);
+  // The trip just ended (back home): the final scores come up, and stay.
+  bool over = play::standing().over;
+  if (over && !s_wasOver && !s_bannerUntil) showPage(Page::Leaderboard, nowMs);
+  s_wasOver = over;
+
+  bool finalUp = s_page == Page::Leaderboard && over;
+  if (s_page != Page::Catches && !finalUp && (int32_t)(nowMs - s_pageUntil) >= 0) showPage(Page::Catches, nowMs);
   if (s_page == Page::Details) refreshDetails(nowMs);
+  if (s_page == Page::Leaderboard) refreshBoard();
 }
 
 // Shows the banner for angler 'a' with their count now: a title, a note, a small
@@ -1081,13 +1232,33 @@ static void showBanner(int a, const char* title, const char* note, const char* h
   refreshLogger(nowMs, true);  // counts update together with the banner
 }
 
+// Shows award 'i' of the banner's catch: its name in place of "SAVED" and its
+// points on the hint line.
+static void showBannerAward(int i) {
+  if (i == s_bannerAwardShown) return;
+  s_bannerAwardShown = i;
+  const game::Award& a = s_bannerAwards[i];
+  setText(s_bannerNote, game::name(a.kind));
+  char buf[32];
+  if (s_bannerAwardCount > 1)
+    snprintf(buf, sizeof(buf), "+%d PTS  %d/%d", game::points(a.kind), i + 1, s_bannerAwardCount);
+  else snprintf(buf, sizeof(buf), "+%d PTS", game::points(a.kind));
+  setText(s_bannerHint, buf);
+}
+
 void showCatch(int angler, bool savedOk, uint32_t nowMs) {
-  if (savedOk)
-    showBanner(angler, "CATCH!", "SAVED", "HOLD 2S TO UNDO", anglerColour(angler), nowMs, textOn(anglerRgb(angler)));
-  else showBanner(angler, "CATCH!", "NOT SAVED", "", palette(LV_PALETTE_RED), nowMs);
+  s_bannerAwardCount = 0;
+  s_bannerAwardShown = -1;
+  if (!savedOk) return showBanner(angler, "CATCH!", "NOT SAVED", "", palette(LV_PALETTE_RED), nowMs);
+  showBanner(angler, "CATCH!", "SAVED", "HOLD 2S TO UNDO", anglerColour(angler), nowMs, textOn(anglerRgb(angler)));
+  // Any awards the catch earned take over the note, one at a time (ui::animate).
+  s_bannerAwardCount = play::latestCatchAwards(s_bannerAwards, sizeof(s_bannerAwards) / sizeof(s_bannerAwards[0]));
+  s_bannerShownMs = nowMs;
+  if (s_bannerAwardCount) showBannerAward(0);
 }
 
 void showUndo(int angler, tracklog::UndoResult r, uint32_t nowMs) {
+  s_bannerAwardCount = 0;
   const lv_color_t grey = lv_color_hex(0x424242);
   switch (r) {
     case tracklog::UndoResult::Undone:
@@ -1101,11 +1272,14 @@ void showUndo(int angler, tracklog::UndoResult r, uint32_t nowMs) {
 
 void anglersChanged() {
   buildCatches();
+  buildBoard();
   setHidden(s_banner, true);  // it may name an angler that's gone
   s_bannerUntil = 0;
 }
 
 void animate(uint32_t nowMs, bool bright) {
+  if (s_bannerUntil && s_bannerAwardCount > 1)
+    showBannerAward((int)(((nowMs - s_bannerShownMs) / kAwardStepMs) % (uint32_t)s_bannerAwardCount));
   bool run = bright && s_page == Page::Catches && !s_bannerUntil;
   if (!run) {
     s_lastFrame = 0;
@@ -1128,7 +1302,10 @@ void nextPage(uint32_t nowMs) {
   // The catch banner stays up a while (CATCH_BANNER_MS); leaving Catches closes it.
   setHidden(s_banner, true);
   s_bannerUntil = 0;
-  Page next = s_page == Page::Catches ? Page::Trip : s_page == Page::Trip ? Page::Details : Page::Catches;
+  Page next = s_page == Page::Catches       ? Page::Leaderboard
+              : s_page == Page::Leaderboard ? Page::Trip
+              : s_page == Page::Trip        ? Page::Details
+                                            : Page::Catches;
   showPage(next, nowMs);
   refreshLogger(nowMs, true);
 }

@@ -70,4 +70,8 @@ void onUndo(int button);
 
 const Meter& meter();
 
+// A number that changes whenever a new trip starts (kept in NVS), so others can
+// tell their trip-long state belongs to an old trip (the game, game.h).
+uint32_t serial();
+
 }  // namespace trip

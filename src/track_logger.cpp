@@ -13,6 +13,7 @@
 #include "power.h"
 #include "move_meter.h"
 #include "trip_meter.h"
+#include "game.h"
 
 namespace tracklog {
 
@@ -118,6 +119,7 @@ static bool writeEvent(time_t utc, uint32_t uptimeMs, const char* type, int butt
 
 void begin(const char* mode) {
   trip::begin(millis());
+  play::begin();
   char detail[96];
   snprintf(detail, sizeof(detail), "fw %s reset %d mode %s", FW_VERSION, (int)esp_reset_reason(), mode);
   writeEvent(0, millis(), "boot", -1, nullptr, -1, detail);
@@ -205,6 +207,7 @@ bool logCatch(int button, uint32_t nowMs) {
   ref.uptimeMs = nowMs;
   ref.utc = utc;
   trip::onCatch(button, ref);
+  play::onCatch(button, utc, fix.valid, fix.lat, fix.lng);
   Serial.printf("[log] %s catch, button %d (fix %s, age %ld s)\n", anglers::get(button).name, button + 1,
                 fresh ? "current" : (fix.valid ? "last good" : "none"), ageS);
   return ok;
@@ -219,6 +222,7 @@ UndoResult logUndo(int button, uint32_t nowMs) {
   snprintf(detail, sizeof(detail), "catch %lu:%lu", (unsigned long)c.boot, (unsigned long)c.uptimeMs);
   bool ok = writeEvent(nowUtc(), nowMs, "undo", button, nullptr, -1, detail);
   trip::onUndo(button);
+  play::onUndo(button);
   Serial.printf("[log] %s undo, button %d (%s)\n", anglers::get(button).name, button + 1, detail);
   return ok ? UndoResult::Undone : UndoResult::NotSaved;
 }

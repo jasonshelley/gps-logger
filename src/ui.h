@@ -12,7 +12,7 @@ namespace ui {
 void begin(Mode initial);
 void showMode(Mode m);
 
-// Logger screen: three pages (Catches, Trip, Details; see ui.cpp).
+// Logger screen: four pages (Catches, Leaderboard, Trip, Details; see ui.cpp).
 // 'slow' is unused: everything is cheap to refresh, since unchanged text isn't redrawn.
 void refreshLogger(uint32_t nowMs, bool slow);
 // The catch banner: the angler's new count for CATCH_BANNER_MS (angler is 0-based).
@@ -24,8 +24,9 @@ void anglersChanged();
 // Moves the catch tiles' waves and bubbles, about 15 times a second, while 'bright'
 // and Catches is showing. Call every loop pass in Logging mode; cheap when idle.
 void animate(uint32_t nowMs, bool bright);
-// The next logger page: Catches > Trip > Details > Catches. Trip and Details go
-// back to Catches by themselves after PAGE_TIMEOUT_MS.
+// The next logger page: Catches > Leaderboard > Trip > Details > Catches. The
+// others go back to Catches by themselves after PAGE_TIMEOUT_MS, except the final
+// scores, which stay up once the trip is over.
 void nextPage(uint32_t nowMs);
 
 void refreshTransfer(uint32_t nowMs);

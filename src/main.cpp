@@ -33,7 +33,7 @@ static_assert(sizeof(kButtonColours) / sizeof(kButtonColours[0]) == kButtons,
               "ANGLER_BUTTON_COLOURS needs one colour per catch button");
 static Button* s_catchButtons[kButtons];
 
-// BOOT: press for the next screen page (Catches, Trip, Details), hold to switch between Logging and Transfer.
+// BOOT: press for the next screen page (Catches, Leaderboard, Trip, Details), hold to switch between Logging and Transfer.
 // (It's inside the box once that's built; the power button does the press too.)
 static Button s_boot(PIN_BTN_BOOT, BUTTON_DEBOUNCE_MS, BUTTON_HOLD_MS);
 // Power button: press for the next page (like BOOT), hold to switch off.

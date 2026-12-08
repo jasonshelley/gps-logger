@@ -17,6 +17,7 @@ static movemeter::Meter s_move;
 static double s_baseDistanceM = 0;
 static uint32_t s_baseWaterS = 0;
 static int64_t s_lastSaveUtc = 0;
+static uint32_t s_serial = 0;  // bumped for each new trip (serial())
 static uint32_t s_day = 0;  // the trip's local date as yyyymmdd, 0 until the clock is set
 // With a home set, trips are the time outside its fence instead of days.
 // s_fenceMove runs the movement rule over every point, for the fence's "a real
@@ -37,6 +38,7 @@ void save() {
   if (!p.begin("trip", false)) return;
   p.putBool("set", true);
   p.putULong("day", s_day);
+  p.putULong("serial", s_serial);
   p.putLong64("start", (int64_t)s_meter.startUtc);
   p.putBytes("catches", s_meter.catches, sizeof(s_meter.catches));
   p.putDouble("dist", s_meter.distanceM);
@@ -63,6 +65,7 @@ void begin(uint32_t nowMs) {
   if (p.begin("trip", true)) {
     if (p.getBool("set", false)) {
       s_day = p.getULong("day", 0);
+      s_serial = p.getULong("serial", 0);
       s_meter.startUtc = (time_t)p.getLong64("start", 0);
       if (p.getBytesLength("catches") == sizeof(s_meter.catches))
         p.getBytes("catches", s_meter.catches, sizeof(s_meter.catches));
@@ -96,6 +99,7 @@ static uint32_t localDay(time_t utc) {
 // A new local day starts a new trip from zero. Before the clock is set
 // (utc 0) the day can't be told, so the saved trip carries on.
 static void startFresh(uint32_t nowMs, time_t utc) {
+  s_serial++;
   s_meter = Meter();
   s_meter.startMs = nowMs;
   s_meter.startUtc = utc;
@@ -190,5 +194,7 @@ void onUndo(int b) {
 }
 
 const Meter& meter() { return s_meter; }
+
+uint32_t serial() { return s_serial; }
 
 }  // namespace trip

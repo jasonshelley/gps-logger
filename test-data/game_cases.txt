@@ -1,0 +1,96 @@
+# Shared cases for the fishing game's achievements (docs/game.md).
+# Run by the firmware tests (test/test_game) and the app tests
+# (app/test/game_test.dart), so both score a trip the same way.
+#
+#   case <name>
+#   trip anglers=<n> base=<utc> start=<minutes|-> home=<0|1> over=<0|1>
+#   c <minutes|-> <angler> [u] [fix <lat> <lon>]     one catch; minutes after base,
+#                                                    '-' = no clock; u = undone
+#   expect <Kind>:<angler>@<catch index|end> ...     in order, or "expect none"
+#   end
+#
+# base 1765072800 is 13:00 AEDT on 7 Dec 2025 (daytime in Sydney);
+# base 1765097940 is about sunset (19:59 AEDT) that day.
+
+case first blood
+trip anglers=2 base=1765072800 start=- home=0 over=0
+c 0 0
+expect FirstBlood:0@0
+end
+
+case hat trick, too slow for a hot streak
+trip anglers=2 base=1765072800 start=- home=0 over=0
+c 0 0
+c 30 0
+c 60 0
+expect FirstBlood:0@0 HatTrick:0@2
+end
+
+case double hookup, equaliser, lead change and hot streak
+trip anglers=2 base=1765072800 start=- home=0 over=0
+c 0 0
+c 5 1
+c 8 0
+c 15 0
+expect FirstBlood:0@0 DoubleHookup:1@1 DoubleHookup:0@1 Equaliser:1@1 LeadChange:0@2 HotStreak:0@3
+end
+
+case an undo takes back first blood
+trip anglers=2 base=1765072800 start=- home=0 over=0
+c 0 0 u
+c 10 1
+expect FirstBlood:1@1
+end
+
+case drought breaker counts from the trip start
+trip anglers=2 base=1765072800 start=0 home=0 over=0
+c 70 0
+c 100 1
+expect FirstBlood:0@0 DroughtBreaker:0@0 Equaliser:1@1
+end
+
+case early bird and everyone scores on a trip from home
+trip anglers=2 base=1765072800 start=0 home=1 over=0
+c 10 0
+c 40 1
+expect FirstBlood:0@0 EarlyBird:0@0 Equaliser:1@1 EveryoneScores:0@1 EveryoneScores:1@1
+end
+
+case golden hour at sunset, night owl later
+trip anglers=2 base=1765097940 start=- home=0 over=0
+c 0 0 fix -33.87 151.21
+c 120 1 fix -33.87 151.21
+expect FirstBlood:0@0 GoldenHour:0@0 NightOwl:1@1 DroughtBreaker:1@1 Equaliser:1@1
+end
+
+case comeback at the end of the trip
+trip anglers=2 base=1765072800 start=- home=0 over=1
+c 0 1
+c 30 1
+c 60 1
+c 90 0
+c 120 0
+c 150 0
+c 180 0
+expect FirstBlood:1@0 HatTrick:1@2 HatTrick:0@5 Equaliser:0@5 LeadChange:0@6 TripWinner:0@end LastCast:0@end Comeback:0@end
+end
+
+case no clock: only the order counts
+trip anglers=2 base=1765072800 start=- home=0 over=0
+c - 0
+c - 1
+c - 0
+expect FirstBlood:0@0 Equaliser:1@1 LeadChange:0@2
+end
+
+case a tied trip shares the win
+trip anglers=2 base=1765072800 start=- home=0 over=1
+c 0 0
+c 30 1
+expect FirstBlood:0@0 Equaliser:1@1 TripWinner:0@end TripWinner:1@end LastCast:1@end
+end
+
+case no catches, no awards
+trip anglers=2 base=1765072800 start=0 home=1 over=1
+expect none
+end
