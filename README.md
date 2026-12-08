@@ -32,8 +32,8 @@ Everything except the two GPS data wires goes on the **IO0–IO5 / 5V / GND / 3V
 | 1 · BOOT (IO9) | – | ↔ | 18 · IO5 | – (SD MISO) |
 | 2 · IO18 | **GPS RX** (ESP TX) | ↔ | 17 · IO4 | – (SD CS) |
 | 3 · IO19 | **GPS TX** (ESP RX) | ↔ | 16 · IO3 | **Power button** (red) |
-| 4 · IO20 | spare | ↔ | 15 · IO2 | **Catch button 1** (green) |
-| 5 · IO23 | **GPS power switch** (via 1k to the BC327 base) | ↔ | 14 · IO1 | **Catch button 2** (yellow) |
+| 4 · IO20 | spare | ↔ | 15 · IO2 | **Catch button 2** (yellow) |
+| 5 · IO23 | **GPS power switch** (via 1k to the BC327 base) | ↔ | 14 · IO1 | **Catch button 1** (green) |
 | 6 · USB_N | – | ↔ | 13 · IO0 | **Battery level** (divider) |
 | 7 · USB_P | – | ↔ | 12 · 3V3 | GPS power, through the transistor switch |
 | 8 · RXD | spare | ↔ | 11 · GND | **Ground** |
@@ -43,8 +43,8 @@ All three buttons are active low: wire each between its GPIO and GND. The intern
 
 | Function | GPIO | Row | Label | Connect to |
 |---|---|---|---|---|
-| Catch button 1 (green) | **2** | B | IO2 | button → GND |
-| Catch button 2 (yellow) | **1** | B | IO1 | button → GND |
+| Catch button 1 (green) | **1** | B | IO1 | button → GND |
+| Catch button 2 (yellow) | **2** | B | IO2 | button → GND |
 | Power button (red) | **3** | B | IO3 | button → GND. Hold 3 s = off, hold 1 s = on (any button turns it on; see Power below) |
 | Ground | – | B | GND | GPS GND, and the common side of all three buttons |
 | GPS power | – | B | 3V3 | BC327 emitter; its collector goes to GPS VCC |

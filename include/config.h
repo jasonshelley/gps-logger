@@ -43,9 +43,10 @@
 // GPIO 1-3 are on header U2, have nothing else attached, and aren't strapping pins.
 // Catch buttons, in angler order: button 1 is angler 1 (see /anglers.txt).
 // More buttons go here when there are pins for them (up to MAX_ANGLERS).
-// Button 1 is the membrane switch's green button, on GPIO 2; button 2 is its
-// yellow button, on GPIO 1 (green is Jason's, and he's angler 1).
-#define ANGLER_BUTTON_PINS { 2, 1 }
+// Button 1 is the membrane switch's green button, on GPIO 1; button 2 is its
+// yellow button, on GPIO 2. The ribbon plugs onto the header in the order green,
+// yellow, red, earth = IO1, IO2, IO3, GND (green is Jason's, and he's angler 1).
+#define ANGLER_BUTTON_PINS { 1, 2 }
 // Each catch button's colour on the screen, to match the membrane switch:
 // button 1 green, button 2 yellow (its red button is the power button). The
 // screen shows a button's angler in this colour whatever colour the app gave
@@ -57,13 +58,13 @@
 #define PIN_POWER_BUTTON  3
 // The board's BOOT button. Held at reset it starts the ROM bootloader; after
 // boot it's a plain input (external pull-up): a press wakes the screen and
-// shows the details page, a hold switches between Logging and Transfer.
+// steps through the screen pages, a hold switches between Logging and Transfer.
 #define PIN_BTN_BOOT      9
 
 #define BUTTON_DEBOUNCE_MS    50
 #define BUTTON_HOLD_MS        2000  // a catch button held this long undoes that angler's last catch
 // Power button: hold this long to switch off. Pressed briefly, it does what a
-// BOOT press does (wakes the screen, shows the details page).
+// BOOT press does (wakes the screen, steps through the screen pages).
 #define POWER_OFF_HOLD_MS     3000
 // Switched off, any button wakes the chip (GPIO 1-3 are all LP pins). The
 // screen lights at once with a bar that fills while the button is held; it
@@ -131,7 +132,11 @@
 
 // ---- Screen ----
 #define CATCH_BANNER_MS       10000
-#define DETAILS_PAGE_MS       10000     // the BOOT button's details page stays up this long
+// Where the catch page's time-of-day background reckons the sun from until the GPS
+// has had a fix this start (Sydney).
+#define SUN_DEFAULT_LAT       -33.87
+#define SUN_DEFAULT_LON       151.21
+#define PAGE_TIMEOUT_MS       30000     // the Trip and Details pages go back to Catches after this long
 #define UI_SLOW_REFRESH_MS    1000
 #define UI_FAST_REFRESH_MS    500       // logger screen, details page seconds, transfer progress
 // The backlight is bright for BACKLIGHT_AWAKE_MS after any button press, a mode

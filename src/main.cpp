@@ -33,10 +33,10 @@ static_assert(sizeof(kButtonColours) / sizeof(kButtonColours[0]) == kButtons,
               "ANGLER_BUTTON_COLOURS needs one colour per catch button");
 static Button* s_catchButtons[kButtons];
 
-// BOOT: press for the details page, hold to switch between Logging and Transfer.
+// BOOT: press for the next screen page (Catches, Trip, Details), hold to switch between Logging and Transfer.
 // (It's inside the box once that's built; the power button does the press too.)
 static Button s_boot(PIN_BTN_BOOT, BUTTON_DEBOUNCE_MS, BUTTON_HOLD_MS);
-// Power button: press for the details page (like BOOT), hold to switch off.
+// Power button: press for the next page (like BOOT), hold to switch off.
 static Button s_power(PIN_POWER_BUTTON, BUTTON_DEBOUNCE_MS, POWER_OFF_HOLD_MS);
 static Mode s_mode = Mode::Logging;
 static uint32_t s_transferActiveAt = 0;  // entering Transfer, or the phone last connected
@@ -253,11 +253,11 @@ void loop() {
     enterMode(s_mode == Mode::Logging ? Mode::Transfer : Mode::Logging, "BOOT held");
   if (s_boot.takePress() | s_power.takePress()) {
     // While the screen is dim, the first press only brightens it and stays on the
-    // logger screen; presses while it's bright show the details page.
+    // logger screen; presses while it's bright step through the pages.
     bool wasDim = screenDim();
     wakeScreen(now);
     if (wasDim) updateBacklight(now);
-    else if (s_mode == Mode::Logging) ui::showDetails(now);
+    else if (s_mode == Mode::Logging) ui::nextPage(now);
   }
 
   // The anglers were read with the card missing; the card is back.
@@ -278,6 +278,7 @@ void loop() {
       if (gpsrx::currentGoodFix(fix, now)) tracklog::onLocation(fix, now);
     }
     for (int i = 0; i < kButtons; i++) handleCatchButton(i, now);
+    ui::animate(now, !screenDim());
 
     bool slow = now - s_lastSlowUi >= UI_SLOW_REFRESH_MS || s_lastSlowUi == 0;
     if (slow || now - s_lastFastUi >= UI_FAST_REFRESH_MS) {
