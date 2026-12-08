@@ -22,7 +22,7 @@ app (`app/lib/core/game.dart`) have the same rules; both run the shared cases in
 | Hot Streak | 3 fish in 20 min; the next needs 3 more | 25 | Yes |
 | On Fire | 5 fish in 45 min | 50 | Once per angler |
 | Hat Trick | 3 in a row with no one else catching between | 25 | Yes |
-| Drought Breaker | First fish on the boat after a dry hour (or an hour after the start) | 15 | Yes |
+| Drought Breaker | First fish in the boat after a dry hour (or an hour after the start) | 15 | Yes |
 | Double Hookup | Two anglers catch within 5 min: both get it | 20 | Yes |
 | Equaliser | Your catch ties you with the leader | 10 | Yes |
 | Lead Change | Your catch puts you in front on your own | 10 | Yes |

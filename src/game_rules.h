@@ -24,7 +24,7 @@ enum Kind : uint8_t {
   HotStreak,       // 3 fish in 20 min (then 3 more for the next one)
   OnFire,          // 5 fish in 45 min, once a trip
   HatTrick,        // 3 in a row with no one else catching between
-  DroughtBreaker,  // first fish on the boat after an hour without one
+  DroughtBreaker,  // first fish in the boat after an hour without one
   DoubleHookup,    // two anglers catch within 5 min of each other: both get it
   Equaliser,       // your catch ties you with the leader
   LeadChange,      // your catch puts you in front on your own

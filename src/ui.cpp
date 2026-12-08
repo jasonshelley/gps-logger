@@ -79,7 +79,8 @@ static int s_huds = 0;
 
 static lv_obj_t* s_tripTitle;  // "TRIP", or "LAST TRIP" while at home
 static lv_obj_t* s_tripDistance;
-static lv_obj_t* s_tripUnit;   // "KM  3:42 ON WATER"
+static lv_obj_t* s_tripUnit;   // "KM" or "M", beside the distance
+static lv_obj_t* s_tripWater;  // "3:42 ON WATER"
 static PixelBatt s_tripBatt;
 static lv_obj_t* s_battLabel;  // "78%", "USB" or "--"
 static lv_obj_t* s_battLeft;   // learned time left: "14H LEFT", "~14H LEFT" or ""
@@ -982,7 +983,7 @@ static void buildLogger() {
     int y = kContentTop;
     lv_obj_t* tot = makeWindow(s_boat, kBoxX, y, kBoxW, 86);
     s_boatFish = makeDigitRow(tot, LV_ALIGN_TOP_MID, 0, 2);
-    makeLabel(tot, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 50, "FISH ON THE BOAT", kCaption);
+    makeLabel(tot, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 50, "FISH IN THE BOAT", kCaption);
     s_boatPoints = makeLabel(tot, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 64, "", kGold);
     y += 86 + 6;
     lv_obj_t* pace = makeWindow(s_boat, kBoxX, y, kBoxW, 60);
@@ -1007,8 +1008,24 @@ static void buildLogger() {
   {
     int y = kContentTop;
     lv_obj_t* trip = makeWindow(s_tripPanel, kBoxX, y, kBoxW, 66);
-    s_tripDistance = makeLabel(trip, &font_fredoka_36, LV_ALIGN_TOP_MID, 0, 2, "0");
-    s_tripUnit = makeLabel(trip, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 44, "", kCaption);
+    // The distance with its unit beside it, sitting on the same baseline.
+    lv_obj_t* dist = lv_obj_create(trip);
+    lv_obj_remove_style_all(dist);
+    lv_obj_set_size(dist, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(dist, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(dist, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(dist, 4, 0);
+    lv_obj_align(dist, LV_ALIGN_TOP_MID, 0, 2);
+    s_tripDistance = lv_label_create(dist);
+    lv_obj_set_style_text_font(s_tripDistance, &font_fredoka_36, 0);
+    lv_obj_set_style_text_color(s_tripDistance, kWhite, 0);
+    lv_label_set_text(s_tripDistance, "0");
+    s_tripUnit = lv_label_create(dist);
+    lv_obj_set_style_text_font(s_tripUnit, &font_fredoka_20, 0);
+    lv_obj_set_style_text_color(s_tripUnit, kCaption, 0);
+    lv_obj_set_style_translate_y(s_tripUnit, 2, 0);  // down to the big digits' baseline
+    lv_label_set_text(s_tripUnit, "M");
+    s_tripWater = makeLabel(trip, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 44, "", kCaption);
     y += 66 + 6;
     lv_obj_t* moving = makeWindow(s_tripPanel, kBoxX, y, kBoxW, 66);
     s_speedLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 4, "--");
@@ -1428,8 +1445,9 @@ void refreshLogger(uint32_t nowMs, bool) {
   if (unit) *unit++ = 0;
   setText(s_tripDistance, dist);
   unsigned long mins = tm.waterS / 60;
-  snprintf(buf, sizeof(buf), "%s  %lu:%02lu ON WATER", unit && unit[0] == 'k' ? "KM" : "M", mins / 60, mins % 60);
-  setText(s_tripUnit, buf);
+  setText(s_tripUnit, unit && unit[0] == 'k' ? "KM" : "M");
+  snprintf(buf, sizeof(buf), "%lu:%02lu ON WATER", mins / 60, mins % 60);
+  setText(s_tripWater, buf);
 
   // Speed and course: "--" when invalid, stale or the fix isn't good enough.
   bool good = comms && gpsrx::hdop() <= MAX_HDOP;

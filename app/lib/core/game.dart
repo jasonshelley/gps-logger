@@ -16,7 +16,7 @@ enum GameKind {
   hotStreak('Hot Streak', 25, '3 fish in 20 min'),
   onFire('On Fire', 50, '5 fish in 45 min'),
   hatTrick('Hat Trick', 25, '3 in a row with no one else catching between'),
-  droughtBreaker('Drought Breaker', 15, 'First fish on the boat after a dry hour'),
+  droughtBreaker('Drought Breaker', 15, 'First fish in the boat after a dry hour'),
   doubleHookup('Double Hookup', 20, 'Two anglers catch within 5 min'),
   equaliser('Equaliser', 10, 'A catch that ties the leader'),
   leadChange('Lead Change', 10, 'A catch that puts you in front'),
