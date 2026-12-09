@@ -10,7 +10,7 @@ namespace demo {
 // The demo trip: a morning on Sydney Harbour, leaving home at 5:30 am (AEDT) on
 // Sun 8 Nov 2026, with the first two anglers. Minutes after the start and whose
 // catch it is. The game's rules give it First Blood, a
-// Hot Streak, a Hat Trick, Double Hookups, an Equaliser, Lead Changes and a
+// Hot Streak, a Hat Trick, Double Hookups and a
 // Drought Breaker.
 static const int64_t kStartUtc = 1794076200;  // 2026-11-07 18:30 UTC
 static const float kLat = -33.85f, kLon = 151.25f;

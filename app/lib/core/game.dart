@@ -16,11 +16,8 @@ enum GameKind {
   hatTrick('Hat Trick', 25, '3 in a row with no one else catching between'),
   droughtBreaker('Drought Breaker', 15, 'First fish in the boat after a dry hour'),
   doubleHookup('Double Hookup', 20, 'Two anglers catch within 5 min'),
-  equaliser('Equaliser', 10, 'A catch that ties the leader'),
-  leadChange('Lead Change', 10, 'A catch that puts you in front'),
   tripWinner('Trip Winner', 50, 'Most fish at the end of the trip', atTripEnd: true),
-  lastCast('Last Cast', 25, 'Last fish of the trip', atTripEnd: true),
-  comeback('Comeback', 50, 'Won the trip after trailing by 3 or more', atTripEnd: true);
+  lastCast('Last Cast', 25, 'Last fish of the trip', atTripEnd: true);
 
   const GameKind(this.label, this.points, this.rule, {this.atTripEnd = false});
   final String label;
@@ -65,7 +62,6 @@ const _onFireFish = 5;
 const _hatTrickFish = 3;
 const _droughtS = 60 * 60;
 const _hookupS = 5 * 60;
-const _comebackDeficit = 3;
 
 /// Every award for the trip, in the order earned (trip-end awards last).
 /// [anglers] is how many are playing; [start] when the trip started (null if
@@ -83,7 +79,6 @@ List<GameAward> scoreTrip(
   final startS = start == null ? 0 : start.millisecondsSinceEpoch ~/ 1000;
 
   final counts = List.filled(na, 0);
-  final maxTrail = List.filled(na, 0);
   var first = true;
   var lastBoat = startS;
   var runAngler = -1, runLen = 0;
@@ -156,17 +151,7 @@ List<GameAward> scoreTrip(
       }
     }
 
-    var others = 0;
-    for (var b = 0; b < na; b++) {
-      if (b != a && counts[b] > others) others = counts[b];
-    }
-    final before = counts[a]++;
-    if (others > 0 && before < others && counts[a] == others) out.add(GameAward(GameKind.equaliser, a, i));
-    if (others > 0 && before <= others && counts[a] > others) out.add(GameAward(GameKind.leadChange, a, i));
-    final top = counts.reduce(math.max);
-    for (var b = 0; b < na; b++) {
-      if (top - counts[b] > maxTrail[b]) maxTrail[b] = top - counts[b];
-    }
+    counts[a]++;
   }
 
   if (over && lastIdx >= 0) {
@@ -176,9 +161,6 @@ List<GameAward> scoreTrip(
       out.add(GameAward(GameKind.tripWinner, b, null));
     }
     out.add(GameAward(GameKind.lastCast, catches[lastIdx].angler, null));
-    if (winners.length == 1 && maxTrail[winners.first] >= _comebackDeficit) {
-      out.add(GameAward(GameKind.comeback, winners.first, null));
-    }
   }
   return out;
 }

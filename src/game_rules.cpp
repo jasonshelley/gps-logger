@@ -21,11 +21,8 @@ const Info kInfo[kKindCount] = {
     {25, "HAT TRICK", false},       // HatTrick
     {15, "DROUGHT BREAKER", false}, // DroughtBreaker
     {20, "DOUBLE HOOKUP", false},   // DoubleHookup
-    {10, "EQUALISER", false},       // Equaliser
-    {10, "LEAD CHANGE", false},     // LeadChange
     {50, "TRIP WINNER", true},      // TripWinner
     {25, "LAST CAST", true},        // LastCast
-    {50, "COMEBACK", true},         // Comeback
 };
 
 const int64_t kHotStreakS = 15 * 60;
@@ -35,7 +32,6 @@ const int kOnFireFish = 5;
 const int kHatTrickFish = 3;
 const int64_t kDroughtS = 60 * 60;
 const int64_t kHookupS = 5 * 60;
-const int kComebackDeficit = 3;
 
 struct Out {
   Award* a;
@@ -58,7 +54,6 @@ int score(const Trip& t, Award* outArr, int max) {
   const int na = t.anglers < 1 ? 1 : t.anglers > kMaxAnglers ? kMaxAnglers : t.anglers;
 
   int counts[kMaxAnglers] = {};
-  int maxTrail[kMaxAnglers] = {};
   bool first = true;
   int64_t lastBoatUtc = t.startUtc;
   int runAngler = -1, runLen = 0;
@@ -139,31 +134,16 @@ int score(const Trip& t, Award* outArr, int max) {
       }
     }
 
-    // The count race.
-    int others = 0;
-    for (int b = 0; b < na; b++)
-      if (b != a && counts[b] > others) others = counts[b];
-    int before = counts[a]++;
-    if (others > 0 && before < others && counts[a] == others) out.add(Equaliser, a, i);
-    if (others > 0 && before <= others && counts[a] > others) out.add(LeadChange, a, i);
-    int top = 0;
-    for (int b = 0; b < na; b++)
-      if (counts[b] > top) top = counts[b];
-    for (int b = 0; b < na; b++)
-      if (top - counts[b] > maxTrail[b]) maxTrail[b] = top - counts[b];
+    counts[a]++;
   }
 
   if (t.over && lastIdx >= 0) {
     int top = 0;
     for (int b = 0; b < na; b++)
       if (counts[b] > top) top = counts[b];
-    int winners = 0, winner = -1;
-    for (int b = 0; b < na; b++)
-      if (counts[b] == top) winners++, winner = b;
     for (int b = 0; b < na; b++)
       if (counts[b] == top) out.add(TripWinner, b, kNoCatch);
     out.add(LastCast, t.catches[lastIdx].angler, kNoCatch);
-    if (winners == 1 && maxTrail[winner] >= kComebackDeficit) out.add(Comeback, winner, kNoCatch);
   }
   return out.n;
 }

@@ -22,11 +22,8 @@ app (`app/lib/core/game.dart`) have the same rules; both run the shared cases in
 | Hat Trick | 3 in a row with no one else catching between | 25 | Yes |
 | Drought Breaker | First fish in the boat after a dry hour (or an hour after the start) | 15 | Yes |
 | Double Hookup | Two anglers catch within 5 min: both get it | 20 | Yes |
-| Equaliser | Your catch ties you with the leader | 10 | Yes |
-| Lead Change | Your catch puts you in front on your own | 10 | Yes |
 | Trip Winner | Most fish when the trip ends (ties share it) | 50 | No |
 | Last Cast | The last fish of the trip | 25 | No |
-| Comeback | Win the trip after trailing by 3 or more | 50 | No |
 
 The time-based ones need the clock; a catch made before the GPS gave the time
 only counts for the order-based ones (First Blood, Hat Trick, the count race).
