@@ -388,6 +388,11 @@ class LoggerSession {
       encodeSetHome(lat, lon, radiusM), (e) => e is HomeEvent, const Duration(seconds: 10),
       'the logger to save the home') as HomeEvent;
 
+  /// Turns the logger's demo mode on or off.
+  Future<DemoEvent> setDemo(bool on) async => await _request(
+      encodeSetDemo(on), (e) => e is DemoEvent, const Duration(seconds: 10),
+      'the logger to switch demo mode') as DemoEvent;
+
   // ---- Firmware updates (docs/ble-protocol.md, "Firmware updates") ----
 
   /// The running firmware's build, version and last update result.

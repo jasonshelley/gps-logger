@@ -15,6 +15,7 @@ import '../core/move_meter.dart';
 import '../core/streams.dart';
 import '../sync/logger_session.dart' show ReceivedPiece;
 import '../core/trips.dart';
+import 'trip_game.dart';
 
 class Trip {
   const Trip(this.id, this.stats);
@@ -77,6 +78,7 @@ class Repository {
   void addListener(void Function() f) => _changes.add(f);
   void removeListener(void Function() f) => _changes.remove(f);
   void _notify() {
+    _games.clear();
     for (final f in List.of(_changes)) {
       f();
     }
@@ -405,6 +407,38 @@ class Repository {
         await _catchesBetween(t.stats.startMs, t.stats.endMs));
   }
 
+  // --- The fishing game (data/trip_game.dart) --------------------------------
+
+  final _games = <String, TripGame>{};
+
+  /// Trip [t] as the game, for [names] (in button order). Cached until the data changes.
+  Future<TripGame> tripGame(Trip t, List<String> names, {required bool fromHome}) async {
+    final key = '${t.id}|${names.join(',')}|$fromHome';
+    final hit = _games[key];
+    if (hit != null) return hit;
+    final g = scoreCatches(await _catchesBetween(t.stats.startMs, t.stats.endMs), names,
+        start: t.stats.start, fromHome: fromHome);
+    return _games[key] = g;
+  }
+
+  /// The game since the trip meter's reset (every trip if it's never been reset),
+  /// scored trip by trip and added up. A trip under way at the reset counts only
+  /// from the reset on, as the meter does.
+  Future<TripGame> meterGame(List<String> names, {required bool fromHome}) async {
+    final since = (await meterResetAt())?.millisecondsSinceEpoch;
+    var total = TripGame.empty(names);
+    for (final t in await trips()) {
+      if (since != null && t.stats.endMs < since) continue;
+      if (since == null || t.stats.startMs >= since) {
+        total = total.plus(await tripGame(t, names, fromHome: fromHome));
+      } else {
+        total = total.plus(scoreCatches(await _catchesBetween(since, t.stats.endMs), names,
+            start: DateTime.fromMillisecondsSinceEpoch(since, isUtc: true), fromHome: false));
+      }
+    }
+    return total;
+  }
+
   /// Catches the logger made before it knew the date. They can't be placed in a trip.
   Future<List<StoredCatch>> undatedCatches() async =>
       [for (final r in await db.query('catches', where: 't IS NULL', orderBy: 'id')) _catchFromRow(r)];
@@ -479,6 +513,38 @@ class Repository {
   Future<void> homeDelivered(HomeSetting h) async {
     final raw = await _setting(_homePendingKey);
     if (raw == jsonEncode(h.toJson())) await _setSetting(db, _homePendingKey, null);
+  }
+
+  // --- Demo mode on the logger (docs/ble-protocol.md, "Demo mode") --------
+  //
+  // The phone owns it, like the home: 'logger_demo' is what's set here,
+  // 'logger_demo_pending' the same until the logger has it.
+
+  static const _demoKey = 'logger_demo';
+  static const _demoPendingKey = 'logger_demo_pending';
+
+  /// Whether demo mode is switched on for the logger (it may still be waiting for a sync).
+  Future<bool> loggerDemo() async => await _setting(_demoKey) == '1';
+
+  /// Switches the logger's demo mode. The logger gets it at the next sync.
+  Future<void> setLoggerDemo(bool on) async {
+    await db.transaction((txn) async {
+      await _setSetting(txn, _demoKey, on ? '1' : '0');
+      await _setSetting(txn, _demoPendingKey, on ? '1' : '0');
+    });
+    _notify();
+  }
+
+  /// A demo mode change the logger doesn't have yet, or null.
+  Future<bool?> loggerDemoPending() async {
+    final raw = await _setting(_demoPendingKey);
+    return raw == null ? null : raw == '1';
+  }
+
+  /// The logger took [on]. A newer change made meanwhile stays pending.
+  Future<void> loggerDemoDelivered(bool on) async {
+    if (await _setting(_demoPendingKey) == (on ? '1' : '0')) await _setSetting(db, _demoPendingKey, null);
+    _notify();
   }
 
   // --- App updates (lib/update/app_update.dart) ---------------------------

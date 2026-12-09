@@ -246,6 +246,7 @@ class SyncController extends ChangeNotifier {
       await _checkFirmware(session);
       await _syncAnglers(session);
       await _syncHome(session);
+      await _syncDemo(session);
       if (_cancelled) return;
       streams = await session.status();
       totalBytes = streams.fold(0, (a, s) => a + s.unsynced);
@@ -368,6 +369,20 @@ class SyncController extends ChangeNotifier {
     } catch (e) {
       if (e is TransferException && e.loggerError == null) rethrow; // the link, not the home
       debugPrint('[sync] home: ${_friendly(e, 'Couldn\'t set the home')}');
+    }
+  }
+
+  /// Sends demo mode switched on this phone. Never fails the sync: a change that
+  /// can't be sent (older firmware) stays queued for the next sync.
+  Future<void> _syncDemo(LoggerSession session) async {
+    try {
+      final pending = await repo.loggerDemoPending();
+      if (pending == null) return;
+      await session.setDemo(pending);
+      await repo.loggerDemoDelivered(pending);
+    } catch (e) {
+      if (e is TransferException && e.loggerError == null) rethrow; // the link, not the setting
+      debugPrint('[sync] demo: ${_friendly(e, 'Couldn\'t switch demo mode')}');
     }
   }
 

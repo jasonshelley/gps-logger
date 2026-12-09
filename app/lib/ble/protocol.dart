@@ -38,6 +38,8 @@ abstract final class Cmd {
   static const setPerson = 0x15;
   static const getHome = 0x16;
   static const setHome = 0x17;
+  static const getDemo = 0x18;
+  static const setDemo = 0x19;
   static const fwInfo = 0x20;
   static const otaBegin = 0x21;
   static const otaData = 0x22;
@@ -61,6 +63,7 @@ abstract final class Evt {
   static const otaAck = 0x96;
   static const otaDone = 0x97;
   static const home = 0x98;
+  static const demo = 0x99;
   static const error = 0xEE;
 }
 
@@ -191,6 +194,9 @@ Uint8List encodeSetHome(double lat, double lon, int radiusM) {
   d.setUint16(9, radiusM, Endian.little);
   return b;
 }
+
+/// SET_DEMO: demo mode on or off (docs/ble-protocol.md, "Demo mode").
+Uint8List encodeSetDemo(bool on) => Uint8List.fromList([Cmd.setDemo, on ? 1 : 0]);
 
 /// OTA_BEGIN: an image of [size] bytes with build number [build].
 /// [allowOlder] lets the logger take a build no newer than its own (a rollback).
@@ -336,6 +342,12 @@ class HomeEvent extends LoggerEvent {
 
   /// A trip is under way (it's outside the fence).
   final bool away;
+}
+
+/// Whether the logger is in demo mode (DEMO).
+class DemoEvent extends LoggerEvent {
+  const DemoEvent(this.on);
+  final bool on;
 }
 
 /// What the logger's last firmware update did (FW_INFO).
@@ -502,6 +514,9 @@ LoggerEvent decodeEvent(Uint8List b) {
         radiusM: u16(10),
         away: b[12] != 0,
       );
+    case Evt.demo:
+      need(2);
+      return DemoEvent(b[1] != 0);
     case Evt.error:
       need(2);
       return ErrorEvent(b[1], _text(b, 2));

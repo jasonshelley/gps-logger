@@ -14,7 +14,8 @@ import '../data/repository.dart';
 import '../main.dart';
 import 'catch_card.dart';
 import 'format.dart';
-import 'match_report.dart';
+import 'cabin.dart';
+import 'trip_scoreboard.dart';
 import 'theme.dart';
 import 'trip_extras.dart';
 import 'trip_map.dart';
@@ -34,7 +35,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   TripData? _data;
   Object? _loadError;
   bool _loaded = false;
-  bool _hasHome = false;  // for the match report (Early Bird)
+  bool _hasHome = false; // for the game's Early Bird
   final _mapKey = GlobalKey<TripMapState>();
   final _sheet = DraggableScrollableController();
   final _catchKeys = <int, GlobalKey>{};
@@ -217,10 +218,12 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final dir = await getTemporaryDirectory();
     final f = File(p.join(dir.path, '$name.gpx'));
     await f.writeAsString(gpx, flush: true);
-    await SharePlus.instance.share(ShareParams(
-      files: [XFile(f.path, mimeType: 'application/gpx+xml')],
-      subject: '${Fmt.tripName(d.trip.stats.startMs)}, ${Fmt.dayLong(local)}',
-    ));
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(f.path, mimeType: 'application/gpx+xml')],
+        subject: '${Fmt.tripName(d.trip.stats.startMs)}, ${Fmt.dayLong(local)}',
+      ),
+    );
   }
 
   void _focusCatch(StoredCatch c) {
@@ -270,107 +273,131 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final h = MediaQuery.sizeOf(context).height;
     final cs = Theme.of(context).colorScheme;
     final top = MediaQuery.paddingOf(context).top;
+    final game = tripGameOf(d, fromHome: _hasHome);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // Dark status bar icons: the map under them is light in both themes.
       value: SystemUiOverlayStyle.dark,
       child: Scaffold(
-        body: Stack(children: [
-          Positioned.fill(
-            child: TripMap(
-              key: _mapKey,
-              data: d,
-              bottomPadding: h * _sheetInitial,
-              onCatchTap: _focusCatch,
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: TripMap(key: _mapKey, data: d, bottomPadding: h * _sheetInitial, onCatchTap: _focusCatch),
             ),
-          ),
-          // Floating top bar.
-          Positioned(
-            top: top + 8,
-            left: 12,
-            right: 12,
-            child: Row(children: [
-              _RoundButton(icon: Icons.arrow_back_rounded, tooltip: 'Back', onTap: () => Navigator.of(context).pop()),
-              const Spacer(),
-              _RoundButton(
-                  icon: Icons.center_focus_strong_rounded,
-                  tooltip: 'Fit route',
-                  onTap: () => _mapKey.currentState?.fitRoute()),
-              const SizedBox(width: 8),
-              _RoundButton(icon: Icons.ios_share_rounded, tooltip: 'Share GPX', onTap: _shareGpx),
-            ]),
-          ),
-          // Catch moment banner during the replay.
-          Positioned(
-            top: top + 68,
-            left: 16,
-            right: 16,
-            child: Center(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 300),
-                transitionBuilder: (child, a) => FadeTransition(
-                  opacity: a,
-                  child: SlideTransition(
-                    position: Tween(begin: const Offset(0, -0.4), end: Offset.zero).animate(a),
-                    child: child,
+            // Floating top bar.
+            Positioned(
+              top: top + 8,
+              left: 12,
+              right: 12,
+              child: Row(
+                children: [
+                  _RoundButton(
+                    icon: Icons.arrow_back_rounded,
+                    tooltip: 'Back',
+                    onTap: () => Navigator.of(context).pop(),
                   ),
-                ),
-                child: _moment == null ? const SizedBox.shrink() : MomentBanner(key: ValueKey(_moment!.id), data: d, c: _moment!),
+                  const Spacer(),
+                  _RoundButton(
+                    icon: Icons.center_focus_strong_rounded,
+                    tooltip: 'Fit route',
+                    onTap: () => _mapKey.currentState?.fitRoute(),
+                  ),
+                  const SizedBox(width: 8),
+                  _RoundButton(icon: Icons.ios_share_rounded, tooltip: 'Share GPX', onTap: _shareGpx),
+                ],
               ),
             ),
-          ),
-          DraggableScrollableSheet(
-            controller: _sheet,
-            initialChildSize: _sheetInitial,
-            minChildSize: 0.2,
-            maxChildSize: 0.94,
-            snap: true,
-            snapSizes: const [0.3, _sheetInitial, 0.94],
-            builder: (context, scroll) => Material(
-              color: cs.surface,
-              elevation: 8,
-              shadowColor: Colors.black54,
-              surfaceTintColor: cs.surfaceTint,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-              clipBehavior: Clip.antiAlias,
-              child: CustomScrollView(controller: scroll, slivers: [
-                SliverToBoxAdapter(child: _sheetHeader(d)),
-                SliverToBoxAdapter(child: _replayBar(d)),
-                SliverToBoxAdapter(child: _stats(d)),
-                if (d.catches.isNotEmpty) SliverToBoxAdapter(child: MatchReport(data: d, fromHome: _hasHome)),
-                SliverToBoxAdapter(child: _catchesHeader(d)),
-                if (_photos != null && _photos!.access != PhotoAccess.granted && d.catches.isNotEmpty)
-                  SliverToBoxAdapter(child: _photoPrompt()),
-                if (d.catches.isEmpty)
-                  SliverToBoxAdapter(child: _noCatches())
-                else
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    sliver: SliverList.separated(
-                      itemCount: d.catches.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (_, i) {
-                        final c = d.catches[i];
-                        return CatchCard(
-                          key: _catchKeys.putIfAbsent(c.id, GlobalKey.new),
-                          catchItem: c,
-                          number: d.catches.take(i + 1).where((x) => x.angler == c.angler).length,
-                          tripStartMs: d.trip.stats.startMs,
-                          photos: _photos?.byCatch[c.id] ?? const [],
-                          conditions: c.time == null ? null : _conditions?.forCatch(c),
-                          conditionsLoading: _conditionsLoading,
-                          conditionsError: _conditions?.error,
-                          onRetryConditions: () => _loadConditions(refresh: true),
-                        );
-                      },
+            // Catch moment banner during the replay.
+            Positioned(
+              top: top + 68,
+              left: 16,
+              right: 16,
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  transitionBuilder: (child, a) => FadeTransition(
+                    opacity: a,
+                    child: SlideTransition(
+                      position: Tween(begin: const Offset(0, -0.4), end: Offset.zero).animate(a),
+                      child: child,
                     ),
                   ),
-                if ((_photos?.unmatched.length ?? 0) > 0)
-                  SliverToBoxAdapter(child: _otherPhotos(_photos!.unmatched.length)),
-                SliverToBoxAdapter(child: _footer(d)),
-              ]),
+                  child: _moment == null
+                      ? const SizedBox.shrink()
+                      : MomentBanner(key: ValueKey(_moment!.id), data: d, c: _moment!),
+                ),
+              ),
             ),
-          ),
-        ]),
+            DraggableScrollableSheet(
+              controller: _sheet,
+              initialChildSize: _sheetInitial,
+              minChildSize: 0.2,
+              maxChildSize: 0.94,
+              snap: true,
+              snapSizes: const [0.3, _sheetInitial, 0.94],
+              builder: (context, scroll) => Material(
+                color: Theme.of(context).brightness == Brightness.light ? kWarmBackground : cs.surface,
+                elevation: 8,
+                shadowColor: Colors.black54,
+                surfaceTintColor: cs.surfaceTint,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                clipBehavior: Clip.antiAlias,
+                child: CustomScrollView(
+                  controller: scroll,
+                  slivers: [
+                    SliverToBoxAdapter(child: _sheetHeader(d)),
+                    SliverToBoxAdapter(child: _replayBar(d)),
+                    // The game first, so who won shows without scrolling.
+                    if (d.catches.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: TripScoreboard(game: game, part: tripDayPart(d)),
+                      ),
+                    SliverToBoxAdapter(child: _stats(d)),
+                    if (game.awards.isNotEmpty) ...[
+                      SliverToBoxAdapter(child: _sectionTitle('Every award', game.awards.length)),
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        sliver: SliverToBoxAdapter(
+                          child: AwardsCard(game: game, catches: d.catches),
+                        ),
+                      ),
+                    ],
+                    SliverToBoxAdapter(child: _catchesHeader(d)),
+                    if (_photos != null && _photos!.access != PhotoAccess.granted && d.catches.isNotEmpty)
+                      SliverToBoxAdapter(child: _photoPrompt()),
+                    if (d.catches.isEmpty)
+                      SliverToBoxAdapter(child: _noCatches())
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        sliver: SliverList.separated(
+                          itemCount: d.catches.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 12),
+                          itemBuilder: (_, i) {
+                            final c = d.catches[i];
+                            return CatchCard(
+                              key: _catchKeys.putIfAbsent(c.id, GlobalKey.new),
+                              catchItem: c,
+                              number: d.catches.take(i + 1).where((x) => x.angler == c.angler).length,
+                              tripStartMs: d.trip.stats.startMs,
+                              photos: _photos?.byCatch[c.id] ?? const [],
+                              conditions: c.time == null ? null : _conditions?.forCatch(c),
+                              conditionsLoading: _conditionsLoading,
+                              conditionsError: _conditions?.error,
+                              onRetryConditions: () => _loadConditions(refresh: true),
+                              awards: game.forCatch(i),
+                            );
+                          },
+                        ),
+                      ),
+                    if ((_photos?.unmatched.length ?? 0) > 0)
+                      SliverToBoxAdapter(child: _otherPhotos(_photos!.unmatched.length)),
+                    SliverToBoxAdapter(child: _footer(d)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -381,35 +408,44 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final s = d.trip.stats;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Center(
-          child: Container(
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(color: cs.outlineVariant, borderRadius: BorderRadius.circular(2)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(color: cs.outlineVariant, borderRadius: BorderRadius.circular(2)),
+            ),
           ),
-        ),
-        const SizedBox(height: 14),
-        Text(Fmt.dayLong(s.start).toUpperCase(),
-            style: t.labelMedium?.copyWith(color: cs.primary, letterSpacing: 0.8, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 2),
-        // A Wrap, so the counts drop below the name when there isn't room.
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 8,
-          children: [
-            Text(Fmt.tripName(s.startMs), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final e in withShownAnglers(s.catchesByAngler).entries) AnglerCount(e.key, e.value),
-            ]),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text('${Fmt.timeMs(s.startMs)} – ${Fmt.timeMs(s.endMs)}',
-            style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-      ]),
+          const SizedBox(height: 14),
+          Text(
+            Fmt.dayLong(s.start).toUpperCase(),
+            style: t.labelMedium?.copyWith(color: kDayLabel, letterSpacing: 0.8, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 2),
+          // A Wrap, so the counts drop below the name when there isn't room.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              Text(Fmt.tripName(s.startMs), style: fredoka(24, color: cs.onSurface)),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [for (final e in withShownAnglers(s.catchesByAngler).entries) AnglerCount(e.key, e.value)],
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${Fmt.timeMs(s.startMs)} – ${Fmt.timeMs(s.endMs)}',
+            style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ],
+      ),
     );
   }
 
@@ -424,62 +460,73 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       child: Container(
         padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
         decoration: BoxDecoration(color: cs.surfaceContainer, borderRadius: BorderRadius.circular(22)),
-        child: Row(children: [
-          IconButton.filled(
-            onPressed: canReplay ? _togglePlay : null,
-            iconSize: 28,
-            tooltip: _playing ? 'Pause' : 'Replay trip',
-            icon: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              child: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded, key: ValueKey(_playing)),
+        child: Row(
+          children: [
+            IconButton.filled(
+              onPressed: canReplay ? _togglePlay : null,
+              iconSize: 28,
+              tooltip: _playing ? 'Pause' : 'Replay trip',
+              icon: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded, key: ValueKey(_playing)),
+              ),
             ),
-          ),
-          Expanded(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              SliderTheme(
-                data: SliderTheme.of(context).copyWith(overlayShape: SliderComponentShape.noOverlay),
-                child: Slider(
-                  value: now.clamp(s.startMs, s.endMs).toDouble(),
-                  min: s.startMs.toDouble(),
-                  max: (s.endMs > s.startMs ? s.endMs : s.startMs + 1).toDouble(),
-                  onChanged: canReplay
-                      ? (v) {
-                          if (_playing) {
-                            _ticker.stop();
-                            _playing = false;
-                          }
-                          setState(() => _seek(v.round()));
-                        }
-                      : null,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(children: [
-                  Text(
-                    _replayT == null ? 'Replay' : Fmt.timeMs(now),
-                    style: t.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()]),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SliderTheme(
+                    data: SliderTheme.of(context).copyWith(overlayShape: SliderComponentShape.noOverlay),
+                    child: Slider(
+                      value: now.clamp(s.startMs, s.endMs).toDouble(),
+                      min: s.startMs.toDouble(),
+                      max: (s.endMs > s.startMs ? s.endMs : s.startMs + 1).toDouble(),
+                      onChanged: canReplay
+                          ? (v) {
+                              if (_playing) {
+                                _ticker.stop();
+                                _playing = false;
+                              }
+                              setState(() => _seek(v.round()));
+                            }
+                          : null,
+                    ),
                   ),
-                  const Spacer(),
-                  if (_replayT != null)
-                    GestureDetector(
-                      onTap: _stopReplay,
-                      child: Text('Show all', style: t.labelMedium?.copyWith(color: cs.primary)),
-                    )
-                  else
-                    Text(Fmt.duration(s.duration), style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
-                ]),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        Text(
+                          _replayT == null ? 'Replay' : Fmt.timeMs(now),
+                          style: t.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const Spacer(),
+                        if (_replayT != null)
+                          GestureDetector(
+                            onTap: _stopReplay,
+                            child: Text('Show all', style: t.labelMedium?.copyWith(color: cs.primary)),
+                          )
+                        else
+                          Text(Fmt.duration(s.duration), style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ]),
-          ),
-          TextButton(
-            onPressed: () => setState(() => _speedIndex = (_speedIndex + 1) % _speeds.length),
-            style: TextButton.styleFrom(minimumSize: const Size(56, 40)),
-            child: Text('${_speeds[_speedIndex]}×',
-                style: const TextStyle(fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
-          ),
-        ]),
+            ),
+            TextButton(
+              onPressed: () => setState(() => _speedIndex = (_speedIndex + 1) % _speeds.length),
+              style: TextButton.styleFrom(minimumSize: const Size(56, 40)),
+              child: Text(
+                '${_speeds[_speedIndex]}×',
+                style: const TextStyle(fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -496,32 +543,49 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       StatTile(label: 'Max speed', value: Fmt.speed(s.maxSpeedKmh), icon: Icons.speed_rounded),
       if (sun?.sunrise != null && sun?.sunset != null)
         StatTile(
-            label: 'Sunrise · sunset',
-            value: '${Fmt.time(sun!.sunrise!)} · ${Fmt.time(sun.sunset!)}'.replaceAll(' am', 'a').replaceAll(' pm', 'p'),
-            icon: Icons.wb_twilight_rounded),
+          label: 'Sunrise · sunset',
+          value: '${Fmt.time(sun!.sunrise!)} · ${Fmt.time(sun.sunset!)}'.replaceAll(' am', 'a').replaceAll(' pm', 'p'),
+          icon: Icons.wb_twilight_rounded,
+        ),
       StatTile(label: 'Moon', value: '${moon.emoji} ${(moon.fraction * 100).round()}%', icon: Icons.dark_mode_rounded),
     ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: Column(children: [
-        StatGrid(children: tiles),
-        const SizedBox(height: 12),
-        const _SpeedLegend(),
-      ]),
+      child: Column(
+        children: [
+          StatGrid(children: tiles),
+          const SizedBox(height: 12),
+          const _SpeedLegend(),
+        ],
+      ),
     );
   }
 
-  Widget _catchesHeader(TripData d) {
-    final t = Theme.of(context).textTheme;
+  Widget _catchesHeader(TripData d) => _sectionTitle(
+    'Catches',
+    d.catches.length,
+    trailing: _conditionsLoading
+        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+        : null,
+  );
+
+  /// A section's title in Fredoka, with how many there are.
+  Widget _sectionTitle(String title, int count, {Widget? trailing}) {
+    final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
-      child: Row(children: [
-        Text('Catches', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(width: 8),
-        Text('${d.catches.length}', style: t.titleLarge?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-        const Spacer(),
-        if (_conditionsLoading) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-      ]),
+      child: Row(
+        children: [
+          Text(title, style: fredoka(20, color: cs.onSurface)),
+          const SizedBox(width: 8),
+          Text(
+            '$count',
+            style: fredoka(20, color: cs.onSurfaceVariant, weight: FontWeight.w500),
+          ),
+          const Spacer(),
+          ?trailing,
+        ],
+      ),
     );
   }
 
@@ -530,21 +594,21 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final access = _photos!.access;
     final (title, body, button) = switch (access) {
       PhotoAccess.limited => (
-          'Only some photos are shared',
-          'Catch Log can only see the photos you picked. Pick more to match them to catches.',
-          'Pick photos'
-        ),
+        'Only some photos are shared',
+        'Catch Log can only see the photos you picked. Pick more to match them to catches.',
+        'Pick photos',
+      ),
       PhotoAccess.denied => (
-          'Photo access is off',
-          'To put your photos on the right catch, allow Photos for Catch Log in Settings.',
-          'Open Settings'
-        ),
+        'Photo access is off',
+        'To put your photos on the right catch, allow Photos for Catch Log in Settings.',
+        'Open Settings',
+      ),
       _ => (
-          'Add your photos',
-          'Catch Log can find the photos you took on this trip and put each on the right catch, by time. '
-              'Photos stay on your phone.',
-          'Allow photo access'
-        ),
+        'Add your photos',
+        'Catch Log can find the photos you took on this trip and put each on the right catch, by time. '
+            'Photos stay on your phone.',
+        'Allow photo access',
+      ),
     };
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -552,59 +616,74 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
         color: cs.secondaryContainer,
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(Icons.photo_library_rounded, color: cs.onSecondaryContainer),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700, color: cs.onSecondaryContainer)),
-                const SizedBox(height: 4),
-                Text(body, style: TextStyle(color: cs.onSecondaryContainer)),
-                const SizedBox(height: 10),
-                FilledButton.tonal(
-                  onPressed: _askPhotos,
-                  style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
-                  child: Text(button),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.photo_library_rounded, color: cs.onSecondaryContainer),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700, color: cs.onSecondaryContainer),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(body, style: TextStyle(color: cs.onSecondaryContainer)),
+                    const SizedBox(height: 10),
+                    FilledButton.tonal(
+                      onPressed: _askPhotos,
+                      style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                      child: Text(button),
+                    ),
+                  ],
                 ),
-              ]),
-            ),
-          ]),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _noCatches() => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-        child: Text('No catches on this trip. Some days are like that.',
-            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      );
+    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+    child: Text(
+      'No catches on this trip. Some days are like that.',
+      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
+  );
 
   Widget _otherPhotos(int n) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-        child: Text('$n other ${n == 1 ? 'photo' : 'photos'} from this trip, not near a catch',
-            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      );
+    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+    child: Text(
+      '$n other ${n == 1 ? 'photo' : 'photos'} from this trip, not near a catch',
+      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
+  );
 
   Widget _footer(TripData d) {
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 24, 16, 24 + MediaQuery.paddingOf(context).bottom),
-      child: Column(children: [
-        OutlinedButton.icon(
-          onPressed: _shareGpx,
-          icon: const Icon(Icons.ios_share_rounded),
-          label: const Text('Share as GPX'),
-          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-        ),
-        const SizedBox(height: 12),
-        Text('${d.points.length} track points · weather and marine data from Open-Meteo.com',
+      child: Column(
+        children: [
+          OutlinedButton.icon(
+            onPressed: _shareGpx,
+            icon: const Icon(Icons.ios_share_rounded),
+            label: const Text('Share as GPX'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '${d.points.length} track points · weather and marine data from Open-Meteo.com',
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      ]),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -644,18 +723,23 @@ class MomentBanner extends StatelessWidget {
       shadowColor: color.withValues(alpha: 0.5),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.phishing_rounded, color: Colors.white, size: 22),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text('${c.angler} catch #$n',
-                style: t.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(Fmt.time(c.time!), style: t.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.9))),
-          ),
-        ]),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.phishing_rounded, color: Colors.white, size: 22),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                '${c.angler} catch #$n',
+                style: t.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w800),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(Fmt.time(c.time!), style: t.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.9))),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -667,20 +751,22 @@ class _SpeedLegend extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
-    return Row(children: [
-      Text('Slow', style: t.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-      const SizedBox(width: 8),
-      Expanded(
-        child: Container(
-          height: 6,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(3),
-            gradient: LinearGradient(colors: [for (final (_, c) in speedRamp) c]),
+    return Row(
+      children: [
+        Text('Slow', style: t.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Container(
+            height: 6,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(3),
+              gradient: LinearGradient(colors: [for (final (_, c) in speedRamp) c]),
+            ),
           ),
         ),
-      ),
-      const SizedBox(width: 8),
-      Text('${speedRamp.last.$1.round()}+ km/h', style: t.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
-    ]);
+        const SizedBox(width: 8),
+        Text('${speedRamp.last.$1.round()}+ km/h', style: t.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+      ],
+    );
   }
 }

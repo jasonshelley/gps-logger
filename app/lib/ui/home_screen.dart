@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../core/game.dart';
 import '../core/meter.dart';
+import '../data/trip_game.dart';
+import 'cabin.dart';
 import '../data/repository.dart';
 import '../main.dart';
 import 'format.dart';
@@ -34,6 +37,10 @@ class _HomeData {
     required this.meter,
     required this.meterSince,
     required this.totals,
+    required this.demo,
+    required this.demoPending,
+    required this.game,
+    required this.part,
   });
   final List<Trip> trips;
   final List<StoredCatch> undated;
@@ -42,6 +49,14 @@ class _HomeData {
   final MeterReading meter;
   final DateTime? meterSince;
   final MeterReading totals;
+
+  /// Demo mode is switched on for the logger, and whether the logger is still to get the change.
+  final bool demo;
+  final bool demoPending;
+
+  /// The game since the trip meter's reset, and the part of the day now (the banner's picture).
+  final TripGame game;
+  final DayPart part;
 }
 
 class _HomeScreenState extends State<HomeScreen> {
@@ -85,19 +100,35 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// A home is set, so trips start by leaving it (Early Bird counts).
+  bool _fromHome = false;
+
+  /// The part of the day now at home, or where the logger last was, or Sydney.
+  Future<DayPart> _partNow() async {
+    final home = await _repo.home();
+    final last = await _repo.lastPosition();
+    final (lat, lon) = home != null ? (home.lat, home.lon) : last ?? (-33.87, 151.21);
+    return dayPartAt(DateTime.now(), lat, lon);
+  }
+
   Future<_HomeData> _load() async {
+    _fromHome = await _repo.home() != null;
     final buttons = await _repo.buttons();
     final people = await _repo.people();
     AnglerStyle.update([for (final p in buttons) (p.name, p.colour)], [for (final p in people) (p.name, p.colour)]);
     return _HomeData(
-        trips: await _repo.trips(),
-        undated: await _repo.undatedCatches(),
-        lastSync: await _repo.lastSync(),
-        hasSamples: await _repo.hasSamples(),
-        meter: await _repo.meter(),
-        meterSince: await _repo.meterResetAt(),
-        totals: await _repo.totals(),
-      );
+      trips: await _repo.trips(),
+      undated: await _repo.undatedCatches(),
+      lastSync: await _repo.lastSync(),
+      hasSamples: await _repo.hasSamples(),
+      meter: await _repo.meter(),
+      meterSince: await _repo.meterResetAt(),
+      totals: await _repo.totals(),
+      demo: await _repo.loggerDemo(),
+      demoPending: await _repo.loggerDemoPending() != null,
+      game: await _repo.meterGame(AnglerStyle.shown, fromHome: _fromHome),
+      part: await _partNow(),
+    );
   }
 
   Future<void> _resetMeter() async {
@@ -106,8 +137,10 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (c) => AlertDialog(
         icon: const Icon(Icons.restart_alt_rounded),
         title: const Text('Reset the trip meter?'),
-        content: const Text('Catches, distance and time on the water start again from zero. '
-            'Your trips and all-time totals are kept.'),
+        content: const Text(
+          'Catches, distance and time on the water start again from zero. '
+          'Your trips and all-time totals are kept.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Reset')),
@@ -115,6 +148,29 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (ok == true) await _repo.resetMeter();
+  }
+
+  /// Switches the logger's demo mode, which it takes at the next sync, and offers that sync now.
+  Future<void> _toggleDemo(bool on) async {
+    await _repo.setLoggerDemo(on);
+    if (!mounted) return;
+    final sync = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(on ? 'Demo mode on' : 'Demo mode off'),
+        content: Text(
+          on
+              ? 'The logger shows a made-up trip on every page, and catch presses play on it without '
+                    'recording anything. It switches over at the next sync.'
+              : 'The logger goes back to the real trip at the next sync.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Later')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sync now')),
+        ],
+      ),
+    );
+    if (sync == true && mounted) await _openSync();
   }
 
   Future<void> _openSync() async {
@@ -143,7 +199,8 @@ class _HomeScreenState extends State<HomeScreen> {
     await _repo.eraseAll();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This phone is erased. The next sync brings the logger\'s data back.')));
+      const SnackBar(content: Text('This phone is erased. The next sync brings the logger\'s data back.')),
+    );
   }
 
   @override
@@ -161,79 +218,105 @@ class _HomeScreenState extends State<HomeScreen> {
                   icon: const Icon(Icons.bluetooth_searching_rounded),
                   label: const Text('Sync'),
                 ),
-          body: CustomScrollView(slivers: [
-            SliverAppBar.large(
-              title: const Text('Catch Log'),
-              actions: [
-                PopupMenuButton<String>(
-                  onSelected: (v) {
-                    if (v == 'samples') _loadSamples();
-                    if (v == 'remove') _removeSamples();
-                    if (v == 'erase' && data != null) _eraseAll(data);
-                    if (v == 'anglers') Navigator.of(context).push(AnglersScreen.route());
-                    if (v == 'firmware') Navigator.of(context).push(FirmwareScreen.route());
-                    if (v == 'home') Navigator.of(context).push(HomePlaceScreen.route());
-                    if (v == 'about') _showAbout();
-                    if (v == 'update' && _updater != null) Navigator.of(context).push(AppUpdateScreen.route(_updater!));
-                  },
-                  itemBuilder: (_) => [
-                    if (data?.hasSamples != true)
-                      const PopupMenuItem(value: 'samples', child: Text('Add sample trips')),
-                    if (data?.hasSamples == true)
-                      const PopupMenuItem(value: 'remove', child: Text('Remove sample trips')),
-                    if (data != null && (data.trips.isNotEmpty || data.undated.isNotEmpty))
-                      const PopupMenuItem(value: 'erase', child: Text('Erase all data…')),
-                    const PopupMenuItem(value: 'anglers', child: Text('Anglers on the buttons')),
-                    const PopupMenuItem(value: 'home', child: Text('Home (where trips start)')),
-                    const PopupMenuItem(value: 'firmware', child: Text('Logger firmware')),
-                    if (_updater != null)
-                      PopupMenuItem(value: 'update', child: Text(_updateWaiting ? 'App updates (1 ready)' : 'App updates')),
-                    const PopupMenuItem(value: 'about', child: Text('About')),
-                  ],
-                ),
-              ],
-            ),
-            if (_updateWaiting) SliverToBoxAdapter(child: UpdateWaitingCard(updater: _updater!)),
-            if (data == null)
-              const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
-            else if (empty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: MessageView(
-                    icon: Icons.phishing_rounded,
-                    title: 'No trips yet',
-                    body: 'Put the logger\'s switch on Transfer, then sync. '
-                        'Each trip shows up here, mapped, with every catch.',
-                    actions: [
-                      FilledButton.icon(
-                        onPressed: _openSync,
-                        icon: const Icon(Icons.bluetooth_searching_rounded),
-                        label: const Text('Sync logger'),
+          body: CustomScrollView(
+            slivers: [
+              // With trips, the lake banner is the app bar; before that, a plain one.
+              if (data == null || empty) SliverAppBar.large(title: const Text('Catch Log'), actions: [_menu(data)]),
+              if (_updateWaiting) SliverToBoxAdapter(child: UpdateWaitingCard(updater: _updater!)),
+              if (data == null)
+                const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
+              else if (empty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: MessageView(
+                      icon: Icons.phishing_rounded,
+                      title: 'No trips yet',
+                      body:
+                          'Put the logger\'s switch on Transfer, then sync. '
+                          'Each trip shows up here, mapped, with every catch.',
+                      actions: [
+                        FilledButton.icon(
+                          onPressed: _openSync,
+                          icon: const Icon(Icons.bluetooth_searching_rounded),
+                          label: const Text('Sync logger'),
+                        ),
+                        TextButton(onPressed: _loadSamples, child: const Text('Try it with sample trips')),
+                      ],
+                    ),
+                  ),
+                )
+              else ...[
+                SliverToBoxAdapter(
+                  child: TripMeterCard(
+                    reading: data.meter,
+                    since: data.meterSince,
+                    onReset: _resetMeter,
+                    game: data.game,
+                    part: data.part,
+                    header: Padding(
+                      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+                      child: SizedBox(
+                        height: 56,
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 20),
+                            Expanded(
+                              child: Text('Catch Log', style: onLake(fredoka(24, color: Colors.white))),
+                            ),
+                            _menu(data, colour: Colors.white),
+                          ],
+                        ),
                       ),
-                      TextButton(onPressed: _loadSamples, child: const Text('Try it with sample trips')),
-                    ],
+                    ),
                   ),
                 ),
-              )
-            else ...[
-              SliverToBoxAdapter(
-                child: TripMeterCard(
-                  reading: data.meter,
-                  since: data.meterSince,
-                  onReset: _resetMeter,
+                SliverToBoxAdapter(
+                  child: TotalsCard(reading: data.totals, firstTrip: data.trips.lastOrNull?.stats.start),
                 ),
-              ),
-              SliverToBoxAdapter(
-                child: TotalsCard(reading: data.totals, firstTrip: data.trips.lastOrNull?.stats.start),
-              ),
-              if (data.undated.isNotEmpty) SliverToBoxAdapter(child: _UndatedCard(data.undated)),
-              ..._tripSlivers(data.trips),
-              const SliverToBoxAdapter(child: SizedBox(height: 96)),
+                if (data.undated.isNotEmpty) SliverToBoxAdapter(child: _UndatedCard(data.undated)),
+                ..._tripSlivers(data.trips),
+                const SliverToBoxAdapter(child: SizedBox(height: 96)),
+              ],
             ],
-          ]),
+          ),
         );
       },
+    );
+  }
+
+  /// The ⋮ menu, in [colour] over the lake banner.
+  Widget _menu(_HomeData? data, {Color? colour}) {
+    return PopupMenuButton<String>(
+      iconColor: colour,
+      onSelected: (v) {
+        if (v == 'samples') _loadSamples();
+        if (v == 'remove') _removeSamples();
+        if (v == 'erase' && data != null) _eraseAll(data);
+        if (v == 'anglers') Navigator.of(context).push(AnglersScreen.route());
+        if (v == 'firmware') Navigator.of(context).push(FirmwareScreen.route());
+        if (v == 'home') Navigator.of(context).push(HomePlaceScreen.route());
+        if (v == 'demo' && data != null) _toggleDemo(!data.demo);
+        if (v == 'about') _showAbout();
+        if (v == 'update' && _updater != null) Navigator.of(context).push(AppUpdateScreen.route(_updater!));
+      },
+      itemBuilder: (_) => [
+        if (data?.hasSamples != true) const PopupMenuItem(value: 'samples', child: Text('Add sample trips')),
+        if (data?.hasSamples == true) const PopupMenuItem(value: 'remove', child: Text('Remove sample trips')),
+        if (data != null && (data.trips.isNotEmpty || data.undated.isNotEmpty))
+          const PopupMenuItem(value: 'erase', child: Text('Erase all data…')),
+        const PopupMenuItem(value: 'anglers', child: Text('Anglers on the buttons')),
+        const PopupMenuItem(value: 'home', child: Text('Home (where trips start)')),
+        const PopupMenuItem(value: 'firmware', child: Text('Logger firmware')),
+        CheckedPopupMenuItem(
+          value: 'demo',
+          checked: data?.demo == true,
+          child: Text(data?.demoPending == true ? 'Demo mode on the logger (at next sync)' : 'Demo mode on the logger'),
+        ),
+        if (_updater != null)
+          PopupMenuItem(value: 'update', child: Text(_updateWaiting ? 'App updates (1 ready)' : 'App updates')),
+        const PopupMenuItem(value: 'about', child: Text('About')),
+      ],
     );
   }
 
@@ -245,14 +328,20 @@ class _HomeScreenState extends State<HomeScreen> {
       if (group.isEmpty) return;
       final items = List.of(group);
       out.add(SliverToBoxAdapter(child: _MonthHeader(month!)));
-      out.add(SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        sliver: SliverList.separated(
-          itemCount: items.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 12),
-          itemBuilder: (_, i) => TripCard(trip: items[i], onTap: () => _openTrip(items[i].id)),
+      out.add(
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverList.separated(
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            itemBuilder: (_, i) => TripCard(
+              trip: items[i],
+              game: _repo.tripGame(items[i], tripAnglers(items[i].stats.catchesByAngler), fromHome: _fromHome),
+              onTap: () => _openTrip(items[i].id),
+            ),
+          ),
         ),
-      ));
+      );
       group.clear();
     }
 
@@ -275,9 +364,11 @@ class _HomeScreenState extends State<HomeScreen> {
       applicationVersion: _updater?.installed?.versionName ?? '0.1.0',
       applicationIcon: const Icon(Icons.phishing_rounded, size: 40),
       children: const [
-        Text('A fishing diary for the GPS logger. Everything stays on this phone.\n\n'
-            'Maps © OpenFreeMap, © OpenMapTiles, data © OpenStreetMap contributors. '
-            'Weather and marine data from Open-Meteo.com (CC BY 4.0).'),
+        Text(
+          'A fishing diary for the GPS logger. Everything stays on this phone.\n\n'
+          'Maps © OpenFreeMap, © OpenMapTiles, data © OpenStreetMap contributors. '
+          'Weather and marine data from Open-Meteo.com (CC BY 4.0).',
+        ),
       ],
     );
   }
@@ -291,9 +382,14 @@ class _MonthHeader extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 10),
-      child: Text(label.toUpperCase(),
-          style: t.labelLarge?.copyWith(
-              letterSpacing: 1.2, color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700)),
+      child: Text(
+        label.toUpperCase(),
+        style: t.labelLarge?.copyWith(
+          letterSpacing: 1.2,
+          color: Theme.of(context).colorScheme.primary,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     );
   }
 }
@@ -315,8 +411,10 @@ class _UndatedCard extends StatelessWidget {
         child: ListTile(
           leading: const Icon(Icons.event_busy_rounded),
           title: Text('${catches.length} ${catches.length == 1 ? 'catch' : 'catches'} without a date'),
-          subtitle: Text('${names.entries.map((e) => '${e.key} ${e.value}').join(', ')} · '
-              'pressed before the GPS had ever had a fix, so they can\'t go in a trip'),
+          subtitle: Text(
+            '${names.entries.map((e) => '${e.key} ${e.value}').join(', ')} · '
+            'pressed before the GPS had ever had a fix, so they can\'t go in a trip',
+          ),
         ),
       ),
     );
@@ -324,9 +422,12 @@ class _UndatedCard extends StatelessWidget {
 }
 
 class TripCard extends StatelessWidget {
-  const TripCard({super.key, required this.trip, required this.onTap});
+  const TripCard({super.key, required this.trip, required this.onTap, this.game});
   final Trip trip;
   final VoidCallback onTap;
+
+  /// The trip as the game: each angler's points and coins show beside their catches.
+  final Future<TripGame>? game;
 
   @override
   Widget build(BuildContext context) {
@@ -341,26 +442,77 @@ class TripCard extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(14),
-          child: Row(children: [
-            RouteThumbnail(trip: trip, size: 84),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(Fmt.dayShort(start).toUpperCase(),
-                    style: t.labelMedium?.copyWith(color: cs.primary, letterSpacing: 0.8, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                Text(Fmt.tripName(s.startMs), style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                Text('${Fmt.timeMs(s.startMs)} · ${Fmt.duration(s.duration)} · ${Fmt.distance(s.distanceM)}',
-                    style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                const SizedBox(height: 8),
-                Wrap(spacing: 6, runSpacing: 6, children: [
-                  for (final e in anglers.entries) AnglerCount(e.key, e.value, dense: true),
-                ]),
-              ]),
-            ),
-            Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
-          ]),
+          child: Row(
+            children: [
+              RouteThumbnail(trip: trip, size: 84),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      Fmt.dayShort(start).toUpperCase(),
+                      style: t.labelMedium?.copyWith(color: kDayLabel, letterSpacing: 0.8, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      Fmt.tripName(s.startMs),
+                      style: fredoka(17, color: cs.onSurface, weight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${Fmt.timeMs(s.startMs)} · ${Fmt.duration(s.duration)} · ${Fmt.distance(s.distanceM)}',
+                      style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 8),
+                    FutureBuilder<TripGame>(
+                      future: game,
+                      builder: (context, snap) {
+                        final g = snap.data;
+                        if (g == null) {
+                          return Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [for (final e in anglers.entries) AnglerCount(e.key, e.value, dense: true)],
+                          );
+                        }
+                        // A line per angler: their catches, points and coins.
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final e in anglers.entries)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    AnglerCount(e.key, e.value, dense: true),
+                                    if (g.names.contains(e.key)) ...[
+                                      Text(
+                                        '${g.points[g.names.indexOf(e.key)]} pts',
+                                        style: fredoka(12, color: kWoodDark),
+                                      ),
+                                      CoinRow(
+                                        g.kindsFor(g.names.indexOf(e.key)),
+                                        max: 8,
+                                        alignment: WrapAlignment.start,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+            ],
+          ),
         ),
       ),
     );
