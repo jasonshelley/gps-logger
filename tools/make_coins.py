@@ -26,6 +26,10 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 CREAM = (0xFB, 0xEC, 0xCB)
 BROWN = (0x4A, 0x2C, 0x17)
+# The logger's coins (2026-12-10): gold with a navy-ink edge and symbol.
+GOLD = (0xFF, 0xD2, 0x4D)
+INK = (0x16, 0x32, 0x4A)
+NAVY_EDGE = (0x0A, 0x12, 0x20)
 S = 8  # supersampling
 
 
@@ -97,22 +101,22 @@ def solid(size, rgb):
 
 
 def small_coin(steps):
-    """A 15 px coin: cream with a 1.5 px brown edge, the symbol 10 px, a 1 px shadow below."""
+    """A 15 px coin: gold with a 1.5 px ink edge, the symbol 10 px, a 1 px shadow below."""
     D, size = 15, 15 * S
     img = Image.new('RGBA', (size, (D + 1) * S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.ellipse([0, S, size - 1, size - 1 + S], fill=BROWN + (255,))       # the shadow
-    d.ellipse([0, 0, size - 1, size - 1], fill=BROWN + (255,))           # the edge
+    d.ellipse([0, S, size - 1, size - 1 + S], fill=NAVY_EDGE + (255,))  # the shadow
+    d.ellipse([0, 0, size - 1, size - 1], fill=INK + (255,))            # the edge
     e = 1.5 * S
-    d.ellipse([e, e, size - 1 - e, size - 1 - e], fill=CREAM + (255,))  # the face
+    d.ellipse([e, e, size - 1 - e, size - 1 - e], fill=GOLD + (255,))  # the face
     sym = mask(steps, D, inset=2.5)
-    img.paste(solid(sym.size, BROWN), (0, 0), sym)
+    img.paste(solid(sym.size, INK), (0, 0), sym)
     return img.resize((D, D + 1), Image.LANCZOS)
 
 
-def symbol(steps, px=26):
+def symbol(steps, px=26, rgb=INK):
     m = mask(steps, px)
-    img = Image.new('RGBA', m.size, BROWN + (0,))
+    img = Image.new('RGBA', m.size, rgb + (0,))
     img.putalpha(m)
     return img.resize((px, px), Image.LANCZOS)
 
@@ -163,7 +167,7 @@ def main():
     out = root / 'app' / 'assets' / 'coins'
     out.mkdir(parents=True, exist_ok=True)
     for k, s in enumerate(SYMBOLS):
-        symbol(s, 96).save(out / f'{k}.png')
+        symbol(s, 96, BROWN).save(out / f'{k}.png')  # the app keeps its cabin look for now
 
     if len(sys.argv) > 1:
         # A preview sheet: the small coins, then the symbols on big coins, then the arrow on wood, at 4x.
@@ -172,9 +176,9 @@ def main():
             sheet.alpha_composite(smalls[k], (5 + k * 30, 5))
             big = Image.new('RGBA', (44, 47), (0, 0, 0, 0))
             d = ImageDraw.Draw(big)
-            d.ellipse([0, 3, 43, 46], fill=BROWN + (255,))
-            d.ellipse([0, 0, 43, 43], fill=BROWN + (255,))
-            d.ellipse([3, 3, 40, 40], fill=CREAM + (255,))
+            d.ellipse([0, 3, 43, 46], fill=NAVY_EDGE + (255,))
+            d.ellipse([0, 0, 43, 43], fill=INK + (255,))
+            d.ellipse([3, 3, 40, 40], fill=GOLD + (255,))
             big.alpha_composite(syms[k], (9, 9))
             sheet.alpha_composite(big.resize((22, 23), Image.LANCZOS), (5 + k * 30, 30))
         sheet.alpha_composite(arrow, (5, 60))
