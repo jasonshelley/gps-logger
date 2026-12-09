@@ -18,9 +18,8 @@ namespace game {
 
 enum Kind : uint8_t {
   FirstBlood,      // the first fish of the trip
-  EarlyBird,       // a fish within 30 min of the trip starting (trips from home only)
   NightOwl,        // a fish after dark
-  HotStreak,       // 3 fish in 20 min (then 3 more for the next one)
+  HotStreak,       // 3 fish in 15 min (then 3 more for the next one)
   OnFire,          // 5 fish in 45 min, once a trip
   HatTrick,        // 3 in a row with no one else catching between
   DroughtBreaker,  // first fish in the boat after an hour without one
@@ -63,7 +62,7 @@ struct Trip {
   int count = 0;
   int anglers = 2;          // anglers playing (buttons fitted)
   int64_t startUtc = 0;     // when the trip started; 0 if unknown
-  bool fromHome = false;    // the trip started by leaving home (EarlyBird counts)
+  bool fromHome = false;    // the trip started by leaving home (no rule uses it now)
   bool over = false;        // the trip has ended: award the trip-end ones
 };
 

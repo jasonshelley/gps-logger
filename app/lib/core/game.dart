@@ -10,9 +10,8 @@ import 'dart:math' as math;
 
 enum GameKind {
   firstBlood('First Blood', 25, 'First fish of the trip'),
-  earlyBird('Early Bird', 10, 'A fish within 30 min of leaving home'),
   nightOwl('Night Owl', 10, 'A fish after dark'),
-  hotStreak('Hot Streak', 25, '3 fish in 20 min'),
+  hotStreak('Hot Streak', 25, '3 fish in 15 min'),
   onFire('On Fire', 50, '5 fish in 45 min'),
   hatTrick('Hat Trick', 25, '3 in a row with no one else catching between'),
   droughtBreaker('Drought Breaker', 15, 'First fish in the boat after a dry hour'),
@@ -60,8 +59,7 @@ class GameAward {
 }
 
 const _maxAnglers = 4;
-const _earlyBirdS = 30 * 60;
-const _hotStreakS = 20 * 60;
+const _hotStreakS = 15 * 60;
 const _hotStreakFish = 3;
 const _onFireS = 45 * 60;
 const _onFireFish = 5;
@@ -73,7 +71,7 @@ const _comebackDeficit = 3;
 
 /// Every award for the trip, in the order earned (trip-end awards last).
 /// [anglers] is how many are playing; [start] when the trip started (null if
-/// unknown); [fromHome] whether it started by leaving home (Early Bird);
+/// unknown); [fromHome] whether it started by leaving home (no rule uses it now);
 /// [over] whether it has ended (the trip-end awards).
 List<GameAward> scoreTrip(
   List<GameCatch> catches, {
@@ -94,7 +92,6 @@ List<GameAward> scoreTrip(
   final streak = List.generate(na, (_) => <int>[]);
   final recent = List.generate(na, (_) => <int>[]);
   final onFire = List.filled(na, false);
-  final earlyBird = List.filled(na, false);
   final pairable = List<int>.filled(na, -1);
   final inFirstHour = List.filled(na, false);
   var everyone = false;
@@ -110,10 +107,6 @@ List<GameAward> scoreTrip(
     if (first) {
       out.add(GameAward(GameKind.firstBlood, a, i));
       first = false;
-    }
-    if (fromHome && startS != 0 && u != 0 && !earlyBird[a] && u >= startS && u - startS <= _earlyBirdS) {
-      out.add(GameAward(GameKind.earlyBird, a, i));
-      earlyBird[a] = true;
     }
     if (u != 0 && c.hasFix && gameDayPart(u, c.lat!, c.lon!) == DayPart.night) {
       out.add(GameAward(GameKind.nightOwl, a, i));

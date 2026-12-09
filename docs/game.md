@@ -16,9 +16,8 @@ app (`app/lib/core/game.dart`) have the same rules; both run the shared cases in
 | Achievement | Earned by | Points | Repeats |
 | --- | --- | --- | --- |
 | First Blood | First fish of the trip | 25 | No |
-| Early Bird | A fish within 30 min of leaving home (trips from home only) | 10 | Once per angler |
 | Night Owl | A fish after dark (the logger's night background) | 10 | Yes |
-| Hot Streak | 3 fish in 20 min; the next needs 3 more | 25 | Yes |
+| Hot Streak | 3 fish in 15 min; the next needs 3 more | 25 | Yes |
 | On Fire | 5 fish in 45 min | 50 | Once per angler |
 | Hat Trick | 3 in a row with no one else catching between | 25 | Yes |
 | Drought Breaker | First fish in the boat after a dry hour (or an hour after the start) | 15 | Yes |
@@ -82,5 +81,5 @@ earned. The home screen's lake banner shows the trip meter the same way, with
 the points and coins added up trip by trip since its last reset, and each trip
 card shows each angler's points and coins (`app/lib/data/trip_game.dart`). The
 app treats a synced trip as over, and starts it at its first record, so its
-Early Bird and Drought Breaker can differ slightly from the logger's when the
+Drought Breaker can differ slightly from the logger's when the
 logger left home a while before the first point.

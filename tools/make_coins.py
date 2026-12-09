@@ -55,9 +55,6 @@ def erase_disc(cx, cy, r):
 SYMBOLS = [
     # FirstBlood: a "1"
     [line([(6, 5), (9, 3), (9, 13)], 2.2), line([(6, 13), (12, 13)], 2.2)],
-    # EarlyBird: the sun coming up
-    [line([(2, 12), (14, 12)], 2), line(arc_pts(8, 12, 3.5, 180, 360), 2), line([(8, 3), (8, 5.5)], 2),
-     line([(3.5, 5.5), (5, 7)], 2), line([(12.5, 5.5), (11, 7)], 2)],
     # NightOwl: a crescent moon
     [disc(8, 8.5, 6), erase_disc(11, 6, 4.6)],
     # HotStreak: a flame

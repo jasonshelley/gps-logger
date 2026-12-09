@@ -100,7 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// A home is set, so trips start by leaving it (Early Bird counts).
+  /// A home is set, so trips start by leaving it.
   bool _fromHome = false;
 
   /// The part of the day now at home, or where the logger last was, or Sydney.

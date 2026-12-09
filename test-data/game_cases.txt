@@ -26,7 +26,15 @@ c 60 0
 expect FirstBlood:0@0 HatTrick:0@2
 end
 
-case double hookup, equaliser, lead change and hot streak
+case 3 fish in 16 min is too slow for a hot streak
+trip anglers=2 base=1765072800 start=- home=0 over=0
+c 0 0
+c 8 0
+c 16 0
+expect FirstBlood:0@0 HatTrick:0@2
+end
+
+case double hookup, equaliser, lead change and hot streak (3 in exactly 15 min)
 trip anglers=2 base=1765072800 start=- home=0 over=0
 c 0 0
 c 5 1
@@ -49,11 +57,11 @@ c 100 1
 expect FirstBlood:0@0 DroughtBreaker:0@0 Equaliser:1@1
 end
 
-case early bird and everyone scores on a trip from home
+case everyone scores on a trip from home
 trip anglers=2 base=1765072800 start=0 home=1 over=0
 c 10 0
 c 40 1
-expect FirstBlood:0@0 EarlyBird:0@0 Equaliser:1@1 EveryoneScores:0@1 EveryoneScores:1@1
+expect FirstBlood:0@0 Equaliser:1@1 EveryoneScores:0@1 EveryoneScores:1@1
 end
 
 case a fish at sunset earns nothing extra, night owl later

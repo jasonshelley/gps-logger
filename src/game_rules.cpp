@@ -15,7 +15,6 @@ struct Info {
 // Points as in the game design doc. Keep in step with app/lib/core/game.dart.
 const Info kInfo[kKindCount] = {
     {25, "FIRST BLOOD", false},     // FirstBlood
-    {10, "EARLY BIRD", false},      // EarlyBird
     {10, "NIGHT OWL", false},       // NightOwl
     {25, "HOT STREAK", false},      // HotStreak
     {50, "ON FIRE", false},         // OnFire
@@ -30,8 +29,7 @@ const Info kInfo[kKindCount] = {
     {50, "COMEBACK", true},         // Comeback
 };
 
-const int64_t kEarlyBirdS = 30 * 60;
-const int64_t kHotStreakS = 20 * 60;
+const int64_t kHotStreakS = 15 * 60;
 const int kHotStreakFish = 3;
 const int64_t kOnFireS = 45 * 60;
 const int kOnFireFish = 5;
@@ -72,7 +70,6 @@ int score(const Trip& t, Award* outArr, int max) {
   int64_t recent[kMaxAnglers][kOnFireFish] = {};
   int recentN[kMaxAnglers] = {};
   bool onFire[kMaxAnglers] = {};
-  bool earlyBird[kMaxAnglers] = {};
   // The latest catch each angler has that a Double Hookup can still pair with.
   int pairable[kMaxAnglers];
   for (int& p : pairable) p = -1;
@@ -91,10 +88,6 @@ int score(const Trip& t, Award* outArr, int max) {
       out.add(FirstBlood, a, i);
       first = false;
     }
-    if (t.fromHome && t.startUtc && u && !earlyBird[a] && u >= t.startUtc && u - t.startUtc <= kEarlyBirdS) {
-      out.add(EarlyBird, a, i);
-      earlyBird[a] = true;
-    }
     if (u && c.hasFix && daypart::at((time_t)u, c.lat, c.lon) == daypart::Part::Night) out.add(NightOwl, a, i);
     if (u && lastBoatUtc && u - lastBoatUtc >= kDroughtS) out.add(DroughtBreaker, a, i);
     if (u) lastBoatUtc = u;
@@ -108,7 +101,7 @@ int score(const Trip& t, Award* outArr, int max) {
     }
 
     if (u) {
-      // Hot Streak: 3 of this angler's fish (since their last streak) inside 20 min.
+      // Hot Streak: 3 of this angler's fish (since their last streak) inside 15 min.
       int& sn = streakN[a];
       if (sn == kHotStreakFish) {
         for (int k = 1; k < kHotStreakFish; k++) streak[a][k - 1] = streak[a][k];

@@ -35,7 +35,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   TripData? _data;
   Object? _loadError;
   bool _loaded = false;
-  bool _hasHome = false; // for the game's Early Bird
+  bool _hasHome = false; // the trip started by leaving home
   final _mapKey = GlobalKey<TripMapState>();
   final _sheet = DraggableScrollableController();
   final _catchKeys = <int, GlobalKey>{};
