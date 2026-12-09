@@ -16,7 +16,6 @@ struct Info {
 const Info kInfo[kKindCount] = {
     {25, "FIRST BLOOD", false},     // FirstBlood
     {10, "EARLY BIRD", false},      // EarlyBird
-    {10, "GOLDEN HOUR", false},     // GoldenHour
     {10, "NIGHT OWL", false},       // NightOwl
     {25, "HOT STREAK", false},      // HotStreak
     {50, "ON FIRE", false},         // OnFire
@@ -32,7 +31,6 @@ const Info kInfo[kKindCount] = {
 };
 
 const int64_t kEarlyBirdS = 30 * 60;
-const int64_t kGoldenS = 45 * 60;
 const int64_t kHotStreakS = 20 * 60;
 const int kHotStreakFish = 3;
 const int64_t kOnFireS = 45 * 60;
@@ -97,17 +95,7 @@ int score(const Trip& t, Award* outArr, int max) {
       out.add(EarlyBird, a, i);
       earlyBird[a] = true;
     }
-    if (u && c.hasFix) {
-      time_t rise = 0, set = 0;
-      bool up = false;
-      bool golden = false;
-      if (daypart::sunTimes((time_t)u, c.lat, c.lon, rise, set, up)) {
-        int64_t dr = u - (int64_t)rise, ds = u - (int64_t)set;
-        golden = (dr >= -kGoldenS && dr <= kGoldenS) || (ds >= -kGoldenS && ds <= kGoldenS);
-      }
-      if (golden) out.add(GoldenHour, a, i);
-      else if (daypart::at((time_t)u, c.lat, c.lon) == daypart::Part::Night) out.add(NightOwl, a, i);
-    }
+    if (u && c.hasFix && daypart::at((time_t)u, c.lat, c.lon) == daypart::Part::Night) out.add(NightOwl, a, i);
     if (u && lastBoatUtc && u - lastBoatUtc >= kDroughtS) out.add(DroughtBreaker, a, i);
     if (u) lastBoatUtc = u;
 

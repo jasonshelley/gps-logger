@@ -19,7 +19,6 @@ namespace game {
 enum Kind : uint8_t {
   FirstBlood,      // the first fish of the trip
   EarlyBird,       // a fish within 30 min of the trip starting (trips from home only)
-  GoldenHour,      // a fish within 45 min of sunrise or sunset
   NightOwl,        // a fish after dark
   HotStreak,       // 3 fish in 20 min (then 3 more for the next one)
   OnFire,          // 5 fish in 45 min, once a trip

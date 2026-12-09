@@ -17,7 +17,6 @@ app (`app/lib/core/game.dart`) have the same rules; both run the shared cases in
 | --- | --- | --- | --- |
 | First Blood | First fish of the trip | 25 | No |
 | Early Bird | A fish within 30 min of leaving home (trips from home only) | 10 | Once per angler |
-| Golden Hour | A fish within 45 min of sunrise or sunset | 10 | Yes |
 | Night Owl | A fish after dark (the logger's night background) | 10 | Yes |
 | Hot Streak | 3 fish in 20 min; the next needs 3 more | 25 | Yes |
 | On Fire | 5 fish in 45 min | 50 | Once per angler |

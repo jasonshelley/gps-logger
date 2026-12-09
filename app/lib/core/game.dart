@@ -11,7 +11,6 @@ import 'dart:math' as math;
 enum GameKind {
   firstBlood('First Blood', 25, 'First fish of the trip'),
   earlyBird('Early Bird', 10, 'A fish within 30 min of leaving home'),
-  goldenHour('Golden Hour', 10, 'A fish within 45 min of sunrise or sunset'),
   nightOwl('Night Owl', 10, 'A fish after dark'),
   hotStreak('Hot Streak', 25, '3 fish in 20 min'),
   onFire('On Fire', 50, '5 fish in 45 min'),
@@ -62,7 +61,6 @@ class GameAward {
 
 const _maxAnglers = 4;
 const _earlyBirdS = 30 * 60;
-const _goldenS = 45 * 60;
 const _hotStreakS = 20 * 60;
 const _hotStreakFish = 3;
 const _onFireS = 45 * 60;
@@ -117,18 +115,8 @@ List<GameAward> scoreTrip(
       out.add(GameAward(GameKind.earlyBird, a, i));
       earlyBird[a] = true;
     }
-    if (u != 0 && c.hasFix) {
-      final sun = gameSunTimes(u, c.lat!, c.lon!);
-      var golden = false;
-      if (sun != null) {
-        final dr = u - sun.rise, ds = u - sun.set;
-        golden = dr.abs() <= _goldenS || ds.abs() <= _goldenS;
-      }
-      if (golden) {
-        out.add(GameAward(GameKind.goldenHour, a, i));
-      } else if (gameDayPart(u, c.lat!, c.lon!) == DayPart.night) {
-        out.add(GameAward(GameKind.nightOwl, a, i));
-      }
+    if (u != 0 && c.hasFix && gameDayPart(u, c.lat!, c.lon!) == DayPart.night) {
+      out.add(GameAward(GameKind.nightOwl, a, i));
     }
     if (u != 0 && lastBoat != 0 && u - lastBoat >= _droughtS) out.add(GameAward(GameKind.droughtBreaker, a, i));
     if (u != 0) lastBoat = u;

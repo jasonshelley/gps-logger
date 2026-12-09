@@ -58,10 +58,6 @@ SYMBOLS = [
     # EarlyBird: the sun coming up
     [line([(2, 12), (14, 12)], 2), line(arc_pts(8, 12, 3.5, 180, 360), 2), line([(8, 3), (8, 5.5)], 2),
      line([(3.5, 5.5), (5, 7)], 2), line([(12.5, 5.5), (11, 7)], 2)],
-    # GoldenHour: the sun
-    [disc(8, 8, 3)] + [line([(8 + 5.2 * math.cos(math.radians(a)), 8 + 5.2 * math.sin(math.radians(a))),
-                             (8 + 6.6 * math.cos(math.radians(a)), 8 + 6.6 * math.sin(math.radians(a)))], 1.8)
-                       for a in range(0, 360, 45)],
     # NightOwl: a crescent moon
     [disc(8, 8.5, 6), erase_disc(11, 6, 4.6)],
     # HotStreak: a flame

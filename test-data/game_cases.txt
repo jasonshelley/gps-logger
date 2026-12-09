@@ -56,11 +56,11 @@ c 40 1
 expect FirstBlood:0@0 EarlyBird:0@0 Equaliser:1@1 EveryoneScores:0@1 EveryoneScores:1@1
 end
 
-case golden hour at sunset, night owl later
+case a fish at sunset earns nothing extra, night owl later
 trip anglers=2 base=1765097940 start=- home=0 over=0
 c 0 0 fix -33.87 151.21
 c 120 1 fix -33.87 151.21
-expect FirstBlood:0@0 GoldenHour:0@0 NightOwl:1@1 DroughtBreaker:1@1 Equaliser:1@1
+expect FirstBlood:0@0 NightOwl:1@1 DroughtBreaker:1@1 Equaliser:1@1
 end
 
 case comeback at the end of the trip

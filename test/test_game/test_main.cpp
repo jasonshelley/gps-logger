@@ -17,7 +17,7 @@ void setUp() {}
 void tearDown() {}
 
 static const char* const kIds[game::kKindCount] = {
-    "FirstBlood", "EarlyBird", "GoldenHour", "NightOwl",     "HotStreak",      "OnFire",     "HatTrick", "DroughtBreaker",
+    "FirstBlood", "EarlyBird", "NightOwl",     "HotStreak",      "OnFire",     "HatTrick", "DroughtBreaker",
     "DoubleHookup", "Equaliser", "LeadChange", "EveryoneScores", "TripWinner", "LastCast", "Comeback"};
 
 static FILE* openCases() {
