@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "base_spot.h"
+#include "clock.h"
 #include "geofence.h"
 #include "move_meter.h"
 
@@ -303,5 +304,10 @@ void onUndo(int b) {
 const Meter& meter() { return s_meter; }
 
 uint32_t serial() { return s_serial; }
+
+void restart(uint32_t nowMs) {
+  startFresh(nowMs, clk::isSet() ? clk::now() : 0);
+  save();
+}
 
 }  // namespace trip

@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 import '../core/crc32.dart';
 import '../data/repository.dart';
 
-/// The built-in sample trip (a made-up 4-hour morning at Bemm River with 15
-/// catches, tools/make_bemm_sample.py), for trying the app before the logger
+/// The built-in sample trip (a made-up 4-hour session at Bemm River with 20
+/// catches over nine drifts, tools/make_bemm_sample.py), for trying the app before the logger
 /// has had a GPS fix. It's moved back 52 weeks so it can't clash with
 /// real logs, and "Remove sample trips" deletes only it.
 Future<int> loadSampleTrips(Repository repo) async {

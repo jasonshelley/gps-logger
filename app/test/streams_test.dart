@@ -260,6 +260,38 @@ void main() {
       expect(c.summary.newCatches, 2);
     });
 
+    test('start fresh clears the logger before anything syncs, so nothing old comes back', () async {
+      final logger = aDay();
+      await sync(logger);
+      expect(await repo.trips(), isNotEmpty);
+      await repo.startFresh();
+      expect(await repo.trips(), isEmpty);
+      expect(await repo.freshPending(), isTrue);
+      logger.sent.clear();
+      final c = await sync(logger);
+      expect(c.phase, SyncPhase.done);
+      expect(c.summary.newPoints, 0);
+      expect(await repo.trips(), isEmpty);
+      expect(await repo.freshPending(), isFalse);
+      expect(logger.archived, isNotNull);
+      expect(logger.sent.indexOf(Cmd.startFresh), lessThan(logger.sent.indexOf(Cmd.status)));
+      // What's logged from now on syncs as usual.
+      logger.addRows(LogStream.track, 20261201, [for (var i = 0; i < 10; i++) _trackRow(i)]);
+      expect((await sync(logger)).summary.newPoints, 10);
+    });
+
+    test('start fresh on firmware from before it stops the sync and stays queued', () async {
+      final logger = aDay()..supportsFresh = false;
+      await repo.startFresh();
+      logger.sent.clear();
+      final c = await sync(logger);
+      expect(c.phase, SyncPhase.failed);
+      expect(c.error, contains('firmware'));
+      expect(logger.sent, isNot(contains(Cmd.sync)));
+      expect(await repo.trips(), isEmpty);
+      expect(await repo.freshPending(), isTrue);
+    });
+
     test('the phone id is made once and kept', () async {
       final a = await repo.phoneId();
       expect(a, hasLength(16));

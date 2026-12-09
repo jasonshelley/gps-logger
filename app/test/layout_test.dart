@@ -316,7 +316,7 @@ void main() {
       await tester.runAsync(() => repo.db.close());
     });
 
-    sweep('erasing all data from home works and its dialogs fit at font ×$scale', (tester) async {
+    sweep('settings and start fresh work from home and the dialogs fit at font ×$scale', (tester) async {
       _useS21(tester);
       final tmp = Directory.systemTemp.createTempSync('catchlog');
       final repo = await tester.runAsync(() => _repoWithFixtures(tmp));
@@ -330,37 +330,43 @@ void main() {
 
       await tester.pumpWidget(_app(services, const HomeScreen(), scale));
       await settle();
-      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.tap(find.byTooltip('Settings'));
       await settle();
       expect(find.text('Anglers on the buttons'), findsOneWidget);
-      expect(_overflows(tester), isEmpty, reason: 'menu');
-      await tester.tap(find.text('Erase all data…'));
+      expect(find.text('Demo'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'settings');
+      await tester.tap(find.text('Start fresh'));
       await settle();
-      expect(find.text('Erase all data?'), findsOneWidget);
+      expect(find.text('Start fresh?'), findsOneWidget);
       expect(find.textContaining('3 trips'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'what goes');
       await tester.tap(find.text('Continue'));
       await settle();
-      final erase = find.widgetWithText(FilledButton, 'Erase');
-      expect(tester.widget<FilledButton>(erase).onPressed, isNull); // not until ERASE is typed
-      await tester.enterText(find.byType(TextField), 'eras');
+      final go = find.widgetWithText(FilledButton, 'Start fresh');
+      expect(tester.widget<FilledButton>(go).onPressed, isNull); // not until FRESH is typed
+      await tester.enterText(find.byType(TextField), 'fres');
       await tester.pump();
-      expect(tester.widget<FilledButton>(erase).onPressed, isNull);
-      await tester.enterText(find.byType(TextField), 'erase');
+      expect(tester.widget<FilledButton>(go).onPressed, isNull);
+      await tester.enterText(find.byType(TextField), 'fresh');
       await tester.pump();
-      expect(_overflows(tester), isEmpty, reason: 'type ERASE');
-      await tester.tap(erase);
-      for (var i = 0; i < 40 && !tester.any(find.textContaining('This phone is erased')); i++) {
+      expect(_overflows(tester), isEmpty, reason: 'type FRESH');
+      await tester.tap(go);
+      for (var i = 0; i < 40 && !tester.any(find.text('This phone is clear')); i++) {
         await settle();
       }
-      expect(find.textContaining('This phone is erased'), findsOneWidget);
+      expect(find.text('This phone is clear'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'sync offer');
+      await tester.tap(find.text('Later'));
+      await settle();
       expect(await tester.runAsync(() => repo.trips()), isEmpty);
-      for (var i = 0; i < 40 && !tester.any(find.text('Try it with sample trips')); i++) {
+      expect(await tester.runAsync(() => repo.freshPending()), isTrue);
+      await tester.pageBack();
+      for (var i = 0; i < 40 && !tester.any(find.text('Try it with the demo session')); i++) {
         await settle();
       }
       // Back to the first-run empty state.
       expect(find.text('No trips yet'), findsOneWidget);
-      expect(find.text('Try it with sample trips'), findsOneWidget);
+      expect(find.text('Try it with the demo session'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'empty home');
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(() => repo.db.close());

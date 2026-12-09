@@ -247,6 +247,7 @@ class SyncController extends ChangeNotifier {
       await _syncAnglers(session);
       await _syncHome(session);
       await _syncDemo(session);
+      await _syncFresh(session);
       if (_cancelled) return;
       streams = await session.status();
       totalBytes = streams.fold(0, (a, s) => a + s.unsynced);
@@ -383,6 +384,28 @@ class SyncController extends ChangeNotifier {
     } catch (e) {
       if (e is TransferException && e.loggerError == null) rethrow; // the link, not the setting
       debugPrint('[sync] demo: ${_friendly(e, 'Couldn\'t switch demo mode')}');
+    }
+  }
+
+  /// Start fresh chosen on this phone: the logger archives its logs before
+  /// anything syncs. If it can't (older firmware), the sync stops here rather
+  /// than bring the old data back, and the request waits for the next sync.
+  Future<void> _syncFresh(LoggerSession session) async {
+    if (!await repo.freshPending()) return;
+    try {
+      final r = await session.startFresh();
+      debugPrint('[sync] started fresh: the logger\'s old logs are in ${r.archive}');
+      await repo.freshDelivered();
+    } on TransferException catch (e) {
+      if (e.loggerError == 1) {
+        throw TransferException(
+            'This logger\'s firmware can\'t start fresh yet. Update it (Settings, Logger firmware), then sync again.',
+            retryable: false);
+      }
+      if (e.loggerError != null) {
+        throw TransferException('The logger couldn\'t start fresh: ${e.message}', retryable: false);
+      }
+      rethrow;
     }
   }
 

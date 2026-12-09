@@ -271,6 +271,30 @@ class Repository {
     _notify();
   }
 
+  // --- Start fresh (docs/ble-protocol.md, "Start fresh") -------------------
+  //
+  // Clears the phone now and asks the logger, at the next sync, to archive
+  // everything on its card, so old trips can't sync back.
+
+  static const _freshPendingKey = 'start_fresh_pending';
+
+  /// Erases this phone (as [eraseAll]), switches Demo off, and queues the
+  /// logger's START_FRESH for the next sync.
+  Future<void> startFresh() async {
+    await eraseAll();
+    if (await loggerDemo()) await setLoggerDemo(false);
+    await _setSetting(db, _freshPendingKey, '1');
+    _notify();
+  }
+
+  /// The logger still has to archive its logs (Start fresh was chosen since the last sync).
+  Future<bool> freshPending() async => await _setting(_freshPendingKey) == '1';
+
+  Future<void> freshDelivered() async {
+    await _setSetting(db, _freshPendingKey, null);
+    _notify();
+  }
+
   final _previewCache = <String, List<(double, double)>>{};
 
   /// Up to [maxPoints] evenly spaced route points, for the list thumbnails:

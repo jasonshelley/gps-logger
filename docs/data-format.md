@@ -1,6 +1,6 @@
 # Data streams on the card
 
-The logger keeps everything it records on the SD card and never deletes it. Each input has its own **stream**: an append-only set of CSV files, one per UTC day. The phone app reads the streams and works out trips, catches and tracks for itself; nothing in the app or the Bluetooth protocol names these files.
+The logger keeps everything it records on the SD card and never deletes it. The one exception is the app's Start fresh, which moves it all into `/archive/<date-time>/` on the card so it stops syncing ([ble-protocol.md](ble-protocol.md#start-fresh)). Each input has its own **stream**: an append-only set of CSV files, one per UTC day. The phone app reads the streams and works out trips, catches and tracks for itself; nothing in the app or the Bluetooth protocol names these files.
 
 The firmware side is `src/datalog.cpp` (writing), `src/rowcheck.cpp` (paths and the check column) and `src/track_logger.cpp` (what goes in each row).
 

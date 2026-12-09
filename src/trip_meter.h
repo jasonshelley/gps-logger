@@ -94,4 +94,8 @@ const Meter& meter();
 // tell their trip-long state belongs to an old trip (the game, game.h).
 uint32_t serial();
 
+// Start fresh (the app's Settings, after the logs are archived): a new trip from
+// zero now, as at the start of a new day.
+void restart(uint32_t nowMs);
+
 }  // namespace trip

@@ -9,13 +9,8 @@ import '../main.dart';
 import 'format.dart';
 import 'meter_cards.dart';
 import 'route_thumbnail.dart';
+import 'settings_screen.dart';
 import '../update/app_update.dart';
-import 'anglers_screen.dart';
-import 'app_update_screen.dart';
-import 'erase.dart';
-import 'firmware_screen.dart';
-import 'home_place_screen.dart';
-import 'samples.dart';
 import 'sync_screen.dart';
 import 'theme.dart';
 import 'trip_screen.dart';
@@ -151,28 +146,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Switches the logger's demo mode, which it takes at the next sync, and offers that sync now.
-  Future<void> _toggleDemo(bool on) async {
-    await _repo.setLoggerDemo(on);
-    if (!mounted) return;
-    final sync = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(on ? 'Demo mode on' : 'Demo mode off'),
-        content: Text(
-          on
-              ? 'The logger shows a made-up trip on every page, and catch presses play on it without '
-                    'recording anything. It switches over at the next sync.'
-              : 'The logger goes back to the real trip at the next sync.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Later')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sync now')),
-        ],
-      ),
-    );
-    if (sync == true && mounted) await _openSync();
-  }
-
   Future<void> _openSync() async {
     final tripId = await Navigator.of(context).push<int>(SyncScreen.route());
     if (tripId != null && mounted) _openTrip(tripId);
@@ -180,28 +153,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openTrip(int id) => Navigator.of(context).push(TripScreen.route(id));
 
-  Future<void> _loadSamples() async {
+  Future<void> _tryDemo() async {
     final messenger = ScaffoldMessenger.of(context);
-    final n = await loadSampleTrips(_repo);
-    messenger.showSnackBar(SnackBar(content: Text(n > 0 ? 'Added the Bemm River sample trip' : 'The sample trip is already here')));
+    await setDemo(_repo, true);
+    messenger.showSnackBar(const SnackBar(content: Text('Demo on: the Bemm River sample session. Switch it off in Settings.')));
   }
 
-  Future<void> _removeSamples() async {
-    await _repo.removeSamples();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sample trips removed')));
-    }
-  }
-
-  Future<void> _eraseAll(_HomeData data) async {
-    final catches = data.totals.catches;
-    if (!await confirmEraseAll(context, trips: data.trips.length, catches: catches)) return;
-    await _repo.eraseAll();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('This phone is erased. The next sync brings the logger\'s data back.')),
-    );
-  }
+  /// The Settings button, in [colour] over the lake banner.
+  Widget _settingsButton({Color? colour}) => IconButton(
+        tooltip: 'Settings',
+        icon: Badge(isLabelVisible: _updateWaiting, child: Icon(Icons.settings_rounded, color: colour)),
+        onPressed: () => Navigator.of(context).push(SettingsScreen.route()),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -221,7 +184,7 @@ class _HomeScreenState extends State<HomeScreen> {
           body: CustomScrollView(
             slivers: [
               // With trips, the lake banner is the app bar; before that, a plain one.
-              if (data == null || empty) SliverAppBar.large(title: const Text('Catch Log'), actions: [_menu(data)]),
+              if (data == null || empty) SliverAppBar.large(title: const Text('Catch Log'), actions: [_settingsButton()]),
               if (_updateWaiting) SliverToBoxAdapter(child: UpdateWaitingCard(updater: _updater!)),
               if (data == null)
                 const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
@@ -241,7 +204,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           icon: const Icon(Icons.bluetooth_searching_rounded),
                           label: const Text('Sync logger'),
                         ),
-                        TextButton(onPressed: _loadSamples, child: const Text('Try it with sample trips')),
+                        TextButton(onPressed: _tryDemo, child: const Text('Try it with the demo session')),
                       ],
                     ),
                   ),
@@ -264,7 +227,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             Expanded(
                               child: Text('Catch Log', style: onLake(fredoka(24, color: Colors.white))),
                             ),
-                            _menu(data, colour: Colors.white),
+                            _settingsButton(colour: Colors.white),
                           ],
                         ),
                       ),
@@ -282,41 +245,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
       },
-    );
-  }
-
-  /// The ⋮ menu, in [colour] over the lake banner.
-  Widget _menu(_HomeData? data, {Color? colour}) {
-    return PopupMenuButton<String>(
-      iconColor: colour,
-      onSelected: (v) {
-        if (v == 'samples') _loadSamples();
-        if (v == 'remove') _removeSamples();
-        if (v == 'erase' && data != null) _eraseAll(data);
-        if (v == 'anglers') Navigator.of(context).push(AnglersScreen.route());
-        if (v == 'firmware') Navigator.of(context).push(FirmwareScreen.route());
-        if (v == 'home') Navigator.of(context).push(HomePlaceScreen.route());
-        if (v == 'demo' && data != null) _toggleDemo(!data.demo);
-        if (v == 'about') _showAbout();
-        if (v == 'update' && _updater != null) Navigator.of(context).push(AppUpdateScreen.route(_updater!));
-      },
-      itemBuilder: (_) => [
-        if (data?.hasSamples != true) const PopupMenuItem(value: 'samples', child: Text('Add sample trips')),
-        if (data?.hasSamples == true) const PopupMenuItem(value: 'remove', child: Text('Remove sample trips')),
-        if (data != null && (data.trips.isNotEmpty || data.undated.isNotEmpty))
-          const PopupMenuItem(value: 'erase', child: Text('Erase all data…')),
-        const PopupMenuItem(value: 'anglers', child: Text('Anglers on the buttons')),
-        const PopupMenuItem(value: 'home', child: Text('Home (where trips start)')),
-        const PopupMenuItem(value: 'firmware', child: Text('Logger firmware')),
-        CheckedPopupMenuItem(
-          value: 'demo',
-          checked: data?.demo == true,
-          child: Text(data?.demoPending == true ? 'Demo mode on the logger (at next sync)' : 'Demo mode on the logger'),
-        ),
-        if (_updater != null)
-          PopupMenuItem(value: 'update', child: Text(_updateWaiting ? 'App updates (1 ready)' : 'App updates')),
-        const PopupMenuItem(value: 'about', child: Text('About')),
-      ],
     );
   }
 
@@ -355,22 +283,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     flush();
     return out;
-  }
-
-  void _showAbout() {
-    showAboutDialog(
-      context: context,
-      applicationName: 'Catch Log',
-      applicationVersion: _updater?.installed?.versionName ?? '0.1.0',
-      applicationIcon: const Icon(Icons.phishing_rounded, size: 40),
-      children: const [
-        Text(
-          'A fishing diary for the GPS logger. Everything stays on this phone.\n\n'
-          'Maps © OpenFreeMap, © OpenMapTiles, data © OpenStreetMap contributors. '
-          'Weather and marine data from Open-Meteo.com (CC BY 4.0).',
-        ),
-      ],
-    );
   }
 }
 

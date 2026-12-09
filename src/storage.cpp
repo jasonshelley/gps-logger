@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "clock.h"
 #include "config.h"
 
 namespace storage {
@@ -140,6 +141,36 @@ void removeTree(const char* dir, int& deleted, int& failed) {
     }
   }
   if (!SD.rmdir(dir)) Serial.printf("[sd] couldn't remove %s\n", dir);
+}
+
+bool archiveLogs(uint32_t boot, char* out, size_t cap) {
+  if (!s_mounted) return false;
+  if (!SD.exists("/archive") && !SD.mkdir("/archive")) return false;
+  char base[40];
+  if (clk::isSet()) {
+    time_t t = clk::now();
+    struct tm tm;
+    gmtime_r(&t, &tm);
+    snprintf(base, sizeof(base), "/archive/%04d%02d%02d-%02d%02d%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+             tm.tm_hour, tm.tm_min, tm.tm_sec);
+  } else {
+    snprintf(base, sizeof(base), "/archive/boot%lu", (unsigned long)boot);
+  }
+  snprintf(out, cap, "%s", base);
+  for (int n = 2; SD.exists(out) && n < 100; n++) snprintf(out, cap, "%s-%d", base, n);
+  if (!SD.mkdir(out)) return false;
+  bool ok = true;
+  for (const char* dir : {"/data", "/legacy"}) {
+    if (!SD.exists(dir)) continue;
+    std::string to = std::string(out) + dir;
+    if (SD.rename(dir, to.c_str())) {
+      Serial.printf("[sd] %s -> %s\n", dir, to.c_str());
+    } else {
+      Serial.printf("[sd] couldn't move %s to %s\n", dir, to.c_str());
+      ok = false;
+    }
+  }
+  return ok;
 }
 
 void absPath(const char* in, char* out, size_t len) {

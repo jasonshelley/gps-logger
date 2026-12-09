@@ -40,6 +40,7 @@ abstract final class Cmd {
   static const setHome = 0x17;
   static const getDemo = 0x18;
   static const setDemo = 0x19;
+  static const startFresh = 0x1A;
   static const fwInfo = 0x20;
   static const otaBegin = 0x21;
   static const otaData = 0x22;
@@ -64,6 +65,7 @@ abstract final class Evt {
   static const otaDone = 0x97;
   static const home = 0x98;
   static const demo = 0x99;
+  static const fresh = 0x9A;
   static const error = 0xEE;
 }
 
@@ -197,6 +199,10 @@ Uint8List encodeSetHome(double lat, double lon, int radiusM) {
 
 /// SET_DEMO: demo mode on or off (docs/ble-protocol.md, "Demo mode").
 Uint8List encodeSetDemo(bool on) => Uint8List.fromList([Cmd.setDemo, on ? 1 : 0]);
+
+/// START_FRESH: archive every log on the card (docs/ble-protocol.md, "Start fresh").
+/// The word guards against a stray byte doing it.
+Uint8List encodeStartFresh() => Uint8List.fromList([Cmd.startFresh, ...'FRESH'.codeUnits]);
 
 /// OTA_BEGIN: an image of [size] bytes with build number [build].
 /// [allowOlder] lets the logger take a build no newer than its own (a rollback).
@@ -348,6 +354,12 @@ class HomeEvent extends LoggerEvent {
 class DemoEvent extends LoggerEvent {
   const DemoEvent(this.on);
   final bool on;
+}
+
+/// The logger archived its logs (FRESH): where they went on the card.
+class FreshEvent extends LoggerEvent {
+  const FreshEvent(this.archive);
+  final String archive;
 }
 
 /// What the logger's last firmware update did (FW_INFO).
@@ -517,6 +529,8 @@ LoggerEvent decodeEvent(Uint8List b) {
     case Evt.demo:
       need(2);
       return DemoEvent(b[1] != 0);
+    case Evt.fresh:
+      return FreshEvent(_text(b, 1));
     case Evt.error:
       need(2);
       return ErrorEvent(b[1], _text(b, 2));

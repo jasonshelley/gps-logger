@@ -33,6 +33,13 @@ int listEntries(const char* dir, const std::function<void(const char*, size_t, b
 // Adds to 'deleted' and 'failed' (files only). A missing folder is fine.
 void removeTree(const char* dir, int& deleted, int& failed);
 
+// Start fresh (the app's Settings): moves /data and /legacy into a new folder
+// /archive/<UTC date-time> (or /archive/boot<n> before the clock is set), so
+// nothing logged so far syncs or shows again but it's still on the card for a
+// PC. The folder's path goes in 'out'. False if the card couldn't be written;
+// then whatever was moved stays moved and the rest stays put.
+bool archiveLogs(uint32_t boot, char* out, size_t cap);
+
 // Builds an absolute path: "x" -> "/x", "/x" -> "/x".
 void absPath(const char* in, char* out, size_t len);
 
