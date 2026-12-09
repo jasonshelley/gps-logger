@@ -96,7 +96,7 @@
 #define ANGLERS_TMP_FILE      "/anglers.tmp"
 
 // ---- Fix quality and the log rule (requirements Q6, Q7) ----
-#define MAX_HDOP                  5.0   // track points and "has lock" need HDOP <= this
+#define MAX_HDOP                  5.0   // "has lock", catches and the fence/move rules need HDOP <= this
 
 // ---- Home geofence and trips (src/geofence.h, docs/metrics.md "Trips") ----
 #define FENCE_DEFAULT_RADIUS_M   100   // the app's starting radius for a new home
@@ -109,12 +109,8 @@
 #define BASE_STILL_S             300   // ... for this long, once a night, between sessions
 #define BASE_AWAY_STILL_S        7200  // ... or this long if a session is still under way
 #define BASE_SAME_PLACE_M        1000  // a new night's base this close to the last is the same place
-// Log rule. "Moving" means the movement rule (src/move_meter.h, docs/metrics.md)
-// confirmed a move in the last LOG_MOVING_HOLD_MS. A fix that completes a move is
-// always logged. GPS speed isn't used: indoors it reads several km/h while still.
-#define LOG_MIN_INTERVAL_MS       5000  // moving: a point every 5 s
-#define LOG_STATIONARY_INTERVAL_MS 60000 // otherwise: one point a minute
-#define LOG_MOVING_HOLD_MS        120000
+// Every fix the GPS sends (1 a second) is logged as it is, whatever its HDOP.
+// There's no log rule any more: noise is left to the rules that read the track.
 #define LOCK_TIMEOUT_MS           5000  // "has lock" = a good fix within this long
 #define GPS_COMMS_TIMEOUT_MS      1000  // "comms OK" = a byte from the GPS within this long
 
