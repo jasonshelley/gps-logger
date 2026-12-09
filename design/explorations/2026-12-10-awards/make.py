@@ -61,11 +61,11 @@ def optB(bg):
         b+="</div>"
     return page(css,b+dots('#fff','#22303A','#121A20'),bg)
 
-def optC(bg):
+def optC(bg,rib='player'):
     css=""".bar{background:#15233A;color:#F4F6F8;border-bottom:2px solid #0A1220}
 .half{position:absolute;left:0;width:166px;height:140px}
 .tag{position:absolute;top:6px;left:50%;transform:translateX(-50%);border:2px solid #0A1220;border-radius:8px;padding:1px 8px;font-size:16px;white-space:nowrap;box-shadow:0 2px 0 #0A1220;color:#10202E}
-.tag small{font-size:12px;opacity:.75;margin-left:4px}
+.tag small{font-size:12px;opacity:.8;margin-left:4px}
 .medals{position:absolute;top:34px;left:0;right:0;display:flex;justify-content:center;gap:12px}
 .m{display:flex;flex-direction:column;align-items:center;width:58px;position:relative}
 .rib{width:20px;height:22px;clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%);margin-bottom:-6px;border-left:3px solid rgba(255,255,255,.35)}
@@ -74,14 +74,19 @@ def optC(bg):
 .n{margin-top:5px;background:rgba(10,18,32,.72);color:#fff;font-size:12px;border-radius:5px;padding:1px 5px;white-space:nowrap}
 .x{position:absolute;right:-10px;bottom:-4px;background:#fff;color:#16324A;border:2px solid #16324A;border-radius:9px;font-size:12px;padding:0 4px;line-height:14px}
 """
-    tint=['#DFF3D8','#FFF1C2']
+    tint=['#2DC653','#FFC800']
     b="<div class=bar><span>10:42</span><span class=b>78%</span></div>"
     for i,p in enumerate(P):
         b+="<div class=half style='top:%dpx'><span class=tag style='background:%s'>%s<small>%d FISH</small></span><div class=medals>"%(26+i*145,tint[i],p['name'],p['fish'])
         for k,n,c in p['aw']:
-            b+="<div class=m><div class=rib style='background:%s'></div><div class=coin><img src='%ssym_navy_%d.png'>%s</div><span class=n>%s</span></div>"%(p['col'],A,k,"<span class=x>×%d</span>"%c if c>1 else '',n)
+            b+="<div class=m>%s<div class=coin><img src='%ssym_navy_%d.png'>%s</div><span class=n>%s</span></div>"%(ribbon(rib,p),A,k,"<span class=x>×%d</span>"%c if c>1 else '',n)
         b+="</div></div>"
     return page(css,b+dots('#fff','#FFD24D','#0A1220'),bg)
+
+def ribbon(rib,p):
+    if rib=='none': return "<div style='height:16px'></div>"
+    c={'player':p['col'],'navy':'#1E3A5F','stripe':'linear-gradient(90deg,#fff 0 30%,#1E3A5F 30% 70%,#fff 70%)'}[rib]
+    return "<div class=rib style='background:%s'></div>"%c
 
 def optD(bg):
     css=""".bar{background:#1C2B4A;color:#fff;border-bottom:2px solid #0F182B}
@@ -104,6 +109,9 @@ def optD(bg):
     b+="</div>"
     return page(css,b+dots('#fff','#1C2B4A','#0F182B'),bg)
 
+for o,f in [('C1',lambda b:optC(b,'navy')),('C2',lambda b:optC(b,'none')),('C3',lambda b:optC(b,'stripe'))]:
+    for bg in (1,3):
+        open('/tmp/aw/gen/%s_%d.html'%(o,bg),'w').write(f(bg))
 for o,f in zip('ABCD',[optA,optB,optC,optD]):
     for bg in (1,3):
         open('/tmp/aw/gen/%s%d.html'%(o,bg),'w').write(f(bg))
