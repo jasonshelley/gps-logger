@@ -83,8 +83,9 @@ Firmware a0e22d2 (the first stream firmware) wrote rows without a button (`boot`
 | `anglers` | At boot, and whenever the app or console changes them | Who is on each button: `1:3:Jase:blue\|2:7:Matt:orange` (button:person_id:name:colour) |
 | `mode` | Switching between Logging and Transfer | `logging` or `transfer` |
 | `home` | The home was set or cleared (app or console; trips and auto-off share it) | `lat lon radius_m`, or `none` |
-| `trip_start` | The logger left home: a trip started ([metrics.md](metrics.md#trips)). Timed at the first fix out past the margin, so it can be up to 2 minutes before the row's place in the file | `left home` |
-| `trip_end` | It got back home. Timed at the first fix back inside, up to 15 minutes before the row was written | `back home` |
+| `base` | Once a night, between sessions: where the logger spent the night ([game.md](game.md#sessions-and-trips)). Timed at the fix that settled it | `home`, or `lat lon night N`: away from home, N nights at this base so far (2 or more make a trip) |
+| `trip_start` | The logger left its base (home, or where it spent the night): a session started ([metrics.md](metrics.md#trips)). Timed at the first fix out past the margin, so it can be up to 2 minutes before the row's place in the file | `left home` |
+| `trip_end` | It got back to its base: the session ended. Timed at the first fix back inside, up to 15 minutes before the row was written | `back home` |
 | `catch` | A catch button pressed (Logging mode only) | empty |
 | `undo` | A catch button held 2 s | The catch it cancels: `catch <boot>:<uptime_ms>` of that catch row. Migrated undos say `catch <time_utc>`, or nothing when that catch had no time (then it's the person's latest catch) |
 | `migrated` | After copying old logs into the streams | `files N track N catches N undos N skipped N` |

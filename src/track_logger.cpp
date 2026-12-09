@@ -184,6 +184,15 @@ void onLocation(const GoodFix& fix, uint32_t nowMs) {
     writeEvent(trip::changedAt(), nowMs, "trip_end", -1, nullptr, -1, "back home");
     Serial.println("[trip] back home: the trip ended");
   }
+  // Where it spent the night (base_spot.h), so the app can group sessions into trips.
+  double blat, blon;
+  if (trip::takeBaseChange(blat, blon)) {
+    char detail[64];
+    if (trip::baseIsHome()) snprintf(detail, sizeof(detail), "home");
+    else snprintf(detail, sizeof(detail), "%.6f %.6f night %u", blat, blon, (unsigned)trip::away().nights);
+    writeEvent(fix.utc, nowMs, "base", -1, nullptr, -1, detail);
+    Serial.printf("[trip] base: %s\n", detail);
+  }
   s_haveLogged = true;
   s_lastLogMs = nowMs;
 }

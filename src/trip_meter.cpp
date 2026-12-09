@@ -36,6 +36,7 @@ struct Base {
 static Base s_base;
 static uint32_t s_baseNight = 0;  // the night the base was last found (base::night)
 static base::Finder s_finder;
+static bool s_baseChanged = false;  // for takeBaseChange()
 // Nights at the same base away from home (several days away: a "trip" to the
 // anglers; this namespace's trips are their sessions).
 static Away s_away;
@@ -200,6 +201,7 @@ static void adoptBase(time_t utc, double lat, double lng) {
     s_away.startUtc = utc;
   }
   s_fence.setHome(circle());
+  s_baseChanged = true;
   save();
 }
 
@@ -243,6 +245,14 @@ bool atHome() { return s_fence.home().set && !s_fence.away(); }
 bool baseIsHome() { return !s_base.set || s_base.atHome; }
 
 const Away& away() { return s_away; }
+
+bool takeBaseChange(double& lat, double& lon) {
+  if (!s_baseChanged) return false;
+  s_baseChanged = false;
+  lat = s_base.lat;
+  lon = s_base.lon;
+  return true;
+}
 
 void home(bool& set, double& lat, double& lon, uint16_t& radiusM) {
   const fence::Home& h = s_home;

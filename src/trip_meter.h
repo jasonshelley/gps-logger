@@ -75,6 +75,9 @@ bool atHome();  // a home or base is set and no trip is under way
 bool baseIsHome();
 // The stay away from home, if any.
 const Away& away();
+// True once after a track point found the night's base (for the log); lat and
+// lon are where, unless baseIsHome().
+bool takeBaseChange(double& lat, double& lon);
 void home(bool& set, double& lat, double& lon, uint16_t& radiusM);
 void setHome(bool set, double lat, double lon, uint16_t radiusM);
 void onCatch(int button, const CatchRef& ref);
