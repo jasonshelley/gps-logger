@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Other logger pages</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f4f1ea; --ink: #1d1d1f; --muted: #5d5a55; --card: #ffffff; --line: #ddd7cc; --cream: #fbeccb; --brown: #4a2c17; --dark: #3b2313; --wood1: #8a5a34; --wood2: #6b4226; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--muted); margin: 0 0 24px; max-width: 72ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(392px, 1fr)); gap: 20px; }
+  .board { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .board h2 { margin: 0; font-size: 18px; }
+  .board h2 span { display: inline-block; min-width: 28px; height: 28px; line-height: 28px; padding: 0 6px; text-align: center; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; margin-right: 8px; }
+  .think { color: var(--muted); margin: 4px 0 12px; }
+  .pair { display: flex; gap: 14px; }
+  .cap { font-size: 12px; color: var(--muted); text-align: center; margin-top: 8px; }
+  .wrap { width: 172px; height: 320px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 4px #111; margin: 4px; }
+  .screen { width: 172px; height: 320px; position: relative; overflow: hidden; font-family: 'Fredoka', sans-serif; font-weight: 700; color: #fff; background: #000; }
+  .pic { position: absolute; left: 0; right: 0; top: 26px; height: 294px; background: url('../../../assets/backgrounds/evening.jpg') 0 -21px / 172px 322px no-repeat; }
+  .patch { position: absolute; background-image: url('../../../assets/backgrounds/evening.jpg'); background-size: 172px 322px; background-repeat: no-repeat; }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 26px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 12px;
+         background: repeating-linear-gradient(90deg, #6b4226 0 28px, #5a361f 28px 30px); border-bottom: 2px solid var(--dark); color: var(--cream); z-index: 3; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } }
+
+  .abs { position: absolute; }
+  .cx { left: 50%; transform: translateX(-50%); white-space: nowrap; }
+  .wood { background: repeating-linear-gradient(0deg, rgba(0,0,0,.10) 0 1px, transparent 1px 4px), linear-gradient(180deg, var(--wood1), var(--wood2)); }
+  .fd { color: #fff; -webkit-text-stroke: 6px #000; paint-order: stroke fill; text-shadow: 2px 2px 0 rgba(0,0,0,.5); line-height: 1; }
+  .o { color: var(--cream); -webkit-text-stroke: 4px var(--dark); paint-order: stroke fill; }
+  .o3 { color: var(--cream); -webkit-text-stroke: 3px var(--dark); paint-order: stroke fill; }
+  .plank { padding: 1px 9px; color: var(--cream); border: 1.5px solid var(--dark); border-radius: 3px; box-shadow: 0 2px 0 #2a180c; -webkit-text-stroke: 2.5px var(--dark); paint-order: stroke fill; font-size: 12px; white-space: nowrap; }
+  .tag { padding: 0 9px; background: var(--cream); color: var(--brown); border: 2px solid var(--brown); border-radius: 7px; font-size: 16px; box-shadow: 0 2px 0 var(--brown); white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+  .tag i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .coin { width: 14px; height: 14px; border-radius: 50%; background: var(--cream); border: 1.5px solid var(--brown); box-shadow: 0 1px 0 var(--brown); position: relative; display: inline-block; flex: none; }
+  .coin svg { position: absolute; inset: 1px; width: 9px; height: 9px; color: var(--brown); }
+  .dots { position: absolute; left: 0; right: 0; bottom: 7px; display: flex; justify-content: center; gap: 6px; align-items: center; }
+  .dots b { width: 6px; height: 6px; border-radius: 50%; background: var(--cream); border: 1px solid var(--brown); }
+  .dots b.on { width: 16px; border-radius: 3px; background: var(--wood1); border-color: var(--dark); }
+  .batt { display: inline-flex; align-items: center; }
+  .batt .body { width: 40px; height: 20px; border: 2.5px solid #000; border-radius: 5px; background: #fff; padding: 2px; display: flex; gap: 2px; box-shadow: 2px 2px 0 rgba(0,0,0,.5); }
+  .batt .body span { flex: 1; border-radius: 2px; background: #4CAF50; }
+  .batt .body span.off { background: #e0e0e0; }
+  .batt .nub { width: 4px; height: 9px; background: #000; border-radius: 0 2px 2px 0; }
+  .row { display: flex; align-items: center; gap: 6px; }
+  .awd { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+
+  /* A: cream panels */
+  .A .panel { position: absolute; background: var(--cream); border: 2px solid var(--brown); border-radius: 8px; box-shadow: 0 2px 0 var(--brown); color: var(--brown); }
+  .A .cap12 { font-size: 12px; color: #8a5a34; }
+  /* B: wooden boards */
+  .B .panel { position: absolute; border: 2px solid var(--dark); border-radius: 6px; box-shadow: 0 3px 0 #2a180c; color: var(--cream); }
+  .B .cap12 { font-size: 12px; color: #f3d9a4; -webkit-text-stroke: 2.5px var(--dark); paint-order: stroke fill; }
+  /* C: one notice board */
+  .C .nb { position: absolute; left: 8px; right: 8px; top: 62px; bottom: 22px; background: var(--cream); border: 3px solid var(--wood2); outline: 2px solid var(--dark); border-radius: 4px; box-shadow: 0 3px 0 #2a180c; color: var(--brown); }
+  .C .cap12 { font-size: 12px; color: #8a5a34; }
+  .C .rule { height: 0; border-top: 1.5px dashed #c9a97a; margin: 0 8px; }
+  /* D: straight on the lake */
+  .D .cap12 { font-size: 12px; color: var(--cream); -webkit-text-stroke: 3px var(--dark); paint-order: stroke fill; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="streak"><path d="M8 1.5 C10.5 4.5 12.5 6 12.5 9.5 A4.5 4.5 0 0 1 3.5 9.5 C3.5 7.5 5 6.5 5.5 4.5 C6.5 5.5 7 6.5 7.5 7.5 C8 5.5 8 3.5 8 1.5Z" fill="currentColor"/></g>
+    <g id="lead"><path d="M8 14 V3 M3.5 7.5 L8 3 L12.5 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="hat"><path d="M5 3 H11 V11 H5Z M2 11.5 H14" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g>
+    <g id="double"><path d="M5.5 2.5 V10 A2.2 2.2 0 1 1 1.6 10 M13.5 2.5 V10 A2.2 2.2 0 1 1 9.6 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+    <g id="equal"><path d="M3 5.5 H13 M3 10.5 H13" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></g>
+    <g id="golden"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1.5 V3.5 M8 12.5 V14.5 M1.5 8 H3.5 M12.5 8 H14.5 M3.4 3.4 L4.8 4.8 M11.2 11.2 L12.6 12.6 M12.6 3.4 L11.2 4.8 M4.8 11.2 L3.4 12.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+  </defs>
+</svg>
+
+<h1>The other logger pages: what should they look like?</h1>
+<p class="intro">Scores, Boat, Trip and Details still have the old navy panels. Each direction is shown on two of them: <b>Scores</b> (who's winning, and each angler's latest awards) and <b>Trip</b> (distance, time on the water, speed, satellites, battery). Whatever you pick gets applied to all four, and to the final scores at the end of a trip.</p>
+
+<div class="grid" id="grid"></div>
+<template id="tmpl"><section class="board"><h2><span></span></h2><p class="think"></p>
+  <div class="pair"><div><div class="wrap"><div class="screen"></div></div><div class="cap">Scores</div></div><div><div class="wrap"><div class="screen"></div></div><div class="cap">Trip</div></div></div>
+</section></template>
+
+<script>
+const ico = (id) => `<span class="coin"><svg viewBox="0 0 16 16"><use href="#${id}"/></svg></span>`;
+const NAMES = { streak: 'Hot Streak', lead: 'Lead Change', hat: 'Hat Trick', double: 'Double Hookup', equal: 'Equaliser', golden: 'Golden Hour' };
+const base = () => `<div class="pic"></div><div class="patch" style="left:56px;top:47px;width:60px;height:17px;background-position:-56px -25px"></div><div class="patch" style="left:56px;top:203px;width:60px;height:17px;background-position:-56px -181px"></div><div class="bar"><span>6:42 pm</span><span>81%</span></div>`;
+const dots = on => `<div class="dots">${[0, 1, 2, 3, 4].map(i => `<b class="${i === on ? 'on' : ''}"></b>`).join('')}</div>`;
+const title = (t, style) => style === 'tag' ? `<div class="abs cx tag" style="top:32px;font-size:16px;padding:1px 14px">${t}</div>`
+  : style === 'plank' ? `<div class="abs cx plank wood" style="top:32px;font-size:16px;padding:2px 16px">${t}</div>`
+  : `<div class="abs cx o" style="top:30px;font-size:24px">${t}</div>`;
+const R = [
+  { rank: '1ST', who: 'JASE', col: '#4CAF50', pts: 245, fish: 7, aw: ['streak', 'lead', 'hat'] },
+  { rank: '2ND', who: 'MATT', col: '#FF5722', pts: 50, fish: 5, aw: ['equal', 'double', 'golden'] },
+];
+const batt = `<span class="batt"><span class="body"><span></span><span></span><span></span><span class="off"></span></span><span class="nub"></span></span>`;
+
+// Scores and Trip, built from boxes of a given class
+function scores(v) {
+  let h = base() + title(v === 'D' ? 'SCORES' : 'SCORES', v === 'A' ? 'plank' : v === 'B' ? 'tag' : v === 'C' ? 'plank' : 'o');
+  if (v === 'C') h += `<div class="nb"></div>`;
+  R.forEach((r, i) => {
+    const y = 64 + i * 120;
+    const box = v === 'A' ? `<div class="panel" style="left:8px;right:8px;top:${y}px;height:108px"></div>` : v === 'B' ? `<div class="panel wood" style="left:8px;right:8px;top:${y}px;height:108px"></div>` : '';
+    const txt = v === 'A' || v === 'C' ? 'color:var(--brown)' : '';
+    h += box + `<div class="abs row" style="left:16px;top:${y + 8}px"><span class="${v === 'A' || v === 'C' ? '' : 'o3'}" style="font-size:12px;${txt}">${r.rank}</span><span class="tag" style="font-size:16px"><i style="background:${r.col}"></i>${r.who}</span></div>
+      <div class="abs fd" style="right:16px;top:${y + 8}px;font-size:24px;-webkit-text-stroke:5px #000">${r.pts}</div><div class="abs cap12" style="right:16px;top:${y + 34}px">PTS · ${r.fish} FISH</div>
+      <div class="abs" style="left:16px;top:${y + 50}px;display:flex;flex-direction:column;gap:2px">${r.aw.map((a, j) => `<div class="awd" style="${j ? 'opacity:.75' : ''}">${ico(a)}<span class="${v === 'A' || v === 'C' ? '' : 'o3'}" style="${txt}">${NAMES[a]}</span></div>`).join('')}</div>`;
+    if (v === 'C' && i === 0) h += `<div class="abs rule" style="left:8px;right:8px;top:${y + 114}px"></div>`;
+  });
+  return h + dots(1);
+}
+function trip(v) {
+  let h = base() + title('TRIP', v === 'A' ? 'plank' : v === 'B' ? 'tag' : v === 'C' ? 'plank' : 'o');
+  if (v === 'C') h += `<div class="nb"></div>`;
+  const dark = v === 'A' || v === 'C';
+  const box = (x, y, w, hh) => v === 'A' ? `<div class="panel" style="left:${x}px;top:${y}px;width:${w}px;height:${hh}px"></div>` : v === 'B' ? `<div class="panel wood" style="left:${x}px;top:${y}px;width:${w}px;height:${hh}px"></div>` : '';
+  const capc = dark ? '' : '';
+  h += box(8, 64, 156, 92) + `<div class="abs cx" style="top:72px;display:flex;align-items:baseline;gap:4px"><span class="fd" style="font-size:36px">23.4</span><span class="${dark ? '' : 'o3'}" style="font-size:16px;${dark ? 'color:var(--brown)' : ''}">KM</span></div>
+    <div class="abs cx" style="top:116px;display:flex;align-items:baseline;gap:4px"><span class="fd" style="font-size:20px;-webkit-text-stroke:4px #000">5:40</span><span class="cap12">ON THE WATER</span></div>`;
+  h += box(8, 164, 74, 74) + box(90, 164, 74, 74) + `<div class="abs cap12" style="left:8px;width:74px;top:170px;text-align:center">KM/H</div><div class="abs fd" style="left:8px;width:74px;top:188px;text-align:center;font-size:36px">12</div>
+    <div class="abs cap12" style="left:90px;width:74px;top:170px;text-align:center">SATS</div><div class="abs fd" style="left:90px;width:74px;top:188px;text-align:center;font-size:36px">9</div>`;
+  if (v === 'C') h += `<div class="abs rule" style="left:8px;right:8px;top:158px"></div><div class="abs rule" style="left:8px;right:8px;top:242px"></div>`;
+  h += box(8, 246, 156, 46) + `<div class="abs cap12" style="left:18px;top:262px">BATTERY</div><div class="abs" style="left:76px;top:258px;display:flex;align-items:center;gap:6px">${batt}<span class="fd" style="font-size:20px;-webkit-text-stroke:4px #000">81%</span></div>`;
+  return h + dots(3);
+}
+
+const V = [
+  { k: 'A', title: 'Cream panels', think: 'The navy panels become cream with brown edges, like the name tags; page titles sit on a wooden plank.' },
+  { k: 'B', title: 'Wooden boards', think: 'The panels become wooden boards like the catch sign, with cream writing; page titles in a cream tag.' },
+  { k: 'C', title: 'One notice board', think: 'Each page is one big cream board pinned over the lake, with dashed lines between sections; title on a plank.' },
+  { k: 'D', title: 'Straight on the lake', think: 'No panels at all: outlined numbers and lettering straight on the picture, like the Catches page. Fewest pieces.' },
+];
+const grid = document.getElementById('grid');
+for (const v of V) {
+  const n = document.getElementById('tmpl').content.cloneNode(true);
+  n.querySelector('h2 span').textContent = v.k;
+  n.querySelector('h2').append(v.title);
+  n.querySelector('.think').textContent = v.think;
+  const s = n.querySelectorAll('.screen');
+  s[0].classList.add(v.k); s[1].classList.add(v.k);
+  s[0].innerHTML = scores(v.k); s[1].innerHTML = trip(v.k);
+  grid.append(n);
+}
+</script>
+</body>
+</html>
