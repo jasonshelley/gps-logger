@@ -18,7 +18,7 @@ void tearDown() {}
 
 static const char* const kIds[game::kKindCount] = {
     "FirstBlood", "NightOwl",     "HotStreak",      "OnFire",     "HatTrick", "DroughtBreaker",
-    "DoubleHookup", "TripWinner", "LastCast"};
+    "DoubleHookup", "SessionWinner", "LastCast"};
 
 static FILE* openCases() {
   const char* dirs[] = {"test-data/", "../test-data/", "../../test-data/", "../../../test-data/"};
@@ -104,7 +104,7 @@ static void test_totals_and_names() {
   TEST_ASSERT_EQUAL(20, t[1]);
   TEST_ASSERT_EQUAL(0, t[2]);
   TEST_ASSERT_EQUAL_STRING("FIRST BLOOD", game::name(game::FirstBlood));
-  TEST_ASSERT_TRUE(game::atTripEnd(game::TripWinner));
+  TEST_ASSERT_TRUE(game::atTripEnd(game::SessionWinner));
   TEST_ASSERT_FALSE(game::atTripEnd(game::HatTrick));
 }
 

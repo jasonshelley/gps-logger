@@ -6,27 +6,47 @@ achievements**, and a Scores page ranks the anglers by them. The full
 design (the catalogue of achievements still to come, seasons and tours) is in
 the design doc: https://claude.ai/artifact/V71r9JfMgN9A9dpdid9nWr
 
+## Sessions and trips
+
+Decided with Jason and Matt, 2026-12-09:
+
+- A **session** is one outing: it starts when the logger leaves its base and
+  ends when it's back. Awards are per session.
+- The **base** is where the logger spent the night (`src/base_spot.*`). Once a
+  night (nights turn at 4 am), between sessions, the logger takes the spot
+  where it has stayed within 50 m for 5 minutes as its base, so being switched
+  on already out on the water doesn't count. At home the base is the home area
+  set from the app. If a session is still under way on a new night (left on
+  while driving to the cabin), it takes 2 hours without moving instead, and
+  coming back inside the home area makes home the base straight away.
+- A **trip** is several days away: consecutive nights with the base in the same
+  place (within 1 km), other than home. It counts from the first night there and
+  is a trip from the second (`trip::away()`). A session from home belongs to no
+  trip.
+
+(In the code, `trip::` and "trip" in older comments still mean the session.)
+
 ## How it's scored
 
-Everything is worked out again from the trip's catches each time, so an undo
+Everything is worked out again from the session's catches each time, so an undo
 takes back whatever that catch earned. The logger (`src/game_rules.cpp`) and the
 app (`app/lib/core/game.dart`) have the same rules; both run the shared cases in
 `test-data/game_cases.txt`. Change one, change the other, and add a case.
 
 | Achievement | Earned by | Points | Repeats |
 | --- | --- | --- | --- |
-| First Blood | First fish of the trip | 25 | No |
+| First Blood | First fish of the session | 25 | No |
 | Night Owl | A fish after dark (the logger's night background) | 10 | Yes |
 | Hot Streak | 3 fish in 15 min; the next needs 3 more | 25 | Yes |
 | On Fire | 5 fish in 45 min | 50 | Once per angler |
 | Hat Trick | 3 in a row with no one else catching between | 25 | Yes |
 | Drought Breaker | First fish in the boat after a dry hour (or an hour after the start) | 15 | Yes |
 | Double Hookup | Two anglers catch within 5 min: both get it | 20 | Yes |
-| Trip Winner | Most fish when the trip ends (ties share it) | 50 | No |
-| Last Cast | The last fish of the trip | 25 | No |
+| Session Winner | Most fish when the session ends (ties share it) | 50 | No |
+| Last Cast | The last fish of the session | 25 | No |
 
 The time-based ones need the clock; a catch made before the GPS gave the time
-only counts for the order-based ones (First Blood, Hat Trick, the count race).
+only counts for the order-based ones (First Blood, Hat Trick).
 Sun times come from the catch's own position.
 
 ## On the logger
@@ -42,15 +62,15 @@ Sun times come from the catch's own position.
   the full-page banner does the same job.
 - The main page keeps the big catch counts. Under each count are that angler's
   points on a wooden plank, and every award they've earned this trip shows as a
-  coin, stacking up both sides of the count (`tools/make_coins.py` draws the 15
+  coin, stacking up both sides of the count (`tools/make_coins.py` draws the
   coins).
 - The pages go Catches > Scores > Boat > Trip > Details. Scores ranks the
   anglers by points, then fish, with each one's latest three awards (just the
   latest with 3 or 4 anglers). Boat shows the boat's fish, points and awards,
   fish an hour, time since the last fish (orange after an hour), Double
   Hookups and the top scorer. Up to MAX_ANGLERS (4) anglers fit every page.
-- A trip ends when the logger gets back inside the home area. Then the
-  trip-end awards are added, the page says FINAL, and it comes up by itself and
+- A session ends when the logger gets back to its base (home, or where it spent
+  the night). Then the session-end awards are added, the page says FINAL, and it comes up by itself and
   stays until a press.
 
 ## Demo mode

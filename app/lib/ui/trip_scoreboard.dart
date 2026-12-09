@@ -60,7 +60,7 @@ class TripScoreboard extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (winner != null) ...[const Coin(GameKind.tripWinner, size: 18), const SizedBox(width: 6)],
+                if (winner != null) ...[const Coin(GameKind.sessionWinner, size: 18), const SizedBox(width: 6)],
                 Flexible(child: WoodText(line, size: 14)),
               ],
             ),

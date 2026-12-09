@@ -21,7 +21,7 @@ const Info kInfo[kKindCount] = {
     {25, "HAT TRICK", false},       // HatTrick
     {15, "DROUGHT BREAKER", false}, // DroughtBreaker
     {20, "DOUBLE HOOKUP", false},   // DoubleHookup
-    {50, "TRIP WINNER", true},      // TripWinner
+    {50, "SESSION WINNER", true},   // SessionWinner
     {25, "LAST CAST", true},        // LastCast
 };
 
@@ -142,7 +142,7 @@ int score(const Trip& t, Award* outArr, int max) {
     for (int b = 0; b < na; b++)
       if (counts[b] > top) top = counts[b];
     for (int b = 0; b < na; b++)
-      if (counts[b] == top) out.add(TripWinner, b, kNoCatch);
+      if (counts[b] == top) out.add(SessionWinner, b, kNoCatch);
     out.add(LastCast, t.catches[lastIdx].angler, kNoCatch);
   }
   return out.n;

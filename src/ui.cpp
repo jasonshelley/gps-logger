@@ -80,7 +80,7 @@ static lv_obj_t* s_clockLabels[kHudCount];  // "14:32", "--:--" or "SD ERROR"
 static lv_obj_t* s_hudPcts[kHudCount];      // "78%" or "USB", orange or red when low
 static int s_huds = 0;
 
-static lv_obj_t* s_tripTitle;  // "TRIP", or "LAST TRIP" while at home
+static lv_obj_t* s_tripTitle;  // "SESSION", or "LAST SESSION" while at the base
 static lv_obj_t* s_tripDistance;
 static lv_obj_t* s_tripUnit;   // "KM" or "M", beside the distance
 static lv_obj_t* s_tripWater;  // "3:42 ON WATER"
@@ -1219,7 +1219,7 @@ static void buildLogger() {
   lv_obj_add_flag(s_boat, LV_OBJ_FLAG_HIDDEN);
 
   // ---- Trip ----
-  s_tripPanel = makeScenePage(s_loggerBox, "TRIP", 3, &s_tripTitle);
+  s_tripPanel = makeScenePage(s_loggerBox, "SESSION", 3, &s_tripTitle);
   {
     int y = kContentTop;
     lv_obj_t* trip = makeWindow(s_tripPanel, kBoxX, y, kBoxW, 66);
@@ -1663,7 +1663,7 @@ void refreshLogger(uint32_t nowMs, bool) {
     }
     if (s_scene && i < 2) refreshCoins(i, catchesNow(i));
   }
-  setText(s_tripTitle, !demo::on() && trip::atHome() ? "LAST TRIP" : "TRIP");
+  setText(s_tripTitle, !demo::on() && trip::atHome() ? "LAST SESSION" : "SESSION");
   char dist[20];
   formatDistance(demo::on() ? demo::distanceM() : tm.distanceM, dist, sizeof(dist));
   char* unit = strchr(dist, ' ');  // "12.4 km": the number big, the unit with the time on water

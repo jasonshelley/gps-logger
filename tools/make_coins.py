@@ -71,7 +71,7 @@ SYMBOLS = [
     # DoubleHookup: two hooks
     [line([(5.5, 2.5), (5.5, 10)] + arc_pts(3.55, 10, 1.95, 0, 180), 2),
      line([(13.5, 2.5), (13.5, 10)] + arc_pts(11.55, 10, 1.95, 0, 180), 2)],
-    # TripWinner: a trophy
+    # SessionWinner: a trophy
     [poly([(4.5, 2.5), (11.5, 2.5), (11.5, 6)] + arc_pts(8, 6, 3.5, 0, 180) + [(4.5, 6)]),
      line([(8, 9.5), (8, 12)], 1.8), line([(5, 13.5), (11, 13.5)], 1.8)],
     # LastCast: a flag

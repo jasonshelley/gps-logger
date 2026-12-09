@@ -80,7 +80,7 @@ c 90 0
 c 120 0
 c 150 0
 c 180 0
-expect FirstBlood:1@0 HatTrick:1@2 HatTrick:0@5 TripWinner:0@end LastCast:0@end
+expect FirstBlood:1@0 HatTrick:1@2 HatTrick:0@5 SessionWinner:0@end LastCast:0@end
 end
 
 case no clock: only the order counts
@@ -95,7 +95,7 @@ case a tied trip shares the win
 trip anglers=2 base=1765072800 start=- home=0 over=1
 c 0 0
 c 30 1
-expect FirstBlood:0@0 TripWinner:0@end TripWinner:1@end LastCast:1@end
+expect FirstBlood:0@0 SessionWinner:0@end SessionWinner:1@end LastCast:1@end
 end
 
 case no catches, no awards

@@ -24,7 +24,7 @@ enum Kind : uint8_t {
   HatTrick,        // 3 in a row with no one else catching between
   DroughtBreaker,  // first fish in the boat after an hour without one
   DoubleHookup,    // two anglers catch within 5 min of each other: both get it
-  TripWinner,      // most fish when the trip ends (ties share it)
+  SessionWinner,   // most fish when the session ends (ties share it)
   LastCast,        // the last fish of the trip
   kKindCount
 };
@@ -33,7 +33,7 @@ enum Kind : uint8_t {
 int points(Kind k);
 // "FIRST BLOOD", for the screen.
 const char* name(Kind k);
-// Awarded only once the trip is over (TripWinner, LastCast).
+// Awarded only once the trip is over (SessionWinner, LastCast).
 bool atTripEnd(Kind k);
 
 static const int kMaxAnglers = 4;

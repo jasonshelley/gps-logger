@@ -9,15 +9,15 @@ library;
 import 'dart:math' as math;
 
 enum GameKind {
-  firstBlood('First Blood', 25, 'First fish of the trip'),
+  firstBlood('First Blood', 25, 'First fish of the session'),
   nightOwl('Night Owl', 10, 'A fish after dark'),
   hotStreak('Hot Streak', 25, '3 fish in 15 min'),
   onFire('On Fire', 50, '5 fish in 45 min'),
   hatTrick('Hat Trick', 25, '3 in a row with no one else catching between'),
   droughtBreaker('Drought Breaker', 15, 'First fish in the boat after a dry hour'),
   doubleHookup('Double Hookup', 20, 'Two anglers catch within 5 min'),
-  tripWinner('Trip Winner', 50, 'Most fish at the end of the trip', atTripEnd: true),
-  lastCast('Last Cast', 25, 'Last fish of the trip', atTripEnd: true);
+  sessionWinner('Session Winner', 50, 'Most fish at the end of the session', atTripEnd: true),
+  lastCast('Last Cast', 25, 'Last fish of the session', atTripEnd: true);
 
   const GameKind(this.label, this.points, this.rule, {this.atTripEnd = false});
   final String label;
@@ -158,7 +158,7 @@ List<GameAward> scoreTrip(
     final top = counts.reduce(math.max);
     final winners = [for (var b = 0; b < na; b++) if (counts[b] == top) b];
     for (final b in winners) {
-      out.add(GameAward(GameKind.tripWinner, b, null));
+      out.add(GameAward(GameKind.sessionWinner, b, null));
     }
     out.add(GameAward(GameKind.lastCast, catches[lastIdx].angler, null));
   }
