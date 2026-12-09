@@ -24,7 +24,6 @@ app (`app/lib/core/game.dart`) have the same rules; both run the shared cases in
 | Double Hookup | Two anglers catch within 5 min: both get it | 20 | Yes |
 | Equaliser | Your catch ties you with the leader | 10 | Yes |
 | Lead Change | Your catch puts you in front on your own | 10 | Yes |
-| Everyone Scores | Every angler has a fish in the first hour: all get it | 25 | No |
 | Trip Winner | Most fish when the trip ends (ties share it) | 50 | No |
 | Last Cast | The last fish of the trip | 25 | No |
 | Comeback | Win the trip after trailing by 3 or more | 50 | No |

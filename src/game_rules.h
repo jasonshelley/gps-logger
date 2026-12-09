@@ -26,7 +26,6 @@ enum Kind : uint8_t {
   DoubleHookup,    // two anglers catch within 5 min of each other: both get it
   Equaliser,       // your catch ties you with the leader
   LeadChange,      // your catch puts you in front on your own
-  EveryoneScores,  // every angler has a fish within the first hour: all get it
   TripWinner,      // most fish when the trip ends (ties share it)
   LastCast,        // the last fish of the trip
   Comeback,        // win the trip after trailing by 3 or more

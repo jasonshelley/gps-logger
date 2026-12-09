@@ -57,11 +57,11 @@ c 100 1
 expect FirstBlood:0@0 DroughtBreaker:0@0 Equaliser:1@1
 end
 
-case everyone scores on a trip from home
+case a trip from home: an equaliser
 trip anglers=2 base=1765072800 start=0 home=1 over=0
 c 10 0
 c 40 1
-expect FirstBlood:0@0 Equaliser:1@1 EveryoneScores:0@1 EveryoneScores:1@1
+expect FirstBlood:0@0 Equaliser:1@1
 end
 
 case a fish at sunset earns nothing extra, night owl later

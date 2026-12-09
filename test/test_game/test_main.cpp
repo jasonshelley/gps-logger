@@ -18,7 +18,7 @@ void tearDown() {}
 
 static const char* const kIds[game::kKindCount] = {
     "FirstBlood", "NightOwl",     "HotStreak",      "OnFire",     "HatTrick", "DroughtBreaker",
-    "DoubleHookup", "Equaliser", "LeadChange", "EveryoneScores", "TripWinner", "LastCast", "Comeback"};
+    "DoubleHookup", "Equaliser", "LeadChange", "TripWinner", "LastCast", "Comeback"};
 
 static FILE* openCases() {
   const char* dirs[] = {"test-data/", "../test-data/", "../../test-data/", "../../../test-data/"};

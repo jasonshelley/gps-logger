@@ -23,7 +23,6 @@ const Info kInfo[kKindCount] = {
     {20, "DOUBLE HOOKUP", false},   // DoubleHookup
     {10, "EQUALISER", false},       // Equaliser
     {10, "LEAD CHANGE", false},     // LeadChange
-    {25, "EVERYONE SCORES", false}, // EveryoneScores
     {50, "TRIP WINNER", true},      // TripWinner
     {25, "LAST CAST", true},        // LastCast
     {50, "COMEBACK", true},         // Comeback
@@ -36,7 +35,6 @@ const int kOnFireFish = 5;
 const int kHatTrickFish = 3;
 const int64_t kDroughtS = 60 * 60;
 const int64_t kHookupS = 5 * 60;
-const int64_t kEveryoneS = 60 * 60;
 const int kComebackDeficit = 3;
 
 struct Out {
@@ -73,8 +71,6 @@ int score(const Trip& t, Award* outArr, int max) {
   // The latest catch each angler has that a Double Hookup can still pair with.
   int pairable[kMaxAnglers];
   for (int& p : pairable) p = -1;
-  bool inFirstHour[kMaxAnglers] = {};
-  bool everyone = false;
   int lastIdx = -1;
 
   for (int i = 0; i < t.count; i++) {
@@ -155,17 +151,6 @@ int score(const Trip& t, Award* outArr, int max) {
       if (counts[b] > top) top = counts[b];
     for (int b = 0; b < na; b++)
       if (top - counts[b] > maxTrail[b]) maxTrail[b] = top - counts[b];
-
-    // Everyone Scores: the boat's goal for the first hour.
-    if (na >= 2 && t.startUtc && u && u >= t.startUtc && u - t.startUtc <= kEveryoneS) inFirstHour[a] = true;
-    if (na >= 2 && !everyone) {
-      bool all = true;
-      for (int b = 0; b < na; b++) all &= inFirstHour[b];
-      if (all) {
-        everyone = true;
-        for (int b = 0; b < na; b++) out.add(EveryoneScores, b, i);
-      }
-    }
   }
 
   if (t.over && lastIdx >= 0) {

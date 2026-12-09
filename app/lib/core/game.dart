@@ -18,7 +18,6 @@ enum GameKind {
   doubleHookup('Double Hookup', 20, 'Two anglers catch within 5 min'),
   equaliser('Equaliser', 10, 'A catch that ties the leader'),
   leadChange('Lead Change', 10, 'A catch that puts you in front'),
-  everyoneScores('Everyone Scores', 25, 'Every angler has a fish within the first hour'),
   tripWinner('Trip Winner', 50, 'Most fish at the end of the trip', atTripEnd: true),
   lastCast('Last Cast', 25, 'Last fish of the trip', atTripEnd: true),
   comeback('Comeback', 50, 'Won the trip after trailing by 3 or more', atTripEnd: true);
@@ -66,7 +65,6 @@ const _onFireFish = 5;
 const _hatTrickFish = 3;
 const _droughtS = 60 * 60;
 const _hookupS = 5 * 60;
-const _everyoneS = 60 * 60;
 const _comebackDeficit = 3;
 
 /// Every award for the trip, in the order earned (trip-end awards last).
@@ -93,8 +91,6 @@ List<GameAward> scoreTrip(
   final recent = List.generate(na, (_) => <int>[]);
   final onFire = List.filled(na, false);
   final pairable = List<int>.filled(na, -1);
-  final inFirstHour = List.filled(na, false);
-  var everyone = false;
   var lastIdx = -1;
 
   for (var i = 0; i < catches.length; i++) {
@@ -170,14 +166,6 @@ List<GameAward> scoreTrip(
     final top = counts.reduce(math.max);
     for (var b = 0; b < na; b++) {
       if (top - counts[b] > maxTrail[b]) maxTrail[b] = top - counts[b];
-    }
-
-    if (na >= 2 && startS != 0 && u != 0 && u >= startS && u - startS <= _everyoneS) inFirstHour[a] = true;
-    if (na >= 2 && !everyone && inFirstHour.every((x) => x)) {
-      everyone = true;
-      for (var b = 0; b < na; b++) {
-        out.add(GameAward(GameKind.everyoneScores, b, i));
-      }
     }
   }
 
