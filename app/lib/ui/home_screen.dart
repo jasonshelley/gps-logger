@@ -8,6 +8,7 @@ import '../data/repository.dart';
 import '../main.dart';
 import 'format.dart';
 import 'meter_cards.dart';
+import 'app_update_screen.dart';
 import 'route_thumbnail.dart';
 import 'settings_screen.dart';
 import '../update/app_update.dart';
