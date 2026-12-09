@@ -561,11 +561,17 @@ static void styleWood(lv_obj_t* o, int border = 2) {
   lv_obj_set_style_border_color(o, kWoodEdge, 0);
 }
 
-// Depth on a board or sign, so it isn't flat: see-through light and shade, so it
-// works on the red "not saved" sign too. Added once, before the contents.
-#ifndef PANEL_STYLE
-#define PANEL_STYLE 1
+// So a board or sign isn't flat (Jason, 2026-12-10, after
+// design/explorations/2026-12-10-panels/: 3's line, thinner, with 4's nails): a
+// thin cream line just inside the edge and a nail in each corner. Added once,
+// before the contents; the line is see-through so it works on the red sign too.
+#ifndef PANEL_INSET
+#define PANEL_INSET 3
 #endif
+#ifndef NAIL_INSET
+#define NAIL_INSET 5
+#endif
+static const int kPanelInset = PANEL_INSET, kNailInset = NAIL_INSET;
 static lv_obj_t* bareChild(lv_obj_t* parent) {
   lv_obj_t* d = lv_obj_create(parent);
   lv_obj_remove_style_all(d);
@@ -573,38 +579,20 @@ static lv_obj_t* bareChild(lv_obj_t* parent) {
   lv_obj_clear_flag(d, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
   return d;
 }
-static void decorLine(lv_obj_t* o, int inset, int width, lv_color_t c, lv_opa_t opa, lv_border_side_t side,
-                      int radius) {
-  lv_obj_t* holder = o;
-  if (inset) {
-    holder = bareChild(o);
-    lv_obj_set_style_pad_all(holder, inset, 0);
-  }
-  lv_obj_t* d = bareChild(holder);
-  lv_obj_set_style_border_width(d, width, 0);
-  lv_obj_set_style_border_color(d, c, 0);
-  lv_obj_set_style_border_opa(d, opa, 0);
-  lv_obj_set_style_border_side(d, side, 0);
-  lv_obj_set_style_radius(d, radius, 0);
-}
 static void addDepth(lv_obj_t* o) {
-  const lv_color_t black = lv_color_hex(0x000000);
-#if PANEL_STYLE == 1 || PANEL_STYLE == 4  // raised: a lit top edge and a shaded bottom edge
-  decorLine(o, 0, 3, kWhite, LV_OPA_40, (lv_border_side_t)(LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_LEFT), 4);
-  decorLine(o, 0, 3, black, LV_OPA_50, (lv_border_side_t)(LV_BORDER_SIDE_BOTTOM | LV_BORDER_SIDE_RIGHT), 4);
-#elif PANEL_STYLE == 2  // framed: a lighter frame round a recessed middle
-  decorLine(o, 0, 5, kWhite, LV_OPA_30, LV_BORDER_SIDE_FULL, 4);
-  decorLine(o, 5, 2, black, LV_OPA_50, LV_BORDER_SIDE_FULL, 2);
-#elif PANEL_STYLE == 3  // a cream line just inside the edge
-  decorLine(o, 3, 2, kCream, LV_OPA_80, LV_BORDER_SIDE_FULL, 4);
-#endif
-#if PANEL_STYLE == 4  // and a nail in each corner
+  lv_obj_t* holder = bareChild(o);  // its padding insets the line
+  lv_obj_set_style_pad_all(holder, kPanelInset, 0);
+  lv_obj_t* line = bareChild(holder);
+  lv_obj_set_style_border_width(line, 1, 0);
+  lv_obj_set_style_border_color(line, kCream, 0);
+  lv_obj_set_style_border_opa(line, LV_OPA_80, 0);
+  lv_obj_set_style_radius(line, 4, 0);
   const lv_align_t corner[4] = {LV_ALIGN_TOP_LEFT, LV_ALIGN_TOP_RIGHT, LV_ALIGN_BOTTOM_LEFT, LV_ALIGN_BOTTOM_RIGHT};
   for (int i = 0; i < 4; i++) {
     lv_obj_t* n = lv_obj_create(o);
     lv_obj_remove_style_all(n);
-    lv_obj_set_size(n, 6, 6);
-    lv_obj_align(n, corner[i], (i & 1) ? -4 : 4, (i >> 1) ? -4 : 4);
+    lv_obj_set_size(n, 5, 5);
+    lv_obj_align(n, corner[i], (i & 1) ? -kNailInset : kNailInset, (i >> 1) ? -kNailInset : kNailInset);
     lv_obj_set_style_radius(n, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(n, lv_color_hex(0xE2DCD0), 0);
     lv_obj_set_style_bg_grad_color(n, lv_color_hex(0x8C8478), 0);
@@ -613,7 +601,6 @@ static void addDepth(lv_obj_t* o) {
     lv_obj_set_style_border_width(n, 1, 0);
     lv_obj_set_style_border_color(n, kWoodEdge, 0);
   }
-#endif
 }
 
 // A wooden board for a page's values; children align inside it.
