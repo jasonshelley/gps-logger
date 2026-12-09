@@ -34,9 +34,8 @@ flutter:
     # The logger firmware this build carries (firmware.json says which).
     # Only release builds from GitHub Actions include firmware.bin.
     - assets/firmware/
-    # The sample trips ("Add sample trips") are the test fixtures.
-    - test/fixtures/gps20261108.csv
-    - test/fixtures/gps20261110.csv
+    # The sample trip ("Add sample trips"), from tools/make_bemm_sample.py.
+    - assets/samples/
     # The logger's lake pictures (tools/convert_backgrounds.py) and the award
     # coins' symbols (tools/make_coins.py), for the cabin look (lib/ui/cabin.dart).
     - assets/backgrounds/

@@ -183,7 +183,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadSamples() async {
     final messenger = ScaffoldMessenger.of(context);
     final n = await loadSampleTrips(_repo);
-    messenger.showSnackBar(SnackBar(content: Text(n > 0 ? 'Added $n sample trips' : 'Sample trips are already here')));
+    messenger.showSnackBar(SnackBar(content: Text(n > 0 ? 'Added the Bemm River sample trip' : 'The sample trip is already here')));
   }
 
   Future<void> _removeSamples() async {
