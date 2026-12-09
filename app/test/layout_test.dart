@@ -9,6 +9,7 @@ import 'package:catch_log/ui/catch_card.dart';
 import 'package:catch_log/ui/anglers_screen.dart';
 import 'package:catch_log/ui/home_screen.dart';
 import 'package:catch_log/ui/meter_cards.dart';
+import 'package:catch_log/ui/settings_screen.dart';
 import 'package:catch_log/ui/sync_screen.dart';
 import 'package:catch_log/ui/theme.dart';
 import 'package:catch_log/ui/trip_screen.dart';
@@ -335,6 +336,11 @@ void main() {
       expect(find.text('Anglers on the buttons'), findsOneWidget);
       expect(find.text('Demo'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'settings');
+      // At large font sizes it's below the fold.
+      await tester.scrollUntilVisible(find.text('Start fresh'), 150,
+          scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
+      await tester.pump();
+      expect(_overflows(tester), isEmpty, reason: 'settings, scrolled');
       await tester.tap(find.text('Start fresh'));
       await settle();
       expect(find.text('Start fresh?'), findsOneWidget);
