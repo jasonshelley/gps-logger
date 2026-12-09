@@ -657,6 +657,8 @@ static daypart::Part partNow() {
   return daypart::at(clk::now(), s_sunLat, s_sunLon);
 }
 
+static void placeSceneFx(uint32_t t);
+
 static void buildScenes(int cardW, int cardH) {
   s_scene = true;
   s_part = partNow();
@@ -730,6 +732,10 @@ static void buildScenes(int cardW, int cardH) {
       if (d) lv_obj_add_flag(s_digit[i][d], LV_OBJ_FLAG_HIDDEN);
     }
   }
+  // Put the streaks and ripples in place now: until the first frame of motion
+  // they'd sit at their default size, and a dimmed screen has no motion, so a
+  // ripple showed as a big white ring over the top half.
+  placeSceneFx(s_animMs);
 }
 
 // Shows angler 'i''s awards as coins: the latest that fit, oldest at the bottom
