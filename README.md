@@ -128,13 +128,7 @@ The logger never waits for a computer. It boots and logs the same with or withou
 
 ### Logging mode
 
-The logger reads the GPS and writes a track point:
-
-- every 5 s while moving
-- every 60 s otherwise
-- only when HDOP is 5 or less
-
-"Moving" means the movement rule in [docs/metrics.md](docs/metrics.md) confirmed a move in the last 2 minutes: the position stayed at least max(25 m, 30 m × HDOP) from where it was for 30 s. The point that completes a move is always logged. GPS speed isn't used, because it reads several km/h when the logger is sitting still indoors. So a logger left on a desk writes one point a minute, however much its position wanders.
+The logger reads the GPS and writes every fix it sends, about one a second, exactly as it came, whatever its HDOP. Noise (under a roof, say) is left to the rules that read the track: the movement rule, the home fence and the base in [docs/metrics.md](docs/metrics.md).
 
 Each catch button belongs to an angler: button 1 (green) is the first angler, button 2 (yellow) the second (see [Anglers](#anglers)). On the screen each angler's name and catch banner are in their button's colour, so they match the membrane switch whatever colour the app gives that person (`ANGLER_BUTTON_COLOURS` in `config.h`).
 
@@ -273,7 +267,7 @@ src/lvgl_port.*         LVGL display glue
 src/ui.*                logger and transfer screens
 src/gps.*               UART1 + TinyGPSPlusPlus, fix filter, lock/comms state
 src/clock.*             system clock from GPS, Sydney local time
-src/track_logger.*      log rule; track, events and power rows; safe shutdown
+src/track_logger.*      track, events and power rows; safe shutdown
 src/datalog.*           data streams: per-stream daily files, row-at-a-time writes, boot number
 src/rowcheck.*          stream file paths and the per-row check (pure, unit tested)
 src/migrate.*           one-off copy of the old gps*.csv logs into the streams

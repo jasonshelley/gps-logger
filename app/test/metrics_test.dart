@@ -88,11 +88,11 @@ void main() {
       expect(all.catchesByAngler, {'Jase': 1, 'Matt': 1});
     });
 
-    test('the trip list thumbnails draw the route without the jitter', () async {
+    test('the trip list thumbnails draw every point as logged', () async {
       final trips = await repo.trips();
       final desk = trips.firstWhere((t) => t.stats.start.day == 11);
       final moving = trips.firstWhere((t) => t.stats.start.day == 8);
-      expect(await repo.routePreview(desk), hasLength(1)); // a dot
+      expect((await repo.routePreview(desk)).length, greaterThan(20)); // the desk jitter, as logged
       final route = await repo.routePreview(moving);
       expect(route.length, greaterThan(20));
       expect(route.length, lessThanOrEqualTo(91));
@@ -124,36 +124,18 @@ void main() {
       return d;
     }
 
-    test('a stationary logger draws as a dot, not a scribble', () {
+    test('the map draws every point as logged, noise and all', () {
       final log = _parse(_desk);
-      expect(drawnM(log.points), greaterThan(3000)); // the jitter, as logged
-      final track = displayTrack(log.points);
-      expect(track, hasLength(log.points.length));
-      expect(drawnM(track), 0);
-      // One dot per stretch of logging: the file has a 30-minute gap.
-      expect({for (final p in track) (p.lat, p.lon)}, hasLength(2));
-      // The logger's speed reading jitters too (up to 5.2 km/h here), but
-      // the map shades it all as stopped, and there's no max speed.
-      expect(log.points.map((p) => p.speedKmh!).reduce((a, b) => a > b ? a : b), greaterThan(5));
-      expect(track.every((p) => p.speedKmh == 0), isTrue);
-      expect(computeTripStats(log.points, const []).maxSpeedKmh, isNull);
+      final trip = TripData(Trip(1, computeTripStats(log.points, const [])), log.points, const []);
+      expect(trip.track, same(log.points));
+      expect(drawnM(trip.track), greaterThan(3000)); // the desk jitter, as logged
     });
 
-    test('a moving boat draws close to its true 6831 m', () {
-      final log = _parse(_moving);
-      expect(drawnM(log.points), greaterThan(8000)); // with the jitter at the stops
-      final track = displayTrack(log.points);
-      expect(track, hasLength(log.points.length)); // nothing has HDOP over 5
-      expect(drawnM(track), closeTo(6831, 6831 * 0.02));
-      // Times are untouched, so the replay keeps its pace.
-      expect([for (final p in track) p.t], [for (final p in log.points) p.t]);
-    });
-
-    test('points with a poor fix are left off the map', () {
-      TrackPoint at(int s, double lat, double hdop) =>
-          TrackPoint(time: DateTime.utc(2026, 11, 8).add(Duration(seconds: s)), lat: lat, lon: 151.2, hdop: hdop);
-      final track = displayTrack([at(0, -33.8, 1), at(10, -33.0, 25.5), at(20, -33.8, 1)]);
-      expect([for (final p in track) p.t ~/ 1000 % 60], [0, 20]);
+    test('max speed is the highest plausible reading as logged', () {
+      TrackPoint at(int s, double kmh, double hdop) => TrackPoint(
+          time: DateTime.utc(2026, 11, 8).add(Duration(seconds: s)), lat: -33.8, lon: 151.2, speedKmh: kmh, hdop: hdop);
+      final stats = computeTripStats([at(0, 3, 1), at(1, 9, 25.5), at(2, 500, 1)], const []);
+      expect(stats.maxSpeedKmh, 9);
     });
   });
 }

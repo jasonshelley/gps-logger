@@ -175,13 +175,7 @@ The top of the home screen works like a car's trip meter. It shows catches per a
 - **Contrast:** the route has a dark outline (`#0f172a`, 85% opacity) under the speed colours, and each catch pin sits on a dark ring, so they stand out on blue water and light land without dimming the map. The trip screen uses dark status bar icons over the map in both themes.
 - **Satellite imagery:** there's none. EOX Sentinel-2 cloudless needs no key and allows personal, non-commercial use with attribution (CC BY-NC-SA 4.0). But it's 10 m imagery, and water at fishing zooms is near-black, so it wasn't added. Esri World Imagery is sharper, but Esri's terms for keyless use weren't confirmed, and a key can't go in this public repo.
 - **Route:** short GeoJSON line features coloured by speed, from indigo when drifting to yellow when flat out. Each feature carries its end time.
-- **Jitter:** the map and the replay draw `displayTrack()` from [move_meter.dart](../app/lib/core/move_meter.dart), not the raw points.
-  - Points the movement rule ignores (HDOP over 5) are left out.
-  - Points that never became a confirmed move are pinned to where the boat sat, with a speed of 0.
-  - So a stop is drawn as a dot in the slowest colour, not a scribble, and the boat marker sits still.
-  - Points that turn out to be part of a move keep their own positions, so the line still follows the boat. On `moving-noisy.csv` the drawn line is 6885 m (true 6831 m), where the raw points make 8178 m.
-  - The trip list thumbnails draw the same track. A trip that never moved is a dot.
-  - The GPX export keeps every point as logged.
+- **Points as logged:** the map, the replay, the trip list thumbnails and the GPX export all use every point as the logger wrote it, noise and all (decided 2026-12-09). Nothing is pinned, smoothed or left out, so a stop under cover shows as the scribble the GPS really gave. Max speed is the highest logged reading up to 120 km/h.
 - **Catch pins:** circles in each angler's colour: Jase orange, Matt fuchsia. Tapping a pin scrolls the sheet to that catch.
 - **Replay:** a layer filter (`t <= now`) reveals the route and the pins as time passes, over a faded copy of the whole route. A boat marker moves along the route, interpolated between points. Each frame changes only filters and one point, so no route geometry is re-sent. Playback speed defaults to about 40 s for the whole trip and can be changed from 30× to 1200×. A banner and a haptic tap mark each catch.
 
@@ -219,7 +213,7 @@ On 2026-11-11, on a Galaxy S21 (SM-G991B, Android 15), with the logger on COM3 i
 
 ## What's next
 
-- **Real trips.** Real files need a day on the water: long transfers (about 0.5 MB, 30–100 s), many catches, photos and conditions.
+- **Real trips.** Real files need a day on the water: long transfers (about 2 MB, 2–6 min), many catches, photos and conditions.
 - **Catch details.** Species, length, kept or released, and notes, as the proposal describes.
 - **Offline map packs** for the usual water. MapLibre supports offline regions.
 - **Tides.** These need a licensed source (see the proposal's risks).

@@ -31,8 +31,8 @@ class TripData {
   final List<TrackPoint> points;
   final List<StoredCatch> catches;
 
-  /// The route to draw and replay: jitter pinned, poor fixes left out.
-  late final List<TrackPoint> track = displayTrack(points);
+  /// The route to draw and replay: every point as logged, noise and all.
+  List<TrackPoint> get track => points;
 }
 
 /// A catch as stored, with its database id (used to key photos and conditions).
@@ -298,18 +298,16 @@ class Repository {
   final _previewCache = <String, List<(double, double)>>{};
 
   /// Up to [maxPoints] evenly spaced route points, for the list thumbnails:
-  /// the route as the map draws it, so jitter isn't scaled up into a line.
-  /// A trip that never moved gives a single point.
+  /// the route as the map draws it, every point as logged.
   Future<List<(double, double)>> routePreview(Trip t, {int maxPoints = 90}) async {
     final key = '${t.id}-${t.stats.endMs}-${t.stats.pointCount}';
     final hit = _previewCache[key];
     if (hit != null) return hit;
-    final track = displayTrack(await _pointsBetween(t.stats.startMs, t.stats.endMs));
+    final track = await _pointsBetween(t.stats.startMs, t.stats.endMs);
     final pts = <(double, double)>[];
     for (final p in track) {
       if (pts.isEmpty || pts.last != (p.lat, p.lon)) pts.add((p.lat, p.lon));
     }
-    if (t.stats.distanceM == 0 && pts.length > 1) pts.removeRange(1, pts.length);
     final step = (pts.length / maxPoints).ceil().clamp(1, 1 << 30);
     final out = <(double, double)>[
       for (var i = 0; i < pts.length; i += step) pts[i],

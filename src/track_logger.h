@@ -17,7 +17,7 @@ namespace tracklog {
 // Logs the boot event and starts the first trip. Call after datalog::begin().
 void begin(const char* mode);
 
-// Call on every new location in Logging mode. Logs a track point when the log rule says so.
+// Call on every new location in Logging mode. Logs it as a track point, whatever its HDOP.
 void onLocation(const GoodFix& fix, uint32_t nowMs);
 
 // Logs a catch for the person on button 'button' (0-based). Returns false if
