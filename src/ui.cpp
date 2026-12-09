@@ -512,13 +512,17 @@ static void upper(const char* in, char* out, size_t len) {
 // materials, each with one job: wood (the top bar, boards, planks and signs, with
 // cream writing) and cream (name tags, coins and page titles, with brown writing).
 // Everything solid has a hard shadow under it. Red is kept for "not saved".
-static const lv_color_t kWood = lv_color_hex(0x8A5A34);        // boards' top
-static const lv_color_t kWoodDark = lv_color_hex(0x6B4226);    // boards' bottom, the top bar
-static const lv_color_t kWoodEdge = lv_color_hex(0x3B2313);
-static const lv_color_t kWoodShadow = lv_color_hex(0x2A180C);
+// The wood is honey planks, a pixel-art tile (tools/make_wood.py; Jason picked
+// it 2026-12-10 over a plain brown gradient).
+static const lv_color_t kWood = lv_color_hex(0xB87D45);        // under the tile
+static const lv_color_t kWoodEdge = lv_color_hex(0x4A2A12);
+static const lv_color_t kWoodShadow = lv_color_hex(0x2A170A);
+extern "C" const lv_img_dsc_t wood_tile;
+// Writing on the planks is dark, burnt into the wood: cream didn't read on honey.
+static const lv_color_t kWoodInk = lv_color_hex(0x2A1405);
+static const lv_color_t kWoodCaption = lv_color_hex(0x40200A);
 static const lv_color_t kCream = lv_color_hex(0xFBECCB);
 static const lv_color_t kBrown = lv_color_hex(0x4A2C17);       // on cream
-static const lv_color_t kCaption = lv_color_hex(0xF3D9A4);     // small captions on wood
 // The top bar, the tags' edges and the award coins (2026-12-10, after the Awards
 // page rethink): night navy and gold, no brown.
 static const lv_color_t kNavy = lv_color_hex(0x15233A);       // the top bar
@@ -555,8 +559,9 @@ static lv_obj_t* makeSolid(lv_obj_t* parent, lv_coord_t w, lv_coord_t h, lv_coor
 // Wood: lighter at the top, with a dark edge.
 static void styleWood(lv_obj_t* o, int border = 2) {
   lv_obj_set_style_bg_color(o, kWood, 0);
-  lv_obj_set_style_bg_grad_color(o, kWoodDark, 0);
-  lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_VER, 0);
+  lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_NONE, 0);
+  lv_obj_set_style_bg_img_src(o, &wood_tile, 0);
+  lv_obj_set_style_bg_img_tiled(o, true, 0);
   lv_obj_set_style_border_width(o, border, 0);
   lv_obj_set_style_border_color(o, kWoodEdge, 0);
 }
@@ -1178,25 +1183,25 @@ static void buildBoard() {
   for (int i = 0; i < n; i++) {
     BoardRow& r = s_row[i];
     r.box = makeWindow(s_boardRows, kBoxX, kContentTop + i * (h + kGap), kBoxW, h);
-    r.rank = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, 4, "1ST", kCream);
+    r.rank = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, 4, "1ST", kWoodInk);
     // The name in a cream tag, as on Catches; the fish to its right.
     r.pill = makeTag(r.box, &font_fredoka_12, "", &r.name, &r.dot, 18);
     lv_obj_align(r.pill, LV_ALIGN_TOP_LEFT, 40, 3);
     lv_label_set_long_mode(r.name, LV_LABEL_LONG_DOT);
     lv_obj_set_style_max_width(r.name, kBoxW - 110, 0);
-    r.fish = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, 6, "", kCaption);
+    r.fish = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, 6, "", kWoodCaption);
     if (s_boardCompact) {
       // One line under the pill: the fish on the left, the latest award on the right.
-      r.points = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, kBoardPtsY - 3, "0", kCream);
-      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, kBoardPtsY, "FISH", kCaption);
-      r.award = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, kBoardPtsY, "", kCream);
+      r.points = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, kBoardPtsY - 3, "0", kWoodInk);
+      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, kBoardPtsY, "FISH", kWoodCaption);
+      r.award = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, kBoardPtsY, "", kWoodInk);
       lv_label_set_long_mode(r.award, LV_LABEL_LONG_DOT);
       lv_obj_set_size(r.award, kBoxW - 80, lineH);
       lv_obj_set_style_text_align(r.award, LV_TEXT_ALIGN_RIGHT, 0);
     } else {
       // The fish in outlined digits, then the latest three awards.
       r.digits = makeDigitRow(r.box, LV_ALIGN_TOP_LEFT, 4, kBoardDigitsY);
-      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, kBoardDigitsY + 28, "FISH", kCaption);
+      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, kBoardDigitsY + 28, "FISH", kWoodCaption);
       int y0 = kBoardDigitsY + digit_small[0]->header.h - 2;
       for (int k = 0; k < 3; k++) {
         r.coin[k] = lv_img_create(r.box);
@@ -1266,7 +1271,7 @@ static void buildLogger() {
     styleWood(s_sign);
     s_signTitle = makeRaisedLabel(s_sign, &font_fredoka_24, LV_ALIGN_TOP_MID, 0, 2, "CATCH!", &s_signTitleBack);
     s_signDigits = makeDigitRow(s_sign, LV_ALIGN_TOP_MID, 0, 32);
-    s_signNote = makeLabel(s_sign, &font_fredoka_12, LV_ALIGN_BOTTOM_MID, 0, -5, "", kCream);
+    s_signNote = makeLabel(s_sign, &font_fredoka_12, LV_ALIGN_BOTTOM_MID, 0, -5, "", kWoodInk);
     lv_obj_set_width(s_signNote, kSignW - 4);
     lv_obj_set_style_text_align(s_signNote, LV_TEXT_ALIGN_CENTER, 0);
     // An award: the big coin (a cream circle with a brown edge and the symbol), its
@@ -1279,10 +1284,10 @@ static void buildLogger() {
     s_signCoinSym = lv_img_create(face);
     lv_img_set_src(s_signCoinSym, coin_symbol[0]);
     lv_obj_center(s_signCoinSym);
-    s_signAwardName = makeLabel(s_sign, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 58, 36, "", kCream);
+    s_signAwardName = makeLabel(s_sign, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 58, 36, "", kWoodInk);
     lv_label_set_long_mode(s_signAwardName, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_signAwardName, kSignW - 4 - 58 - 2);
-    s_signAwardPts = makeLabel(s_sign, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 58, 56, "", kCaption);
+    s_signAwardPts = makeLabel(s_sign, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 58, 56, "", kWoodCaption);
     lv_label_set_long_mode(s_signAwardPts, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_signAwardPts, kSignW - 4 - 58 - 2);
     for (int i = 0; i < kSignDots; i++) {
@@ -1318,18 +1323,18 @@ static void buildLogger() {
     int y = kContentTop;
     lv_obj_t* nights = makeWindow(s_away, kBoxX, y, kBoxW, 86);
     s_awayNights = makeDigitRow(nights, LV_ALIGN_TOP_MID, 0, 2);
-    s_awayHere = makeLabel(nights, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 50, "NIGHTS HERE", kCaption);
-    s_awaySince = makeLabel(nights, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 64, "", kCream);
+    s_awayHere = makeLabel(nights, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 50, "NIGHTS HERE", kWoodCaption);
+    s_awaySince = makeLabel(nights, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 64, "", kWoodInk);
     y += 86 + 6;
     lv_obj_t* fish = makeWindow(s_away, kBoxX, y, kBoxW, kContentBottom - y);
-    makeLabel(fish, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "FISH THIS TRIP", kCaption);
+    makeLabel(fish, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "FISH THIS TRIP", kWoodCaption);
     for (int i = 0; i < MAX_ANGLERS; i++) {
       int ry = 24 + i * 30;
       s_awayTag[i] = makeTag(fish, &font_fredoka_12, "", &s_awayName[i], &s_awayDot[i], 20);
       lv_obj_align(s_awayTag[i], LV_ALIGN_TOP_LEFT, 6, ry);
       lv_label_set_long_mode(s_awayName[i], LV_LABEL_LONG_DOT);
       lv_obj_set_style_max_width(s_awayName[i], kBoxW - 70, 0);
-      s_awayFish[i] = makeLabel(fish, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8, ry - 3, "0", kCream);
+      s_awayFish[i] = makeLabel(fish, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8, ry - 3, "0", kWoodInk);
     }
   }
   lv_obj_add_flag(s_away, LV_OBJ_FLAG_HIDDEN);
@@ -1353,26 +1358,26 @@ static void buildLogger() {
     lv_label_set_text(s_tripDistance, "0");
     s_tripUnit = lv_label_create(dist);
     lv_obj_set_style_text_font(s_tripUnit, &font_fredoka_20, 0);
-    lv_obj_set_style_text_color(s_tripUnit, kCaption, 0);
+    lv_obj_set_style_text_color(s_tripUnit, kWoodCaption, 0);
     lv_obj_set_style_translate_y(s_tripUnit, 2, 0);  // down to the big digits' baseline
     lv_label_set_text(s_tripUnit, "M");
-    s_tripWater = makeLabel(trip, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 44, "", kCaption);
+    s_tripWater = makeLabel(trip, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 44, "", kWoodCaption);
     y += 66 + 6;
     lv_obj_t* moving = makeWindow(s_tripPanel, kBoxX, y, kBoxW, 66);
-    s_speedLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 4, "--", kCream);
-    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 28, "KM/H", kCaption);
-    s_courseLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 44, "--", kCream);
-    s_satsLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 4, "--", kCream);
-    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 28, "SATS", kCaption);
-    s_hdopLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 44, "--", kCream);
+    s_speedLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 4, "--", kWoodInk);
+    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 28, "KM/H", kWoodCaption);
+    s_courseLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 44, "--", kWoodInk);
+    s_satsLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 4, "--", kWoodInk);
+    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 28, "SATS", kWoodCaption);
+    s_hdopLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 44, "--", kWoodInk);
     y += 66 + 6;
     lv_obj_t* batt = makeWindow(s_tripPanel, kBoxX, y, kBoxW, kContentBottom - y);
-    makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "BATTERY", kCaption);
+    makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "BATTERY", kWoodCaption);
     s_tripBatt = makePixelBatt(batt, 10, 21, 64, 30);
     // The percentage with a black drop shadow, like the digits.
     s_battShadow = makeLabel(batt, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8 + 2, 23 + 2, "--", lv_color_black());
     s_battLabel = makeLabel(batt, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8, 23, "--");
-    s_battLeft = makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 56, "");
+    s_battLeft = makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 56, "", kWoodInk);
   }
   lv_obj_add_flag(s_tripPanel, LV_OBJ_FLAG_HIDDEN);
 
@@ -1391,10 +1396,10 @@ static void buildLogger() {
   const int rowH = (kContentBottom - kContentTop - 8) / kDetailRows;
   for (int i = 0; i < kDetailRows; i++) {
     int y = 3 + i * rowH;
-    makeLabel(win, &font_fredoka_12, LV_ALIGN_TOP_LEFT, kMargin, y, kCaptions[i], kCaption);
+    makeLabel(win, &font_fredoka_12, LV_ALIGN_TOP_LEFT, kMargin, y, kCaptions[i], kWoodCaption);
     lv_coord_t capW = lv_txt_get_width(kCaptions[i], strlen(kCaptions[i]), &font_fredoka_12, 0,
                                        LV_TEXT_FLAG_NONE);
-    lv_obj_t* v = makeLabel(win, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -kMargin, y, "--", kCream);
+    lv_obj_t* v = makeLabel(win, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -kMargin, y, "--", kWoodInk);
     lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
     lv_obj_set_width(v, rowWidth - capW - kGap);
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
@@ -1720,7 +1725,7 @@ static void refreshBoard() {
         if (kind >= 0 && lv_img_get_src(r.coin[j]) != coin_small[kind]) lv_img_set_src(r.coin[j], coin_small[kind]);
         lv_obj_set_style_img_opa(r.coin[j], j == 0 ? LV_OPA_COVER : LV_OPA_60, 0);
         lv_obj_set_x(r.recent[j], kind < 0 ? 6 : 23);
-        setTextColour(r.recent[j], kind < 0 || j > 0 ? kCaption : kCream);
+        setTextColour(r.recent[j], kind < 0 || j > 0 ? kWoodCaption : kWoodInk);
       }
     }
   }
@@ -1833,7 +1838,7 @@ void refreshLogger(uint32_t nowMs, bool) {
     else snprintf(buf, sizeof(buf), "%s%.1fH LEFT", tilde, h);
   }
   setText(s_battLeft, buf);
-  setTextColour(s_battLeft, battColour);
+  setTextColour(s_battLeft, battColour.full == kWhite.full ? kWoodInk : battColour);
 
   // The scene follows the part of the day: check once a minute, from the last fix.
   if (comms && gps.location.isValid()) {
@@ -1892,9 +1897,9 @@ void refreshLogger(uint32_t nowMs, bool) {
   if (hdopKnown) snprintf(buf, sizeof(buf), "HDOP %.1f", hdop);
   else snprintf(buf, sizeof(buf), "HDOP --");
   setText(s_hdopLabel, buf);
-  lv_color_t hdopColour = kCream;
-  if (hdopKnown && hdop > MAX_HDOP) hdopColour = palette(LV_PALETTE_ORANGE);
-  else if (hdopKnown && hdop <= 2) hdopColour = palette(LV_PALETTE_GREEN);
+  lv_color_t hdopColour = kWoodInk;  // on wood: dark shades that read on the planks
+  if (hdopKnown && hdop > MAX_HDOP) hdopColour = lv_color_hex(0xA33A00);
+  else if (hdopKnown && hdop <= 2) hdopColour = lv_color_hex(0x1B5E20);
   setTextColour(s_hdopLabel, hdopColour);
 
   if (s_bannerUntil && (int32_t)(nowMs - s_bannerUntil) >= 0) {
@@ -1973,7 +1978,7 @@ static void showBannerAward(int i) {
 static void setSignRed(bool red) {
   if (red) {
     lv_obj_set_style_bg_color(s_sign, kRed, 0);
-    lv_obj_set_style_bg_grad_dir(s_sign, LV_GRAD_DIR_NONE, 0);
+    lv_obj_set_style_bg_img_src(s_sign, nullptr, 0);
     lv_obj_set_style_border_color(s_sign, kRedEdge, 0);
     lv_obj_set_style_bg_color(s_signOuter, kRedShadow, 0);
   } else {
@@ -1982,7 +1987,7 @@ static void setSignRed(bool red) {
   }
   setTextColour(s_signTitle, red ? kWhite : kCream);
   setTextColour(s_signTitleBack, red ? kRedEdge : kWoodShadow);
-  setTextColour(s_signNote, red ? kWhite : kCream);
+  setTextColour(s_signNote, red ? kWhite : kWoodInk);
 }
 
 // The sign's two faces: the count and a note, or an award.
