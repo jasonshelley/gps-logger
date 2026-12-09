@@ -133,3 +133,4 @@ Built 2026-12-09 for the light theme (`app/lib/ui/cabin.dart` for the shared pie
 | 2026-12-09 | Scores, Boat, Trip, Details: wooden boards, cream title tag, cream-and-wood page dots; navy, gold and pale blue retired | `design/explorations/2026-12-09-other-pages/` (B) |
 | 2026-12-09 | Don'ts: toy box, office app, gamer neon, cute mascot, gloomy; slot machine is the only one he'd consider | `design/explorations/2026-12-09-dislikes/` |
 | 2026-12-09 | Points on a wooden plank, name tags stay cream (B3), kept over all-wood, all-cream and no-box versions | `design/explorations/2026-12-09-badge-layout/` (B3), `design/explorations/2026-12-09-fewer-pieces/` |
+| 2026-12-09 | New catch backgrounds Jason made in Gemini: green gum-tree creek on top, yellow sandy estuary below, a thin dark line between (no jetty); replaces the pine-lake pictures and the evening options A/B/C | `assets/backgrounds/`, `tools/convert_backgrounds.py` |
