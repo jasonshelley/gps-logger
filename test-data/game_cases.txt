@@ -1,104 +1,133 @@
-# Shared cases for the fishing game's achievements (docs/game.md).
+# Shared cases for the fishing game's awards (docs/game.md).
 # Run by the firmware tests (test/test_game) and the app tests
-# (app/test/game_test.dart), so both score a trip the same way.
+# (app/test/game_test.dart), so both score a session the same way.
 #
 #   case <name>
-#   trip anglers=<n> base=<utc> start=<minutes|-> home=<0|1> over=<0|1>
-#   c <minutes|-> <angler> [u] [fix <lat> <lon>]     one catch; minutes after base,
-#                                                    '-' = no clock; u = undone
-#   expect <Kind>:<angler>@<catch index|end> ...     in order, or "expect none"
+#   session anglers=<n> over=<0|1>
+#   c <angler> [u] [d <drift>] [fix <lat> <lon>]   one catch, in press order;
+#                                                 u = undone; drift 0 if not given
+#                                                 (so catches without one share a drift)
+#   expect <Kind>:<angler>@<catch index|end> ...   in order, or "expect none"
 #   end
 #
-# base 1765072800 is 13:00 AEDT on 7 Dec 2025 (daytime in Sydney);
-# base 1765097940 is about sunset (19:59 AEDT) that day.
+# Positions are on Sydenham Inlet. 0.005 degrees of latitude is about 556 m,
+# 0.004 about 445 m.
 
-case first blood
-trip anglers=2 base=1765072800 start=- home=0 over=0
-c 0 0
-expect FirstBlood:0@0
-end
-
-case hat trick, too slow for a hot streak
-trip anglers=2 base=1765072800 start=- home=0 over=0
-c 0 0
-c 30 0
-c 60 0
-expect FirstBlood:0@0 HatTrick:0@2
-end
-
-case 3 fish in 16 min is too slow for a hot streak
-trip anglers=2 base=1765072800 start=- home=0 over=0
-c 0 0
-c 8 0
-c 16 0
-expect FirstBlood:0@0 HatTrick:0@2
-end
-
-case double hookup and hot streak (3 in exactly 15 min)
-trip anglers=2 base=1765072800 start=- home=0 over=0
-c 0 0
-c 5 1
-c 8 0
-c 15 0
-expect FirstBlood:0@0 DoubleHookup:1@1 DoubleHookup:0@1 HotStreak:0@3
-end
-
-case an undo takes back first blood
-trip anglers=2 base=1765072800 start=- home=0 over=0
-c 0 0 u
-c 10 1
-expect FirstBlood:1@1
-end
-
-case drought breaker counts from the trip start
-trip anglers=2 base=1765072800 start=0 home=0 over=0
-c 70 0
-c 100 1
-expect FirstBlood:0@0 DroughtBreaker:0@0
-end
-
-case a trip from home
-trip anglers=2 base=1765072800 start=0 home=1 over=0
-c 10 0
-c 40 1
-expect FirstBlood:0@0
-end
-
-case a fish at sunset earns nothing extra, night owl later
-trip anglers=2 base=1765097940 start=- home=0 over=0
-c 0 0 fix -33.87 151.21
-c 120 1 fix -33.87 151.21
-expect FirstBlood:0@0 NightOwl:1@1 DroughtBreaker:1@1
-end
-
-case hat tricks, then the win and last cast at the end of the trip
-trip anglers=2 base=1765072800 start=- home=0 over=1
-c 0 1
-c 30 1
-c 60 1
-c 90 0
-c 120 0
-c 150 0
-c 180 0
-expect FirstBlood:1@0 HatTrick:1@2 HatTrick:0@5 SessionWinner:0@end LastCast:0@end
-end
-
-case no clock: only the order counts
-trip anglers=2 base=1765072800 start=- home=0 over=0
-c - 0
-c - 1
-c - 0
-expect FirstBlood:0@0
-end
-
-case a tied trip shares the win
-trip anglers=2 base=1765072800 start=- home=0 over=1
-c 0 0
-c 30 1
-expect FirstBlood:0@0 SessionWinner:0@end SessionWinner:1@end LastCast:1@end
-end
-
-case no catches, no awards
-trip anglers=2 base=1765072800 start=0 home=1 over=1
+case catches alone earn nothing
+session anglers=2 over=0
+c 0
+c 1
 expect none
+end
+
+case hot spot: 3 of your fish on one drift
+session anglers=2 over=0
+c 0 d 1
+c 0 d 1
+c 0 d 1
+expect HotSpot:0@2
+end
+
+case 3 fish over two drifts is not a hot spot
+session anglers=2 over=0
+c 0 d 1
+c 0 d 1
+c 0 d 2
+expect none
+end
+
+case a hot spot on each of two drifts, not two on one
+session anglers=2 over=0
+c 0 d 1
+c 0 d 1
+c 0 d 1
+c 0 d 1
+c 0 d 1
+c 0 d 1
+c 0 d 2
+c 0 d 2
+c 0 d 2
+expect HotSpot:0@2 HotSpot:0@8
+end
+
+case hot spot is your own fish: the other angler's don't count toward it
+session anglers=2 over=0
+c 0 d 1
+c 1 d 1
+c 0 d 1
+c 1 d 1
+c 0 d 1
+expect HotSpot:0@4
+end
+
+case an undone catch takes its hot spot back
+session anglers=2 over=0
+c 0 d 1
+c 0 d 1
+c 0 d 1 u
+expect none
+end
+
+case explorer: fish at 3 spots 500 m apart
+session anglers=2 over=0
+c 1 d 1 fix -37.760 148.980
+c 1 d 2 fix -37.761 148.980
+c 1 d 3 fix -37.765 148.980
+c 1 d 4 fix -37.770 148.980
+expect Explorer:1@3
+end
+
+case spots less than 500 m apart don't make an explorer
+session anglers=2 over=0
+c 0 d 1 fix -37.760 148.980
+c 0 d 2 fix -37.764 148.980
+c 0 d 3 fix -37.768 148.980
+expect none
+end
+
+case catches without a fix don't count as spots
+session anglers=2 over=0
+c 0 d 1 fix -37.760 148.980
+c 0 d 2
+c 0 d 3 fix -37.770 148.980
+expect none
+end
+
+case explorer only once a session
+session anglers=2 over=0
+c 0 d 1 fix -37.760 148.980
+c 0 d 2 fix -37.770 148.980
+c 0 d 3 fix -37.780 148.980
+c 0 d 4 fix -37.790 148.980
+expect Explorer:0@2
+end
+
+case session winner when the session ends
+session anglers=2 over=1
+c 0
+c 1
+c 1
+expect SessionWinner:1@end
+end
+
+case a tie shares session winner
+session anglers=2 over=1
+c 0
+c 1
+expect SessionWinner:0@end SessionWinner:1@end
+end
+
+case no fish, no session winner
+session anglers=2 over=1
+c 0 u
+expect none
+end
+
+case buttons past the anglers playing don't count
+session anglers=1 over=1
+c 1 d 1
+c 1 d 1
+c 1 d 1
+c 0
+expect SessionWinner:0@end
 end

@@ -1,19 +1,20 @@
 import '../core/game.dart';
+import '../core/log_csv.dart';
 import 'repository.dart';
 
-/// A trip, or the trips since the trip meter's reset, as the fishing game
-/// (docs/game.md): who's playing, every award, and each angler's points and fish.
-/// Scored with the same rules as the logger, from the catches that stand.
+/// A session, or the sessions since the trip meter's reset, as the fishing game
+/// (docs/game.md): who's playing, every award and each angler's fish. Scored with
+/// the same rules as the logger, from the catches that stand and the track.
+/// There are no points: anglers rank by fish.
 class TripGame {
-  TripGame(this.names, this.awards, this.fish) : points = gameTotals(awards, names.length);
+  TripGame(this.names, this.awards, this.fish);
 
   /// The anglers, in button order (the logger's), then anyone else on the trip.
   final List<String> names;
 
-  /// Every award, in the order earned (trip-end awards last).
+  /// Every award, in the order earned (session-end awards last).
   final List<GameAward> awards;
   final List<int> fish;
-  final List<int> points;
 
   static TripGame empty(List<String> names) => TripGame(names, const [], List.filled(names.length, 0));
 
@@ -29,18 +30,19 @@ class TripGame {
       if (a.catchIndex == index) a,
   ];
 
-  /// The anglers by points, then fish.
-  List<int> get order =>
-      List.generate(names.length, (i) => i)
-        ..sort((a, b) => points[b] != points[a] ? points[b] - points[a] : fish[b] - fish[a]);
+  /// The anglers by fish, then awards.
+  List<int> get order => List.generate(names.length, (i) => i)
+    ..sort((a, b) => fish[b] != fish[a] ? fish[b] - fish[a] : kindsFor(b).length - kindsFor(a).length);
 
-  /// The points winner, or null with no points yet.
+  /// The angler with the most fish, or null with no fish yet or a tie at the top.
   int? get winner {
     final o = order;
-    return o.isEmpty || points[o.first] == 0 ? null : o.first;
+    if (o.isEmpty || fish[o.first] == 0) return null;
+    if (o.length > 1 && fish[o[1]] == fish[o.first]) return null;
+    return o.first;
   }
 
-  /// This game and [other] together (the trip meter, trip by trip), by angler name.
+  /// This game and [other] together (the trip meter, session by session), by angler name.
   TripGame plus(TripGame other) {
     final names = [
       ...this.names,
@@ -63,18 +65,26 @@ class TripGame {
   }
 }
 
-/// Scores [catches] (one trip's, in time order) for [names]. [start] is when the
-/// trip started; [fromHome] whether trips start by leaving home (Early Bird).
-TripGame scoreCatches(List<StoredCatch> catches, List<String> names, {DateTime? start, bool fromHome = false}) {
+/// Scores [catches] (one session's, in time order) for [names], placing each on
+/// its drift from [track] (the session's track points, in time order).
+TripGame scoreCatches(List<StoredCatch> catches, List<String> names, {List<TrackPoint> track = const []}) {
   final all = [
     ...names,
     for (final a in {for (final c in catches) c.angler})
       if (!names.contains(a)) a,
   ];
+  int? s(DateTime? t) => t == null ? null : t.millisecondsSinceEpoch ~/ 1000;
+  final drifts = assignDrifts([for (final p in track) (s(p.time) ?? 0, p.speedKmh)], [for (final c in catches) s(c.time)]);
   final scored = [
-    for (final c in catches) GameCatch(time: c.time, angler: all.indexOf(c.angler), lat: c.event.lat, lon: c.event.lon),
+    for (var i = 0; i < catches.length; i++)
+      GameCatch(
+        angler: all.indexOf(catches[i].angler),
+        lat: catches[i].event.lat,
+        lon: catches[i].event.lon,
+        drift: drifts[i],
+      ),
   ];
-  final awards = scoreTrip(scored, anglers: all.length, start: start, fromHome: fromHome, over: true);
+  final awards = scoreSession(scored, anglers: all.length, over: true);
   final fish = [for (final n in all) catches.where((c) => c.angler == n).length];
   return TripGame(all, awards, fish);
 }

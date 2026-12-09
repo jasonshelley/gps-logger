@@ -417,7 +417,7 @@ class Repository {
     final hit = _games[key];
     if (hit != null) return hit;
     final g = scoreCatches(await _catchesBetween(t.stats.startMs, t.stats.endMs), names,
-        start: t.stats.start, fromHome: fromHome);
+        track: await _pointsBetween(t.stats.startMs, t.stats.endMs));
     return _games[key] = g;
   }
 
@@ -433,7 +433,7 @@ class Repository {
         total = total.plus(await tripGame(t, names, fromHome: fromHome));
       } else {
         total = total.plus(scoreCatches(await _catchesBetween(since, t.stats.endMs), names,
-            start: DateTime.fromMillisecondsSinceEpoch(since, isUtc: true), fromHome: false));
+            track: await _pointsBetween(since, t.stats.endMs)));
       }
     }
     return total;

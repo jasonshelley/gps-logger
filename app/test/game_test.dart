@@ -18,12 +18,10 @@ void main() {
   test('the shared cases score the same as on the logger', () {
     var name = '';
     var catches = <GameCatch>[];
-    var anglers = 2, base = 0;
-    DateTime? start;
-    var fromHome = false, over = false;
+    var anglers = 2;
+    var over = false;
     String? expected;
     var cases = 0;
-    DateTime at(int s) => DateTime.fromMillisecondsSinceEpoch(s * 1000, isUtc: true);
 
     for (final raw in _cases().readAsLinesSync()) {
       final line = raw.trimRight();
@@ -31,27 +29,24 @@ void main() {
         name = line.substring(5);
         catches = [];
         expected = null;
-      } else if (line.startsWith('trip ')) {
-        final kv = {for (final p in line.substring(5).split(' ')) p.split('=')[0]: p.split('=')[1]};
+      } else if (line.startsWith('session ')) {
+        final kv = {for (final p in line.substring(8).split(' ')) p.split('=')[0]: p.split('=')[1]};
         anglers = int.parse(kv['anglers']!);
-        base = int.parse(kv['base']!);
-        start = kv['start'] == '-' ? null : at(base + int.parse(kv['start']!) * 60);
-        fromHome = kv['home'] == '1';
         over = kv['over'] == '1';
       } else if (line.startsWith('c ')) {
         final f = line.split(' ');
-        final fix = f.indexOf('fix');
+        final fix = f.indexOf('fix'), d = f.indexOf('d');
         catches.add(GameCatch(
-          time: f[1] == '-' ? null : at(base + int.parse(f[1]) * 60),
-          angler: int.parse(f[2]),
-          undone: f.length > 3 && f[3] == 'u',
+          angler: int.parse(f[1]),
+          undone: f.contains('u'),
+          drift: d > 0 ? int.parse(f[d + 1]) : 0,
           lat: fix > 0 ? double.parse(f[fix + 1]) : null,
           lon: fix > 0 ? double.parse(f[fix + 2]) : null,
         ));
       } else if (line.startsWith('expect ')) {
         expected = line.substring(7);
       } else if (line == 'end') {
-        final got = scoreTrip(catches, anglers: anglers, start: start, fromHome: fromHome, over: over);
+        final got = scoreSession(catches, anglers: anglers, over: over);
         expect(got.isEmpty ? 'none' : got.join(' '), expected, reason: name);
         cases++;
       }
@@ -59,13 +54,15 @@ void main() {
     expect(cases, greaterThan(5));
   });
 
-  test('totals add up each angler\'s points', () {
-    final t = gameTotals(const [
-      GameAward(GameKind.firstBlood, 0, 0),
-      GameAward(GameKind.doubleHookup, 1, 1),
-      GameAward(GameKind.doubleHookup, 0, 1),
-    ], 2);
-    expect(t, [45, 20]);
+  test('drifts split at a minute of motoring, as on the logger', () {
+    // The logger's test_drifts, as track points and catch times.
+    final track = <(int, double?)>[(1000, 1.2), (1010, 14), (1040, 14), (1050, 0.8), (1100, 16), (1130, 16),
+      (1160, 15), (1170, 1.0)];
+    expect(assignDrifts(track, [990, 1005, 1055, 1175, 1180]), [1, 1, 1, 2, 2]);
+  });
+
+  test('distance: 0.005 degrees of latitude is about 556 m', () {
+    expect(distanceM(-37.760, 148.98, -37.765, 148.98), closeTo(556, 2));
   });
 
   test('the sun matches the logger for Sydney on 7 Dec 2025', () {

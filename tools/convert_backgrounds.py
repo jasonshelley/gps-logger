@@ -53,10 +53,88 @@ def fit(im, w, h):
     return small[y:y + h, x:x + w]
 
 
+# Each half is graded toward its button's colour (ANGLER_BUTTON_COLOURS in
+# include/config.h) so the player's colour reads at a glance: 'mix' of the
+# picture is replaced by the same picture recoloured in that hue at the same
+# brightness, which keeps the time of day's light and dark.
+BUTTON_RGB = (0x00C853, 0xFFD600)  # top half, bottom half
+GRADE_MIX = float(__import__('os').environ.get('BG_MIX', '0'))
+GRADE_WATER_ONLY = __import__('os').environ.get('BG_WATER') == '1'
+# Where the water starts in each scene, as a share of its height.
+WATER_FROM = {'creek': 0.56, 'estuary': 0.47}
+
+
+def grade(im, rgb, mix, water_from=None):
+    if mix <= 0:
+        return im
+    if water_from is not None:  # fade in from the waterline, so the sky keeps the time of day
+        h = im.shape[0]
+        ramp = np.clip((np.arange(h) / h - water_from) / 0.08 + 0.5, 0, 1).astype(np.float32)
+        mix = mix * ramp[:, None, None]
+    f = im.astype(np.float32) / 255.0  # BGR
+    t = np.array([(rgb & 0xFF), (rgb >> 8) & 0xFF, rgb >> 16], np.float32) / 255.0
+    w = np.array([0.114, 0.587, 0.299], np.float32)
+    lum = (f * w).sum(axis=2, keepdims=True)
+    tint = np.clip(t * (lum / (t * w).sum()), 0, 1)
+    # A brighter-than-the-colour pixel goes toward white rather than past it.
+    over = np.clip(lum - (t * w).sum(), 0, None) / max(1e-3, 1 - (t * w).sum())
+    tint = tint + (1 - tint) * np.clip(over, 0, 1)
+    out = f * (1 - mix) + tint * mix
+    return np.clip(out * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
+GRADE_WARM = float(__import__('os').environ.get('BG_WARM', '0'))
+
+
+def warm(im, amount):
+    """Pulls the picture toward the cabin's warm wood: a little less blue, a
+    little more red, and slightly softer colour."""
+    if amount <= 0:
+        return im
+    f = im.astype(np.float32) / 255.0
+    grey = f.mean(axis=2, keepdims=True)
+    f = f + (grey - f) * (0.25 * amount)
+    f = f * (1 + amount * np.array([-0.22, -0.02, 0.10], np.float32))
+    return np.clip(f * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
+_env = __import__('os').environ
+CREEK_LIGHT = float(_env.get('BG_CREEK_LIGHT', '0'))  # how much of the estuary's sky light falls on the creek
+CREEK_SOFT = int(_env.get('BG_CREEK_SOFT', '0'))      # smooths the busy leaves (filter size, 0 = off)
+CREEK_FROM = float(_env.get('BG_CREEK_FROM', '0'))    # share of the creek scene cut off its top
+
+
+def sky_light(estuary):
+    """The colour of the estuary's sky (its top quarter), scaled so a mid-grey
+    sky is 1: what the light at that time of day does to a picture."""
+    sky = estuary[:estuary.shape[0] // 4].reshape(-1, 3).astype(np.float32).mean(axis=0) / 255.0
+    return sky / 0.62
+
+
+def light_creek(creek, light, amount, soft):
+    f = creek
+    if soft:
+        f = cv2.bilateralFilter(f, soft, 40, 40)
+        f = cv2.medianBlur(f, 3)
+    f = f.astype(np.float32) / 255.0
+    lit = f * light[None, None, :]
+    # Keep some of the original so day stays bright and night isn't black.
+    f = f * (1 - amount) + np.clip(lit, 0, 1) * amount
+    return np.clip(f * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
 def scenes(name, src):
-    im = cv2.imread(str(src))
+    im = warm(cv2.imread(str(src)), GRADE_WARM)
     cfg = SOURCES[name]
-    return [im[cfg[k][0]:cfg[k][1]] for k in HALF_ORDER]
+    raw = {k: im[cfg[k][0]:cfg[k][1]] for k in HALF_ORDER}
+    if CREEK_FROM:
+        raw['creek'] = raw['creek'][int(raw['creek'].shape[0] * CREEK_FROM):]
+    if CREEK_LIGHT or CREEK_SOFT:
+        raw['creek'] = light_creek(raw['creek'], sky_light(raw['estuary']), CREEK_LIGHT, CREEK_SOFT)
+    water = {k: (WATER_FROM[k] - (CREEK_FROM if k == 'creek' else 0)) / (1 - (CREEK_FROM if k == 'creek' else 0))
+             for k in HALF_ORDER}
+    return [grade(raw[k], BUTTON_RGB[i], GRADE_MIX, water[k] if GRADE_WATER_ONLY else None)
+            for i, k in enumerate(HALF_ORDER)]
 
 
 def convert(name, src):

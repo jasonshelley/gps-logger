@@ -1,37 +1,22 @@
 #include "game_rules.h"
 
-#include "daypart.h"
+#include <math.h>
 
 namespace game {
 
 namespace {
 
 struct Info {
-  int points;
   const char* name;
   bool atEnd;
 };
 
-// Points as in the game design doc. Keep in step with app/lib/core/game.dart.
+// Keep in step with app/lib/core/game.dart.
 const Info kInfo[kKindCount] = {
-    {25, "FIRST BLOOD", false},     // FirstBlood
-    {10, "NIGHT OWL", false},       // NightOwl
-    {25, "HOT STREAK", false},      // HotStreak
-    {50, "ON FIRE", false},         // OnFire
-    {25, "HAT TRICK", false},       // HatTrick
-    {15, "DROUGHT BREAKER", false}, // DroughtBreaker
-    {20, "DOUBLE HOOKUP", false},   // DoubleHookup
-    {50, "SESSION WINNER", true},   // SessionWinner
-    {25, "LAST CAST", true},        // LastCast
+    {"EXPLORER", false},       // Explorer
+    {"HOT SPOT", false},       // HotSpot
+    {"SESSION WINNER", true},  // SessionWinner
 };
-
-const int64_t kHotStreakS = 15 * 60;
-const int kHotStreakFish = 3;
-const int64_t kOnFireS = 45 * 60;
-const int kOnFireFish = 5;
-const int kHatTrickFish = 3;
-const int64_t kDroughtS = 60 * 60;
-const int64_t kHookupS = 5 * 60;
 
 struct Out {
   Award* a;
@@ -45,113 +30,82 @@ struct Out {
 
 }  // namespace
 
-int points(Kind k) { return k < kKindCount ? kInfo[k].points : 0; }
 const char* name(Kind k) { return k < kKindCount ? kInfo[k].name : ""; }
-bool atTripEnd(Kind k) { return k < kKindCount && kInfo[k].atEnd; }
+bool atSessionEnd(Kind k) { return k < kKindCount && kInfo[k].atEnd; }
 
-int score(const Trip& t, Award* outArr, int max) {
+double distanceM(double lat1, double lon1, double lat2, double lon2) {
+  const double r = 6371000.0, d = M_PI / 180.0;
+  double dLat = (lat2 - lat1) * d, dLon = (lon2 - lon1) * d;
+  double h = sin(dLat / 2) * sin(dLat / 2) + cos(lat1 * d) * cos(lat2 * d) * sin(dLon / 2) * sin(dLon / 2);
+  return 2 * r * asin(sqrt(h));
+}
+
+void DriftTracker::onTrackPoint(int64_t utc, double speedKmh) {
+  if (speedKmh < kMotorKmh || !utc) {
+    fastFrom_ = 0;
+    return;
+  }
+  if (!fastFrom_) fastFrom_ = utc;
+  if (utc - fastFrom_ >= kMotorS) moved_ = true;
+}
+
+uint16_t DriftTracker::onCatch() {
+  if (moved_) {
+    drift_++;
+    moved_ = false;
+  }
+  return drift_;
+}
+
+void DriftTracker::resume(uint16_t drift) {
+  drift_ = drift;
+  moved_ = true;
+  fastFrom_ = 0;
+}
+
+int score(const Session& s, Award* outArr, int max) {
   Out out{outArr, max};
-  const int na = t.anglers < 1 ? 1 : t.anglers > kMaxAnglers ? kMaxAnglers : t.anglers;
+  const int na = s.anglers < 1 ? 1 : s.anglers > kMaxAnglers ? kMaxAnglers : s.anglers;
 
   int counts[kMaxAnglers] = {};
-  bool first = true;
-  int64_t lastBoatUtc = t.startUtc;
-  int runAngler = -1, runLen = 0;
-  // Each angler's catch times since their last Hot Streak, and all of them for On Fire.
-  int64_t streak[kMaxAnglers][kHotStreakFish] = {};
-  int streakN[kMaxAnglers] = {};
-  int64_t recent[kMaxAnglers][kOnFireFish] = {};
-  int recentN[kMaxAnglers] = {};
-  bool onFire[kMaxAnglers] = {};
-  // The latest catch each angler has that a Double Hookup can still pair with.
-  int pairable[kMaxAnglers];
-  for (int& p : pairable) p = -1;
-  int lastIdx = -1;
+  // Explorer: each angler's spots so far (a catch 500 m from all of them is a new one).
+  float spotLat[kMaxAnglers][kExplorerSpots], spotLon[kMaxAnglers][kExplorerSpots];
+  int spots[kMaxAnglers] = {};
+  // Hot Spot: each angler's fish on their current drift.
+  int driftOf[kMaxAnglers], onDrift[kMaxAnglers] = {};
+  for (int& d : driftOf) d = -1;
+  bool any = false;
 
-  for (int i = 0; i < t.count; i++) {
-    const Catch& c = t.catches[i];
+  for (int i = 0; i < s.count; i++) {
+    const Catch& c = s.catches[i];
     if (c.undone || c.angler >= na) continue;
     const int a = c.angler;
-    const int64_t u = c.utc;
-    lastIdx = i;
-
-    if (first) {
-      out.add(FirstBlood, a, i);
-      first = false;
-    }
-    if (u && c.hasFix && daypart::at((time_t)u, c.lat, c.lon) == daypart::Part::Night) out.add(NightOwl, a, i);
-    if (u && lastBoatUtc && u - lastBoatUtc >= kDroughtS) out.add(DroughtBreaker, a, i);
-    if (u) lastBoatUtc = u;
-
-    // Hat Trick: a run of catches by one angler.
-    if (a == runAngler) runLen++;
-    else runAngler = a, runLen = 1;
-    if (runLen == kHatTrickFish) {
-      out.add(HatTrick, a, i);
-      runLen = 0;
-    }
-
-    if (u) {
-      // Hot Streak: 3 of this angler's fish (since their last streak) inside 15 min.
-      int& sn = streakN[a];
-      if (sn == kHotStreakFish) {
-        for (int k = 1; k < kHotStreakFish; k++) streak[a][k - 1] = streak[a][k];
-        sn--;
-      }
-      streak[a][sn++] = u;
-      if (sn == kHotStreakFish && u - streak[a][0] <= kHotStreakS) {
-        out.add(HotStreak, a, i);
-        sn = 0;
-      }
-      // On Fire: 5 of this angler's fish inside 45 min, once a trip.
-      int& rn = recentN[a];
-      if (rn == kOnFireFish) {
-        for (int k = 1; k < kOnFireFish; k++) recent[a][k - 1] = recent[a][k];
-        rn--;
-      }
-      recent[a][rn++] = u;
-      if (!onFire[a] && rn == kOnFireFish && u - recent[a][0] <= kOnFireS) {
-        out.add(OnFire, a, i);
-        onFire[a] = true;
-      }
-      // Double Hookup: pairs with another angler's unpaired catch from the last 5 min.
-      int paired = -1;
-      for (int b = 0; b < na; b++) {
-        if (b == a || pairable[b] < 0) continue;
-        int64_t pu = t.catches[pairable[b]].utc;
-        if (pu && u - pu <= kHookupS && u >= pu) {
-          paired = b;
-          break;
-        }
-      }
-      if (paired >= 0) {
-        out.add(DoubleHookup, a, i);
-        out.add(DoubleHookup, paired, i);
-        pairable[paired] = -1;
-        pairable[a] = -1;
-      } else {
-        pairable[a] = i;
-      }
-    }
-
+    any = true;
     counts[a]++;
+
+    if (c.hasFix && spots[a] < kExplorerSpots) {
+      bool fresh = true;
+      for (int k = 0; k < spots[a] && fresh; k++)
+        if (distanceM(spotLat[a][k], spotLon[a][k], c.lat, c.lon) < kExplorerM) fresh = false;
+      if (fresh) {
+        spotLat[a][spots[a]] = c.lat;
+        spotLon[a][spots[a]] = c.lon;
+        if (++spots[a] == kExplorerSpots) out.add(Explorer, a, i);
+      }
+    }
+
+    if (c.drift != driftOf[a]) driftOf[a] = c.drift, onDrift[a] = 0;
+    if (++onDrift[a] == kHotSpotFish) out.add(HotSpot, a, i);
   }
 
-  if (t.over && lastIdx >= 0) {
+  if (s.over && any) {
     int top = 0;
     for (int b = 0; b < na; b++)
       if (counts[b] > top) top = counts[b];
     for (int b = 0; b < na; b++)
       if (counts[b] == top) out.add(SessionWinner, b, kNoCatch);
-    out.add(LastCast, t.catches[lastIdx].angler, kNoCatch);
   }
   return out.n;
-}
-
-void totals(const Award* a, int n, int out[kMaxAnglers]) {
-  for (int i = 0; i < kMaxAnglers; i++) out[i] = 0;
-  for (int i = 0; i < n; i++)
-    if (a[i].angler < kMaxAnglers) out[a[i].angler] += points(a[i].kind);
 }
 
 }  // namespace game

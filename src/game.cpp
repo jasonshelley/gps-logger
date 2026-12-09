@@ -9,7 +9,7 @@
 
 namespace play {
 
-// Up to this many catches a trip take part in the game; more still count on the
+// Up to this many catches a session take part in the game; more still count on the
 // tiles, they just earn nothing.
 static const int kMaxCatches = 200;
 static const int kMaxAwards = 400;
@@ -20,7 +20,7 @@ struct Stored {
   float lat, lon;
   uint8_t angler;
   uint8_t flags;  // bit 0 undone, bit 1 has a fix
-  uint8_t pad[2];
+  uint16_t drift;  // 0 in catches saved before drifts
 };
 static_assert(sizeof(Stored) == 24, "Stored changed size: bump the NVS key");
 
@@ -28,13 +28,12 @@ static game::Catch s_catches[kMaxCatches];
 static int s_count = 0;
 static uint32_t s_serial = 0;
 static game::Award s_awards[kMaxAwards];
+static game::DriftTracker s_drifts;
 static int s_awardCount = 0;
 static Standing s_standing;
 static bool s_dirty = true;
 static int s_scoredAnglers = -1;
 static bool s_scoredOver = false;
-static bool s_scoredFromHome = false;
-static int64_t s_scoredStart = 0;
 
 static void save() {
   Preferences p;
@@ -43,7 +42,7 @@ static void save() {
   static Stored buf[kMaxCatches];
   for (int i = 0; i < s_count; i++) {
     const game::Catch& c = s_catches[i];
-    buf[i] = Stored{c.utc, c.lat, c.lon, c.angler, (uint8_t)((c.undone ? 1 : 0) | (c.hasFix ? 2 : 0)), {0, 0}};
+    buf[i] = Stored{c.utc, c.lat, c.lon, c.angler, (uint8_t)((c.undone ? 1 : 0) | (c.hasFix ? 2 : 0)), c.drift};
   }
   if (s_count) p.putBytes("catches", buf, s_count * sizeof(Stored));
   else p.remove("catches");
@@ -52,12 +51,13 @@ static void save() {
 
 static void startOver() {
   s_count = 0;
+  s_drifts = game::DriftTracker();
   s_serial = trip::serial();
   s_dirty = true;
   save();
 }
 
-// A new trip clears the list.
+// A new session clears the list.
 static void checkTrip() {
   if (trip::serial() != s_serial) startOver();
 }
@@ -80,13 +80,17 @@ void begin() {
         c.angler = buf[i].angler;
         c.undone = buf[i].flags & 1;
         c.hasFix = buf[i].flags & 2;
+        c.drift = buf[i].drift;
       }
+      if (s_count) s_drifts.resume(s_catches[s_count - 1].drift);
     }
     p.end();
   }
   s_dirty = true;
   checkTrip();
 }
+
+void onTrackPoint(time_t utc, double speedKmh) { s_drifts.onTrackPoint(utc, speedKmh); }
 
 void onCatch(int button, time_t utc, bool hasFix, double lat, double lon) {
   checkTrip();
@@ -98,6 +102,7 @@ void onCatch(int button, time_t utc, bool hasFix, double lat, double lon) {
   c.hasFix = hasFix;
   c.lat = lat;
   c.lon = lon;
+  c.drift = s_drifts.onCatch();
   s_dirty = true;
   save();
 }
@@ -119,34 +124,25 @@ static void rescore() {
   int anglers = anglers::count();
   if (anglers > game::kMaxAnglers) anglers = game::kMaxAnglers;
   bool over = trip::atHome();
-  bool fromHome = trip::hasHome();
-  int64_t start = trip::meter().startUtc;
-  if (!s_dirty && anglers == s_scoredAnglers && over == s_scoredOver && fromHome == s_scoredFromHome &&
-      start == s_scoredStart)
-    return;
+  if (!s_dirty && anglers == s_scoredAnglers && over == s_scoredOver) return;
   s_dirty = false;
   s_scoredAnglers = anglers;
   s_scoredOver = over;
-  s_scoredFromHome = fromHome;
-  s_scoredStart = start;
 
-  game::Trip t;
+  game::Session t;
   t.catches = s_catches;
   t.count = s_count;
   t.anglers = anglers;
-  t.startUtc = start;
-  t.fromHome = fromHome;
   t.over = over;
   s_awardCount = game::score(t, s_awards, kMaxAwards);
   if (s_awardCount > kMaxAwards) s_awardCount = kMaxAwards;
   s_standing = standingFor(t, s_awards, s_awardCount);
 }
 
-Standing standingFor(const game::Trip& t, const game::Award* awards, int n) {
+Standing standingFor(const game::Session& t, const game::Award* awards, int n) {
   Standing s;
   s.anglers = t.anglers;
   s.over = t.over;
-  game::totals(awards, n, s.points);
   for (int i = 0; i < n; i++) {
     int a = awards[i].angler;
     if (a >= game::kMaxAnglers) continue;
@@ -160,11 +156,7 @@ Standing standingFor(const game::Trip& t, const game::Award* awards, int n) {
       s.coinCount[a]--;
     }
     s.coins[a][s.coinCount[a]++] = awards[i].kind;
-    s.boatAwards++;
-    if (awards[i].kind == game::DoubleHookup) s.hookups++;
   }
-  s.hookups /= 2;  // both anglers get one
-  for (int a = 0; a < t.anglers && a < game::kMaxAnglers; a++) s.boatPoints += s.points[a];
   for (int i = t.count - 1; i >= 0; i--)
     if (!t.catches[i].undone) {
       s.lastCatchUtc = t.catches[i].utc;

@@ -7,10 +7,10 @@ import 'cabin.dart';
 import 'format.dart';
 import 'theme.dart';
 
-/// The trip as a game (docs/game.md), at the top of the trip screen's sheet, laid
-/// out like the logger's screen on the lake picture for the part of the day the
-/// trip started (docs/art-direction.md): a column per angler with their name tag,
-/// fish, points plank and award coins, and the points winner on a wooden strip.
+/// The session as a game (docs/game.md), at the top of the trip screen's sheet,
+/// laid out like the logger's screen on the lake picture for the part of the day
+/// it started (docs/art-direction.md): a column per angler with their name tag,
+/// fish and award coins, and who caught the most on a wooden strip.
 class TripScoreboard extends StatelessWidget {
   const TripScoreboard({super.key, required this.game, required this.part});
   final TripGame game;
@@ -20,18 +20,12 @@ class TripScoreboard extends StatelessWidget {
   Widget build(BuildContext context) {
     final g = game;
     final winner = g.winner;
-    // The points winner beside the most fish, when they differ.
     final topFish = g.fish.isEmpty ? 0 : g.fish.reduce((a, b) => a > b ? a : b);
-    final fishLeaders = [
-      for (var i = 0; i < g.names.length; i++)
-        if (g.fish[i] == topFish && topFish > 0) g.names[i],
-    ];
-    final split = winner != null && fishLeaders.isNotEmpty && !fishLeaders.contains(g.names[winner]);
-    final line = winner == null
-        ? 'No awards this trip'
-        : split
-        ? '${g.names[winner]} wins on points'
-        : '${g.names[winner]} wins the trip';
+    final line = winner != null
+        ? '${g.names[winner]} wins the session'
+        : topFish > 0
+        ? 'A tie at the top'
+        : 'No fish this session';
     return LakeBackdrop(
       part: part,
       child: Column(
@@ -47,7 +41,6 @@ class TripScoreboard extends StatelessWidget {
                     child: AnglerScore(
                       name: g.names[i],
                       fish: g.fish[i],
-                      points: g.points[i],
                       awards: g.kindsFor(i),
                       digits: g.names.length > 2 ? 40 : 56,
                     ),
@@ -60,7 +53,7 @@ class TripScoreboard extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (winner != null) ...[const Coin(GameKind.sessionWinner, size: 18), const SizedBox(width: 6)],
+                if (topFish > 0) ...[const Coin(GameKind.sessionWinner, size: 18), const SizedBox(width: 6)],
                 Flexible(child: WoodText(line, size: 14)),
               ],
             ),
@@ -71,7 +64,7 @@ class TripScoreboard extends StatelessWidget {
   }
 }
 
-/// Every award of the trip: its coin, who earned it, when, and its points.
+/// Every award of the session: its coin, who earned it and when.
 class AwardsCard extends StatelessWidget {
   const AwardsCard({super.key, required this.game, required this.catches});
   final TripGame game;
@@ -100,7 +93,7 @@ class AwardsCard extends StatelessWidget {
 
   Widget _award(GameAward a, TextTheme t, ColorScheme cs) {
     final time = a.catchIndex == null ? null : catches[a.catchIndex!].time;
-    final when = a.catchIndex == null ? 'end of trip' : (time == null ? '' : Fmt.time(time));
+    final when = a.catchIndex == null ? 'end of session' : (time == null ? '' : Fmt.time(time));
     final name = a.angler < game.names.length ? game.names[a.angler] : '?';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
@@ -129,14 +122,6 @@ class AwardsCard extends StatelessWidget {
             ),
           ),
           if (when.isNotEmpty) Text(when, style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-          SizedBox(
-            width: 40,
-            child: Text(
-              '+${a.kind.points}',
-              textAlign: TextAlign.right,
-              style: fredoka(14, color: kWoodDark),
-            ),
-          ),
         ],
       ),
     );
@@ -173,6 +158,6 @@ DayPart tripDayPart(TripData d) {
   return dayPartAt(d.trip.stats.start, p?.lat ?? -33.87, p?.lon ?? 151.21);
 }
 
-/// The trip's game, from its catches, for the anglers on it.
+/// The session's game, from its catches and track, for the anglers on it.
 TripGame tripGameOf(TripData d, {required bool fromHome}) =>
-    scoreCatches(d.catches, tripAnglers(d.trip.stats.catchesByAngler), start: d.trip.stats.start, fromHome: fromHome);
+    scoreCatches(d.catches, tripAnglers(d.trip.stats.catchesByAngler), track: d.points);

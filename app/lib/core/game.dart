@@ -1,44 +1,41 @@
-/// The fishing game's achievements: who earned what on a trip, worked out from
-/// the trip's catches alone. A copy of the logger's rules (src/game_rules.cpp,
+/// The fishing game's awards: who earned what in a session, worked out from the
+/// session's catches alone. A copy of the logger's rules (src/game_rules.cpp,
 /// docs/game.md): both run the shared cases in test-data/game_cases.txt, so a
-/// trip scores the same on the logger and in the app.
+/// session scores the same on the logger and in the app.
 ///
-/// Points come only from achievements; the catch count stays the main number.
+/// The game uses only what the logger records reliably: who pressed, how many,
+/// roughly where (each catch is placed on the drift it was made on, good to
+/// about 50 m) and the boat's track. Nothing depends on the exact moment of a
+/// press, there are no points, and every award is one angler's own.
 library;
 
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 enum GameKind {
-  firstBlood('First Blood', 25, 'First fish of the session'),
-  nightOwl('Night Owl', 10, 'A fish after dark'),
-  hotStreak('Hot Streak', 25, '3 fish in 15 min'),
-  onFire('On Fire', 50, '5 fish in 45 min'),
-  hatTrick('Hat Trick', 25, '3 in a row with no one else catching between'),
-  droughtBreaker('Drought Breaker', 15, 'First fish in the boat after a dry hour'),
-  doubleHookup('Double Hookup', 20, 'Two anglers catch within 5 min'),
-  sessionWinner('Session Winner', 50, 'Most fish at the end of the session', atTripEnd: true),
-  lastCast('Last Cast', 25, 'Last fish of the session', atTripEnd: true);
+  explorer('Explorer', 'Fish at 3 spots at least 500 m apart in one session'),
+  hotSpot('Hot Spot', '3 of your fish on one drift'),
+  sessionWinner('Session Winner', 'Most fish at the end of the session', atSessionEnd: true);
 
-  const GameKind(this.label, this.points, this.rule, {this.atTripEnd = false});
+  const GameKind(this.label, this.rule, {this.atSessionEnd = false});
   final String label;
-  final int points;
   final String rule;
-  final bool atTripEnd;
+  final bool atSessionEnd;
 
-  /// The enum's name as the shared cases write it: "FirstBlood".
+  /// The enum's name as the shared cases write it: "HotSpot".
   String get id => name[0].toUpperCase() + name.substring(1);
 }
 
 class GameCatch {
-  const GameCatch({this.time, required this.angler, this.undone = false, this.lat, this.lon});
-
-  /// UTC; null if the clock wasn't set.
-  final DateTime? time;
+  const GameCatch({required this.angler, this.undone = false, this.lat, this.lon, this.drift = 0});
 
   /// 0-based, in button order.
   final int angler;
   final bool undone;
   final double? lat, lon;
+
+  /// Which drift of the session it was made on ([assignDrifts]).
+  final int drift;
   bool get hasFix => lat != null && lon != null;
 }
 
@@ -47,7 +44,7 @@ class GameAward {
   final GameKind kind;
   final int angler;
 
-  /// The catch that earned it; null for the trip-end awards.
+  /// The catch that earned it; null for the session-end awards.
   final int? catchIndex;
 
   @override
@@ -55,123 +52,97 @@ class GameAward {
 }
 
 const _maxAnglers = 4;
-const _hotStreakS = 15 * 60;
-const _hotStreakFish = 3;
-const _onFireS = 45 * 60;
-const _onFireFish = 5;
-const _hatTrickFish = 3;
-const _droughtS = 60 * 60;
-const _hookupS = 5 * 60;
+const explorerM = 500.0;
+const _explorerSpots = 3;
+const _hotSpotFish = 3;
 
-/// Every award for the trip, in the order earned (trip-end awards last).
-/// [anglers] is how many are playing; [start] when the trip started (null if
-/// unknown); [fromHome] whether it started by leaving home (no rule uses it now);
-/// [over] whether it has ended (the trip-end awards).
-List<GameAward> scoreTrip(
-  List<GameCatch> catches, {
-  int anglers = 2,
-  DateTime? start,
-  bool fromHome = false,
-  bool over = false,
-}) {
+/// Motoring: a run of at least [motorS] seconds at [motorKmh] or faster. The
+/// first catch after one starts a new drift (the logger's game::DriftTracker).
+const motorKmh = 6.0;
+const motorS = 60;
+
+/// Metres between two points (haversine), as the logger works it out.
+double distanceM(double lat1, double lon1, double lat2, double lon2) {
+  const r = 6371000.0, d = math.pi / 180.0;
+  final dLat = (lat2 - lat1) * d, dLon = (lon2 - lon1) * d;
+  final h = math.sin(dLat / 2) * math.sin(dLat / 2) +
+      math.cos(lat1 * d) * math.cos(lat2 * d) * math.sin(dLon / 2) * math.sin(dLon / 2);
+  return 2 * r * math.asin(math.sqrt(h));
+}
+
+/// The drift each catch was made on, from the track: [track] is (UTC seconds,
+/// speed in km/h or null) in time order, [catches] the catches' UTC seconds (null
+/// if unknown) in press order. The same rule as the logger: the first catch
+/// after a run of motoring starts a new drift, numbered from 1.
+List<int> assignDrifts(List<(int, double?)> track, List<int?> catches) {
+  final out = <int>[];
+  var drift = 0, moved = true, fastFrom = 0, k = 0;
+  for (final t in catches) {
+    // The track up to this catch (a catch with no time stays on the drift before it).
+    while (t != null && k < track.length && track[k].$1 <= t) {
+      final (u, v) = track[k++];
+      if (v == null || v < motorKmh || u == 0) {
+        fastFrom = 0;
+      } else {
+        if (fastFrom == 0) fastFrom = u;
+        if (u - fastFrom >= motorS) moved = true;
+      }
+    }
+    if (moved) {
+      drift++;
+      moved = false;
+    }
+    out.add(drift);
+  }
+  return out;
+}
+
+/// Every award for the session, in the order earned (session-end awards last).
+/// [anglers] is how many are playing; [over] whether the session has ended.
+List<GameAward> scoreSession(List<GameCatch> catches, {int anglers = 2, bool over = false}) {
   final out = <GameAward>[];
   final na = anglers.clamp(1, _maxAnglers);
-  final startS = start == null ? 0 : start.millisecondsSinceEpoch ~/ 1000;
-
   final counts = List.filled(na, 0);
-  var first = true;
-  var lastBoat = startS;
-  var runAngler = -1, runLen = 0;
-  final streak = List.generate(na, (_) => <int>[]);
-  final recent = List.generate(na, (_) => <int>[]);
-  final onFire = List.filled(na, false);
-  final pairable = List<int>.filled(na, -1);
-  var lastIdx = -1;
+  final spots = List.generate(na, (_) => <(double, double)>[]);
+  final driftOf = List.filled(na, -1);
+  final onDrift = List.filled(na, 0);
+  var any = false;
 
   for (var i = 0; i < catches.length; i++) {
     final c = catches[i];
     if (c.undone || c.angler < 0 || c.angler >= na) continue;
     final a = c.angler;
-    final u = c.time == null ? 0 : c.time!.millisecondsSinceEpoch ~/ 1000;
-    lastIdx = i;
-
-    if (first) {
-      out.add(GameAward(GameKind.firstBlood, a, i));
-      first = false;
-    }
-    if (u != 0 && c.hasFix && gameDayPart(u, c.lat!, c.lon!) == DayPart.night) {
-      out.add(GameAward(GameKind.nightOwl, a, i));
-    }
-    if (u != 0 && lastBoat != 0 && u - lastBoat >= _droughtS) out.add(GameAward(GameKind.droughtBreaker, a, i));
-    if (u != 0) lastBoat = u;
-
-    if (a == runAngler) {
-      runLen++;
-    } else {
-      runAngler = a;
-      runLen = 1;
-    }
-    if (runLen == _hatTrickFish) {
-      out.add(GameAward(GameKind.hatTrick, a, i));
-      runLen = 0;
-    }
-
-    if (u != 0) {
-      final s = streak[a];
-      if (s.length == _hotStreakFish) s.removeAt(0);
-      s.add(u);
-      if (s.length == _hotStreakFish && u - s.first <= _hotStreakS) {
-        out.add(GameAward(GameKind.hotStreak, a, i));
-        s.clear();
-      }
-      final r = recent[a];
-      if (r.length == _onFireFish) r.removeAt(0);
-      r.add(u);
-      if (!onFire[a] && r.length == _onFireFish && u - r.first <= _onFireS) {
-        out.add(GameAward(GameKind.onFire, a, i));
-        onFire[a] = true;
-      }
-      var paired = -1;
-      for (var b = 0; b < na; b++) {
-        if (b == a || pairable[b] < 0) continue;
-        final pt = catches[pairable[b]].time;
-        final pu = pt == null ? 0 : pt.millisecondsSinceEpoch ~/ 1000;
-        if (pu != 0 && u >= pu && u - pu <= _hookupS) {
-          paired = b;
-          break;
-        }
-      }
-      if (paired >= 0) {
-        out.add(GameAward(GameKind.doubleHookup, a, i));
-        out.add(GameAward(GameKind.doubleHookup, paired, i));
-        pairable[paired] = -1;
-        pairable[a] = -1;
-      } else {
-        pairable[a] = i;
-      }
-    }
-
+    any = true;
     counts[a]++;
+
+    // The logger keeps positions as floats: compare at that precision.
+    if (c.hasFix && spots[a].length < _explorerSpots) {
+      final lat = _f32(c.lat!), lon = _f32(c.lon!);
+      if (spots[a].every((s) => distanceM(s.$1, s.$2, lat, lon) >= explorerM)) {
+        spots[a].add((lat, lon));
+        if (spots[a].length == _explorerSpots) out.add(GameAward(GameKind.explorer, a, i));
+      }
+    }
+
+    if (c.drift != driftOf[a]) {
+      driftOf[a] = c.drift;
+      onDrift[a] = 0;
+    }
+    if (++onDrift[a] == _hotSpotFish) out.add(GameAward(GameKind.hotSpot, a, i));
   }
 
-  if (over && lastIdx >= 0) {
+  if (over && any) {
     final top = counts.reduce(math.max);
-    final winners = [for (var b = 0; b < na; b++) if (counts[b] == top) b];
-    for (final b in winners) {
-      out.add(GameAward(GameKind.sessionWinner, b, null));
+    for (var b = 0; b < na; b++) {
+      if (counts[b] == top) out.add(GameAward(GameKind.sessionWinner, b, null));
     }
-    out.add(GameAward(GameKind.lastCast, catches[lastIdx].angler, null));
   }
   return out;
 }
 
-/// Each angler's points from [awards].
-List<int> gameTotals(List<GameAward> awards, int anglers) {
-  final out = List.filled(anglers, 0);
-  for (final a in awards) {
-    if (a.angler < anglers) out[a.angler] += a.kind.points;
-  }
-  return out;
+double _f32(double v) {
+  final b = ByteData(4)..setFloat32(0, v);
+  return b.getFloat32(0);
 }
 
 // ---- The sun, as the logger works it out (src/daypart.cpp) ----

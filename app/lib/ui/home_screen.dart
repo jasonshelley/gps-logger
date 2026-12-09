@@ -490,10 +490,6 @@ class TripCard extends StatelessWidget {
                                   children: [
                                     AnglerCount(e.key, e.value, dense: true),
                                     if (g.names.contains(e.key)) ...[
-                                      Text(
-                                        '${g.points[g.names.indexOf(e.key)]} pts',
-                                        style: fredoka(12, color: kWoodDark),
-                                      ),
                                       CoinRow(
                                         g.kindsFor(g.names.indexOf(e.key)),
                                         max: 8,

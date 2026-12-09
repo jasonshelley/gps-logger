@@ -90,7 +90,6 @@ class TripMeterCard extends StatelessWidget {
                     child: AnglerScore(
                       name: e.key,
                       fish: e.value,
-                      points: g == null || !g.names.contains(e.key) ? 0 : g.points[g.names.indexOf(e.key)],
                       awards: g == null || !g.names.contains(e.key) ? const [] : g.kindsFor(g.names.indexOf(e.key)),
                       digits: counts.length > 2 ? 40 : 56,
                     ),

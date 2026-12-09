@@ -244,19 +244,17 @@ class LakePicture extends StatelessWidget {
   }
 }
 
-/// One angler on a lake scoreboard: name tag, count, points plank and coins.
+/// One angler on a lake scoreboard: name tag, count and coins.
 class AnglerScore extends StatelessWidget {
   const AnglerScore({
     super.key,
     required this.name,
     required this.fish,
-    required this.points,
     required this.awards,
     this.digits = 56,
   });
   final String name;
   final int fish;
-  final int points;
   final List<GameKind> awards;
   final double digits;
   @override
@@ -266,8 +264,6 @@ class AnglerScore extends StatelessWidget {
       NameTag(name),
       const SizedBox(height: 2),
       BigDigits('$fish', size: digits),
-      const SizedBox(height: 2),
-      Plank('$points pts'),
       if (awards.isNotEmpty) ...[const SizedBox(height: 8), CoinRow(awards, max: 14)],
     ],
   );

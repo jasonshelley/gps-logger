@@ -1,11 +1,14 @@
 #pragma once
-// The fishing game's achievements: who earned what on a trip, worked out from
-// the trip's catches alone. Pure maths (no Arduino), so it's tested on the PC
+// The fishing game's awards: who earned what in a session, worked out from the
+// session's catches alone. Pure maths (no Arduino), so it's tested on the PC
 // (test/test_game) and mirrored in the app (app/lib/core/game.dart). Keep the
-// two in step: the shared cases in test-data/game_cases.json run against both.
+// two in step: the shared cases in test-data/game_cases.txt run against both.
 //
-// Points are scored only from achievements. The catch count stays the main
-// number on the screen; points rank the trip leaderboard.
+// The game is built only on what the logger records reliably (docs/game.md):
+// who pressed, how many, roughly where (a catch is placed on the drift it was
+// made on, good to about 50 m) and the boat's track. Nothing depends on the
+// exact moment a button was pressed, there are no points, and every award is
+// one angler's own (no boat totals).
 //
 // Everything is worked out again from the whole list each time, so an undo
 // (a catch marked undone) takes back whatever that catch earned.
@@ -17,27 +20,22 @@
 namespace game {
 
 enum Kind : uint8_t {
-  FirstBlood,      // the first fish of the trip
-  NightOwl,        // a fish after dark
-  HotStreak,       // 3 fish in 15 min (then 3 more for the next one)
-  OnFire,          // 5 fish in 45 min, once a trip
-  HatTrick,        // 3 in a row with no one else catching between
-  DroughtBreaker,  // first fish in the boat after an hour without one
-  DoubleHookup,    // two anglers catch within 5 min of each other: both get it
-  SessionWinner,   // most fish when the session ends (ties share it)
-  LastCast,        // the last fish of the trip
+  Explorer,       // fish at 3 spots at least 500 m apart in one session
+  HotSpot,        // 3 of your fish on one drift (once per drift)
+  SessionWinner,  // most fish when the session ends (ties share it)
   kKindCount
 };
 
-// Points for each kind (from the game design doc).
-int points(Kind k);
-// "FIRST BLOOD", for the screen.
+// "HOT SPOT", for the screen.
 const char* name(Kind k);
-// Awarded only once the trip is over (SessionWinner, LastCast).
-bool atTripEnd(Kind k);
+// Awarded only once the session is over (SessionWinner).
+bool atSessionEnd(Kind k);
 
 static const int kMaxAnglers = 4;
 static const uint16_t kNoCatch = 0xFFFF;  // an award not tied to one catch
+static const double kExplorerM = 500;     // Explorer's spots are at least this far apart
+static const int kExplorerSpots = 3;
+static const int kHotSpotFish = 3;
 
 struct Catch {
   int64_t utc = 0;    // 0 if the clock wasn't set
@@ -45,28 +43,51 @@ struct Catch {
   bool undone = false;
   bool hasFix = false;
   float lat = 0, lon = 0;
+  uint16_t drift = 0; // which drift of the session it was made on (DriftTracker)
 };
 
 struct Award {
   Kind kind;
   uint8_t angler;
-  uint16_t catchIndex;  // the catch that earned it, or kNoCatch (trip-end awards)
+  uint16_t catchIndex;  // the catch that earned it, or kNoCatch (session-end awards)
 };
 
-struct Trip {
+struct Session {
   const Catch* catches = nullptr;
   int count = 0;
-  int anglers = 2;          // anglers playing (buttons fitted)
-  int64_t startUtc = 0;     // when the trip started; 0 if unknown
-  bool fromHome = false;    // the trip started by leaving home (no rule uses it now)
-  bool over = false;        // the trip has ended: award the trip-end ones
+  int anglers = 2;   // anglers playing (buttons fitted)
+  bool over = false; // the session has ended: award the session-end ones
 };
 
-// Works out every award for the trip, in the order they were earned (trip-end
-// awards last). Returns how many there are; at most 'max' are written to 'out'.
-int score(const Trip& t, Award* out, int max);
+// Works out every award for the session, in the order they were earned
+// (session-end awards last). Returns how many there are; at most 'max' are
+// written to 'out'.
+int score(const Session& s, Award* out, int max);
 
-// Each angler's points from those awards.
-void totals(const Award* a, int n, int out[kMaxAnglers]);
+// Drifts: they fish by drifting, then motor to the next drift. A run of at
+// least kMotorS seconds at kMotorKmh or faster is motoring, and the first catch
+// after one starts a new drift. A press is placed on its drift, which is as
+// precise as the logger can honestly be about where a fish was caught.
+static const double kMotorKmh = 6;
+static const int64_t kMotorS = 60;
+
+class DriftTracker {
+ public:
+  // Every track point, with its speed (0 if the GPS gave none).
+  void onTrackPoint(int64_t utc, double speedKmh);
+  // A catch: returns the drift it's on.
+  uint16_t onCatch();
+  // Picks up after a restart: 'drift' is the latest catch's drift; the next
+  // catch starts a new drift (the logger was off, so the boat probably moved).
+  void resume(uint16_t drift);
+
+ private:
+  uint16_t drift_ = 0;
+  bool moved_ = true;     // motored since the latest catch: the next one starts a drift
+  int64_t fastFrom_ = 0;  // when the current fast run began, 0 if not in one
+};
+
+// Metres between two points (haversine).
+double distanceM(double lat1, double lon1, double lat2, double lon2);
 
 }  // namespace game

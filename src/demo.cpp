@@ -4,28 +4,16 @@
 
 #include "anglers.h"
 #include "config.h"
+#include "demo_session.h"
 
 namespace demo {
 
-// The demo trip: a morning on Sydney Harbour, leaving home at 5:30 am (AEDT) on
-// Sun 8 Nov 2026, with the first two anglers. Minutes after the start and whose
-// catch it is. The game's rules give it First Blood, a
-// Hot Streak, a Hat Trick, Double Hookups and a
-// Drought Breaker.
-static const int64_t kStartUtc = 1794076200;  // 2026-11-07 18:30 UTC
-static const float kLat = -33.85f, kLon = 151.25f;
-struct Planned {
-  uint16_t minute;
-  uint8_t angler;
-};
-static const Planned kPlan[] = {
-    {8, 0},   {24, 1},  {31, 0},  {40, 0},  {47, 0},  {52, 1},
-    {54, 0},  {120, 1}, {128, 1}, {150, 0}, {155, 1}, {170, 0},
-};
-static const float kDistanceM = 18400;
-static const uint32_t kWaterS = 3 * 3600 + 52 * 60;
-// A press adds a catch this long after the latest one, so streaks and hookups
-// can happen the way they would on the water.
+// The demo session: a 4-hour morning on Sydenham Inlet at Bemm River, nine
+// drifts and 20 fish for the first two anglers (src/demo_session.h, made by
+// tools/make_bemm_sample.py, the same as the app's sample trip). The game's
+// rules give it Hot Spots and Explorers.
+
+// A press adds a catch this long after the latest one, on the same drift.
 static const int kPressGapS = 4 * 60;
 
 static const int kMaxCatches = 60, kMaxAwards = 120;
@@ -41,40 +29,39 @@ static int playing() {
   return n > game::kMaxAnglers ? game::kMaxAnglers : n < 1 ? 1 : n;
 }
 
-static game::Trip trip() {
-  game::Trip t;
+static game::Session session() {
+  game::Session t;
   t.catches = s_catches;
   t.count = s_count;
   t.anglers = playing();
-  t.startUtc = kStartUtc;
-  t.fromHome = true;
   t.over = false;
   return t;
 }
 
 static void rescore() {
-  game::Trip t = trip();
+  game::Session t = session();
   s_awardCount = game::score(t, s_awards, kMaxAwards);
   if (s_awardCount > kMaxAwards) s_awardCount = kMaxAwards;
   s_standing = play::standingFor(t, s_awards, s_awardCount);
 }
 
-static void addCatch(int64_t utc, int angler) {
+static void addCatch(int64_t utc, int angler, uint16_t drift, float lat, float lon) {
   if (s_count >= kMaxCatches) return;
   game::Catch& c = s_catches[s_count++];
   c = game::Catch();
   c.utc = utc;
   c.angler = angler;
   c.hasFix = true;
-  c.lat = kLat;
-  c.lon = kLon;
+  c.lat = lat;
+  c.lon = lon;
+  c.drift = drift;
 }
 
 static void startTrip() {
   s_count = 0;
   int n = playing();
   for (const Planned& p : kPlan)
-    if (p.angler < n) addCatch(kStartUtc + p.minute * 60, p.angler);
+    if (p.angler < n) addCatch(kStartUtc + p.second, p.angler, p.drift, p.lat, p.lon);
   rescore();
 }
 
@@ -113,13 +100,12 @@ const play::Standing& standing() {
 
 float distanceM() { return kDistanceM; }
 uint32_t waterS() { return kWaterS; }
-int64_t startUtc() { return kStartUtc; }
-int64_t nowUtc() { return (s_count ? s_catches[s_count - 1].utc : kStartUtc) + 12 * 60; }
 
 void onCatch(int button) {
   if (button < 0 || button >= playing()) return;
-  int64_t last = s_count ? s_catches[s_count - 1].utc : kStartUtc;
-  addCatch(last + kPressGapS, button);
+  const game::Catch* last = s_count ? &s_catches[s_count - 1] : nullptr;
+  if (last) addCatch(last->utc + kPressGapS, button, last->drift, last->lat, last->lon);
+  else addCatch(kStartUtc + kPressGapS, button, 1, kPlan[0].lat, kPlan[0].lon);
   rescore();
 }
 

@@ -173,6 +173,7 @@ void onLocation(const GoodFix& fix, uint32_t nowMs) {
   o.str(m);
   datalog::append(datalog::Track, fix.utc, row);
 
+  play::onTrackPoint(fix.utc, fix.speedValid ? fix.speedKmh : 0);  // drifts, for the game
   fence::Change change =
       trip::onTrackPoint(fix.utc, asLogged(fix.lat, 6), asLogged(fix.lng, 6), asLogged(fix.hdop, 1));
   // Trips by the home geofence: logged at the time it really left or got back,
