@@ -55,7 +55,9 @@ static lv_obj_t* s_firmwareScreen;  // Transfer mode while a firmware update com
 // catch always shows on Catches. The border is the health light on every page:
 // green logging, orange no fix, red no GPS or a card error.
 static lv_obj_t* s_loggerBox;
-enum class Page { Catches, Leaderboard, Boat, Trip, Details };
+// Away is the anglers' trip (several days at one base), shown only during one;
+// Trip is the session (this file's older name for it).
+enum class Page { Catches, Leaderboard, Boat, Away, Trip, Details };
 static Page s_page = Page::Catches;
 static uint32_t s_pageUntil = 0;  // when another page goes back to Catches
 static lv_obj_t* s_catchPanel;
@@ -75,7 +77,7 @@ struct PixelBatt {
   lv_obj_t* shine[4];
 };
 // The navy bar along the top of every page: the time and the battery.
-static const int kHudCount = 6;   // one per page, and the banner
+static const int kHudCount = 7;   // one per page, and the banner
 static lv_obj_t* s_clockLabels[kHudCount];  // "14:32", "--:--" or "SD ERROR"
 static lv_obj_t* s_hudPcts[kHudCount];      // "78%" or "USB", orange or red when low
 static int s_huds = 0;
@@ -169,6 +171,18 @@ static lv_obj_t* s_boatLast;     // time since the last fish
 static lv_obj_t* s_boatHookups;  // Double Hookups
 static lv_obj_t* s_boatTop;      // the top angler's name
 
+// Trip page (Page::Away): the nights at this base and each angler's fish since
+// the first night.
+static lv_obj_t* s_away;
+static lv_obj_t* s_awayTitle;
+static DigitRow s_awayNights;
+static lv_obj_t* s_awayHere;   // "NIGHTS HERE"
+static lv_obj_t* s_awaySince;  // "SINCE SUN 7 DEC"
+static lv_obj_t* s_awayTag[MAX_ANGLERS];
+static lv_obj_t* s_awayName[MAX_ANGLERS];
+static lv_obj_t* s_awayDot[MAX_ANGLERS];
+static lv_obj_t* s_awayFish[MAX_ANGLERS];
+
 // The main page's small scores, one per angler: "120 PTS".
 static lv_obj_t* s_scoreChip[MAX_ANGLERS];
 static lv_obj_t* s_scoreLabel[MAX_ANGLERS];
@@ -184,7 +198,7 @@ static const uint32_t kAwardStepMs = 2500;
 
 // Every page but Catches sits on the lake picture for the part of the day,
 // dimmed, with its title in a pill like the anglers' names (makeScenePage).
-static const int kScenePages = 4;
+static const int kScenePages = 5;
 static lv_obj_t* s_pageBg[kScenePages];
 static int s_scenePages = 0;
 static int s_pagesPart = -1;  // the part of the day the pictures show
@@ -996,22 +1010,44 @@ static void makeHud(lv_obj_t* page) {
 
 // Where a page sits in the cycle, as a row of dots along the bottom: cream dots
 // with a brown edge, the page's own a longer wooden bar.
-static void makePageDots(lv_obj_t* page, int index) {
-  const int kPages = 5, kDot = 6, kOwn = 16, kGap = 6;
-  int x = (LCD_WIDTH - 6 - ((kPages - 1) * kDot + kOwn + (kPages - 1) * kGap)) / 2;
-  for (int i = 0; i < kPages; i++) {
-    int w = i == index ? kOwn : kDot;
-    lv_obj_t* d = makeRect(page, x, LCD_HEIGHT - 6 - 14, w, kDot, i == index ? kWood : kCream);
-    x += w + kGap;
-    lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_outline_width(d, 1, 0);
-    lv_obj_set_style_outline_color(d, i == index ? kWoodEdge : kBrown, 0);
+// Where the page sits in the cycle: a row of dots along the bottom, the page's
+// own a wooden bar. One row for every page, in front of them, redrawn by
+// showPage, since the cycle has a Trip page only during a trip.
+static const int kMaxDots = 6;
+static lv_obj_t* s_dots;
+static lv_obj_t* s_dot[kMaxDots];
+
+static void makePageDots(lv_obj_t* box) {
+  s_dots = lv_obj_create(box);
+  lv_obj_remove_style_all(s_dots);
+  lv_obj_set_size(s_dots, LCD_WIDTH - 6, 10);
+  lv_obj_set_pos(s_dots, 0, LCD_HEIGHT - 6 - 16);
+  lv_obj_clear_flag(s_dots, LV_OBJ_FLAG_SCROLLABLE);
+  for (int i = 0; i < kMaxDots; i++) {
+    s_dot[i] = makeRect(s_dots, 0, 2, 6, 6, kCream);
+    lv_obj_set_style_radius(s_dot[i], LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_outline_width(s_dot[i], 1, 0);
   }
 }
 
-// A page on the lake picture: the time bar and the title in a cream tag. 'index'
-// is its place in the cycle. The title's label goes in 'title'.
-static lv_obj_t* makeScenePage(lv_obj_t* box, const char* text, int index, lv_obj_t** title) {
+static void setPageDots(int index, int count) {
+  const int kDot = 6, kOwn = 16, kGap = 6;
+  int x = (LCD_WIDTH - 6 - ((count - 1) * kDot + kOwn + (count - 1) * kGap)) / 2;
+  for (int i = 0; i < kMaxDots; i++) {
+    setHidden(s_dot[i], i >= count);
+    if (i >= count) continue;
+    int w = i == index ? kOwn : kDot;
+    lv_obj_set_pos(s_dot[i], x, 2);
+    lv_obj_set_width(s_dot[i], w);
+    setBgColour(s_dot[i], i == index ? kWood : kCream);
+    lv_obj_set_style_outline_color(s_dot[i], i == index ? kWoodEdge : kBrown, 0);
+    x += w + kGap;
+  }
+}
+
+// A page on the lake picture: the time bar and the title in a cream tag. The
+// title's label goes in 'title'.
+static lv_obj_t* makeScenePage(lv_obj_t* box, const char* text, lv_obj_t** title) {
   lv_obj_t* page = makePage(box);
   const Background& bg = kBackgrounds[(int)daypart::Part::Daytime];
   lv_obj_t* img = lv_img_create(page);
@@ -1020,7 +1056,6 @@ static lv_obj_t* makeScenePage(lv_obj_t* box, const char* text, int index, lv_ob
   makeHud(page);
   lv_obj_t* tag = makeTag(page, &font_fredoka_16, text, title);
   lv_obj_align(tag, LV_ALIGN_TOP_MID, 0, kHudH + 6);
-  makePageDots(page, index);
   if (s_scenePages < kScenePages) {
     s_pageBg[s_scenePages] = img;
     s_scenePages++;
@@ -1183,7 +1218,7 @@ static void buildLogger() {
   }
 
   // ---- Scores ----
-  s_board = makeScenePage(s_loggerBox, "SCORES", 1, &s_boardTitle);
+  s_board = makeScenePage(s_loggerBox, "SCORES", &s_boardTitle);
   s_boardRows = lv_obj_create(s_board);
   lv_obj_remove_style_all(s_boardRows);
   lv_obj_set_size(s_boardRows, kPageW, kPageH);
@@ -1193,7 +1228,7 @@ static void buildLogger() {
 
   // ---- Boat ----
   // The boat's totals: everyone's fish and points together.
-  s_boat = makeScenePage(s_loggerBox, "BOAT", 2, &s_boatTitle);
+  s_boat = makeScenePage(s_loggerBox, "BOAT", &s_boatTitle);
   {
     int y = kContentTop;
     lv_obj_t* tot = makeWindow(s_boat, kBoxX, y, kBoxW, 86);
@@ -1218,8 +1253,30 @@ static void buildLogger() {
   }
   lv_obj_add_flag(s_boat, LV_OBJ_FLAG_HIDDEN);
 
+  // ---- Away: the anglers' trip, several days at one base ----
+  s_away = makeScenePage(s_loggerBox, "TRIP", &s_awayTitle);
+  {
+    int y = kContentTop;
+    lv_obj_t* nights = makeWindow(s_away, kBoxX, y, kBoxW, 86);
+    s_awayNights = makeDigitRow(nights, LV_ALIGN_TOP_MID, 0, 2);
+    s_awayHere = makeLabel(nights, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 50, "NIGHTS HERE", kCaption);
+    s_awaySince = makeLabel(nights, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 64, "", kCream);
+    y += 86 + 6;
+    lv_obj_t* fish = makeWindow(s_away, kBoxX, y, kBoxW, kContentBottom - y);
+    makeLabel(fish, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "FISH THIS TRIP", kCaption);
+    for (int i = 0; i < MAX_ANGLERS; i++) {
+      int ry = 24 + i * 30;
+      s_awayTag[i] = makeTag(fish, &font_fredoka_12, "", &s_awayName[i], &s_awayDot[i], 20);
+      lv_obj_align(s_awayTag[i], LV_ALIGN_TOP_LEFT, 6, ry);
+      lv_label_set_long_mode(s_awayName[i], LV_LABEL_LONG_DOT);
+      lv_obj_set_style_max_width(s_awayName[i], kBoxW - 70, 0);
+      s_awayFish[i] = makeLabel(fish, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8, ry - 3, "0", kCream);
+    }
+  }
+  lv_obj_add_flag(s_away, LV_OBJ_FLAG_HIDDEN);
+
   // ---- Trip ----
-  s_tripPanel = makeScenePage(s_loggerBox, "SESSION", 3, &s_tripTitle);
+  s_tripPanel = makeScenePage(s_loggerBox, "SESSION", &s_tripTitle);
   {
     int y = kContentTop;
     lv_obj_t* trip = makeWindow(s_tripPanel, kBoxX, y, kBoxW, 66);
@@ -1263,7 +1320,7 @@ static void buildLogger() {
   // ---- Details ----
   // Everything else, in one window.
   lv_obj_t* detailsTitle;
-  s_details = makeScenePage(s_loggerBox, "DETAILS", 4, &detailsTitle);
+  s_details = makeScenePage(s_loggerBox, "DETAILS", &detailsTitle);
   lv_obj_t* win = makeWindow(s_details, kBoxX, kContentTop, kBoxW, kContentBottom - kContentTop);
   static const char* kCaptions[kDetailRows] = {"Date",    "Time",        "Satellites", "HDOP",
                                                "Lat",     "Lon",         "Trip points", "Card",
@@ -1285,6 +1342,8 @@ static void buildLogger() {
     s_detailValue[i] = v;
   }
   lv_obj_add_flag(s_details, LV_OBJ_FLAG_HIDDEN);
+  makePageDots(s_loggerBox);
+  setHidden(s_dots, true);
   applyPart(partNow());
 }
 
@@ -1451,8 +1510,16 @@ static void showPage(Page p, uint32_t nowMs) {
   setHidden(s_catchPanel, p != Page::Catches);
   setHidden(s_board, p != Page::Leaderboard);
   setHidden(s_boat, p != Page::Boat);
+  setHidden(s_away, p != Page::Away);
   setHidden(s_tripPanel, p != Page::Trip);
   setHidden(s_details, p != Page::Details);
+  // The dots: the Trip page only counts during a trip.
+  bool onTrip = !demo::on() && trip::away().on;
+  int index = (int)p;
+  if (!onTrip && p > Page::Away) index--;
+  setHidden(s_dots, p == Page::Catches);
+  setPageDots(index, onTrip ? 6 : 5);
+  lv_obj_move_foreground(s_dots);
 }
 
 static const char* ordinal(int r) {
@@ -1529,6 +1596,45 @@ static void refreshBoard() {
 }
 
 // The Boat page: everyone's fish and points together.
+// The Trip page: nights at this base and everyone's fish since the first, most first.
+static void refreshAway() {
+  const trip::Away& aw = trip::away();
+  setDigits(s_awayNights, aw.nights, digit_small);
+  char buf[48];
+  if (aw.startUtc) {
+    struct tm tm;
+    time_t t = aw.startUtc;
+    localtime_r(&t, &tm);
+    strftime(buf, sizeof(buf), "SINCE %a %e %b", &tm);
+    for (char* c = buf; *c; c++) *c = toupper((unsigned char)*c);
+  } else {
+    buf[0] = 0;
+  }
+  setText(s_awaySince, buf);
+  setText(s_awayHere, aw.nights == 1 ? "NIGHT HERE" : "NIGHTS HERE");
+  int n = anglers::count();
+  if (n > MAX_ANGLERS) n = MAX_ANGLERS;
+  int order[MAX_ANGLERS];
+  for (int i = 0; i < n; i++) order[i] = i;
+  for (int i = 1; i < n; i++)
+    for (int j = i; j > 0 && aw.catches[order[j]] > aw.catches[order[j - 1]]; j--) {
+      int t = order[j];
+      order[j] = order[j - 1];
+      order[j - 1] = t;
+    }
+  for (int k = 0; k < MAX_ANGLERS; k++) {
+    setHidden(s_awayTag[k], k >= n);
+    setHidden(s_awayFish[k], k >= n);
+    if (k >= n) continue;
+    int a = order[k];
+    upper(anglers::get(a).name, buf, sizeof(buf));
+    setText(s_awayName[k], buf);
+    lv_obj_set_style_bg_color(s_awayDot[k], anglerColour(a), 0);
+    snprintf(buf, sizeof(buf), "%lu", (unsigned long)aw.catches[a]);
+    setText(s_awayFish[k], buf);
+  }
+}
+
 static void refreshBoat() {
   const play::Standing& st = standingNow();
   const trip::Meter& tm = trip::meter();
@@ -1726,6 +1832,7 @@ void refreshLogger(uint32_t nowMs, bool) {
   if (s_page == Page::Details) refreshDetails(nowMs);
   if (s_page == Page::Leaderboard) refreshBoard();
   if (s_page == Page::Boat) refreshBoat();
+  if (s_page == Page::Away) refreshAway();
 }
 
 // Shows the banner for angler 'a' with their count now: a title, a note, a small
@@ -1937,7 +2044,8 @@ void nextPage(uint32_t nowMs) {
   s_bannerUntil = 0;
   Page next = s_page == Page::Catches       ? Page::Leaderboard
               : s_page == Page::Leaderboard ? Page::Boat
-              : s_page == Page::Boat        ? Page::Trip
+              : s_page == Page::Boat        ? (!demo::on() && trip::away().on ? Page::Away : Page::Trip)
+              : s_page == Page::Away        ? Page::Trip
               : s_page == Page::Trip        ? Page::Details
                                             : Page::Catches;
   showPage(next, nowMs);
