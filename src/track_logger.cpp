@@ -1,4 +1,5 @@
 #include "track_logger.h"
+#include "demo.h"
 
 #include <Arduino.h>
 #include <esp_system.h>
@@ -120,6 +121,7 @@ static bool writeEvent(time_t utc, uint32_t uptimeMs, const char* type, int butt
 void begin(const char* mode) {
   trip::begin(millis());
   play::begin();
+  demo::begin();
   char detail[96];
   snprintf(detail, sizeof(detail), "fw %s reset %d mode %s", FW_VERSION, (int)esp_reset_reason(), mode);
   writeEvent(0, millis(), "boot", -1, nullptr, -1, detail);

@@ -29,6 +29,10 @@ void animate(uint32_t nowMs, bool bright);
 // scores, which stay up once the trip is over.
 void nextPage(uint32_t nowMs);
 
+// Demo mode was turned on or off (demo.h): back to Catches with the other numbers.
+// While it's on, the top bar says DEMO instead of the time.
+void demoChanged();
+
 void refreshTransfer(uint32_t nowMs);
 
 // A full-screen notice over either screen (switching off, the auto-off

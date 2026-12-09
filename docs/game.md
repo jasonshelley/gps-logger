@@ -40,10 +40,16 @@ Sun times come from the catch's own position.
 - The trip's catches (time, button, position, undone) are kept in NVS
   (`src/game.cpp`) and start again whenever the trip meter starts a new trip
   (`trip::serial()`), so they survive switch-offs like the trip does.
-- A catch's awards show on the catch banner in place of "SAVED", with their
-  points; several take turns every 2.5 s.
-- The main page keeps the big catch counts, with each angler's score small
-  beside their count.
+- With two anglers, a catch puts a wooden sign over the catcher's half of
+  Catches: CATCH!, the new count and "SAVED - HOLD TO UNDO", then each award the
+  catch earned in turn as a big coin with its name and points (2.5 s each). An
+  undo gets a small sign with an arrow and the new count; a catch or undo that
+  couldn't be written gets a red NOT SAVED sign. With one, three or four anglers
+  the full-page banner does the same job.
+- The main page keeps the big catch counts. Under each count are that angler's
+  points on a wooden plank, and every award they've earned this trip shows as a
+  coin, stacking up both sides of the count (`tools/make_coins.py` draws the 15
+  coins).
 - The pages go Catches > Scores > Boat > Trip > Details. Scores ranks the
   anglers by points, then fish, with each one's latest three awards (just the
   latest with 3 or 4 anglers). Boat shows the boat's fish, points and awards,
@@ -53,10 +59,29 @@ Sun times come from the catch's own position.
   trip-end awards are added, the page says FINAL, and it comes up by itself and
   stays until a press.
 
+## Demo mode
+
+The app can switch the logger to demo mode (⋮ menu, **Demo mode on the logger**;
+it takes effect at the next sync, and the app offers that sync straight away).
+The logger then shows a made-up trip on every page (`src/demo.cpp`): a morning on
+Sydney Harbour with twelve catches for the first two anglers, scored by the
+game's own rules, plus a distance and time on the water. The top bar says DEMO
+instead of the time. Catch presses add to the demo trip and holds undo on it,
+with the usual signs and awards, but nothing is written to the card and the real
+trip and game carry on untouched underneath. The demo trip starts afresh each
+time demo mode is turned on and at every boot. The setting stays until the app
+changes it; the console's `demo on|off` changes it too.
+
 ## In the app
 
-The trip screen has a Match report: the standings, a line when the points
-winner didn't catch the most fish, and every award with its catch time. The
+The trip screen opens with a scoreboard on the lake picture for the part of
+the day the trip started: each angler's fish, points and award coins, and on a
+wooden strip who won on points ("wins on points" when someone else caught the
+most fish). Below the stats, Every award lists each award with its coin, who
+earned it, when and its points, and each catch card shows the coins that catch
+earned. The home screen's lake banner shows the trip meter the same way, with
+the points and coins added up trip by trip since its last reset, and each trip
+card shows each angler's points and coins (`app/lib/data/trip_game.dart`). The
 app treats a synced trip as over, and starts it at its first record, so its
 Early Bird and Drought Breaker can differ slightly from the logger's when the
 logger left home a while before the first point.

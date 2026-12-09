@@ -10,6 +10,7 @@
 #include "config.h"
 #include "console.h"
 #include "datalog.h"
+#include "demo.h"
 #include "gps.h"
 #include "home_area.h"
 #include "inputs.h"
@@ -172,11 +173,16 @@ static void handleCatchButton(int i, uint32_t now) {
   }
   if (press) {
     Serial.printf("[btn] %s pressed\n", anglers::get(i).name);
+    if (demo::on()) {  // the demo trip only: nothing is logged
+      demo::onCatch(i);
+      ui::showCatch(i, true, now);
+      return;
+    }
     bool ok = tracklog::logCatch(i, now);
     ui::showCatch(i, ok, now);
   } else {
     Serial.printf("[btn] %s held: undo\n", anglers::get(i).name);
-    ui::showUndo(i, tracklog::logUndo(i, now), now);
+    ui::showUndo(i, demo::on() ? demo::onUndo(i) : tracklog::logUndo(i, now), now);
   }
 }
 

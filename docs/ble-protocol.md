@@ -42,6 +42,8 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x15` | SET_PERSON | `index:u8`, `count:u8`, `colour:u8`, `person_id:u16`, `name` | nothing until the last one; then one PERSON per angler, or ERROR |
 | `0x16` | GET_HOME | none | HOME |
 | `0x17` | SET_HOME | `lat_e7:i32`, `lon_e7:i32`, `radius_m:u16` (0 clears the home) | HOME, or ERROR 14. See [Home](#home) |
+| `0x18` | GET_DEMO | none | DEMO |
+| `0x19` | SET_DEMO | `on:u8` (1 on, 0 off) | DEMO. See [Demo mode](#demo-mode) |
 | `0x20` | FW_INFO | none | FW_INFO |
 | `0x21` | OTA_BEGIN | `size:u32`, `build:u32`, `flags:u8` (bit 0: allow an older build) | OTA_READY, or ERROR. See [Firmware updates](#firmware-updates) |
 | `0x22` | OTA_DATA | `offset:u32`, then bytes | OTA_ACK every 2048 bytes and at the end, or ERROR |
@@ -67,6 +69,7 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x96` | OTA_ACK | `received:u32` |
 | `0x97` | OTA_DONE | none: the update checked out and is installed; the logger restarts about 1.5 s later |
 | `0x98` | HOME | `set:u8`, `lat_e7:i32`, `lon_e7:i32`, `radius_m:u16`, `away:u8` (1 while a trip is under way). 13 bytes |
+| `0x99` | DEMO | `on:u8` (1 while demo mode is on) |
 | `0x93` | PERSON | `index:u8`, `count:u8`, `buttons:u8`, `colour:u8`, `catches:u16`, `person_id:u16`, `name`. At most 21 bytes |
 | `0xEE` | ERROR | `code:u8`, then a short ASCII message |
 
@@ -213,6 +216,10 @@ Expect roughly 5 to 20 KB/s, depending on the phone's connection interval. A 6-h
 ## Home
 
 The home geofence decides the logger's trips ([metrics.md](metrics.md#trips)). The app owns it and sends it with SET_HOME during a sync when it changes; the logger keeps it in NVS, logs a `home` event, and replies with HOME. Latitude and longitude are degrees × 10⁷ (signed, little-endian). A radius of 0 clears the home, and trips go back to being by day. Firmware from before this replies ERROR 1, and the app keeps the change queued for the next sync.
+
+## Demo mode
+
+Demo mode shows a made-up trip on the logger's screen instead of the real one, for showing it off ([app.md](app.md)). The app owns the setting and sends it with SET_DEMO during a sync when it changes; the logger keeps it in NVS and replies with DEMO. While it's on, catch presses play on the made-up trip and nothing is written to the card, so the setting changes nothing that syncs. Firmware from before this replies ERROR 1, and the app keeps the change queued for the next sync.
 
 ## Version history
 

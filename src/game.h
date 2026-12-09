@@ -30,6 +30,11 @@ struct Standing {
   int8_t lastKind[game::kMaxAnglers] = {-1, -1, -1, -1};  // their latest award, -1 for none
   // Their latest three awards, newest first; -1 past the ones they have.
   int8_t recent[game::kMaxAnglers][3] = {{-1, -1, -1}, {-1, -1, -1}, {-1, -1, -1}, {-1, -1, -1}};
+  // Every award each angler has earned this trip, oldest first, for the coins on
+  // Catches; past kMaxCoins only the latest kMaxCoins are kept.
+  static const int kMaxCoins = 24;
+  int8_t coins[game::kMaxAnglers][kMaxCoins] = {};
+  uint8_t coinCount[game::kMaxAnglers] = {};
   int boatPoints = 0;
   int boatAwards = 0;
   int hookups = 0;           // Double Hookups (each counted once, not per angler)
@@ -38,5 +43,9 @@ struct Standing {
 };
 // The leaderboard now. Cheap: it's worked out again only when something changed.
 const Standing& standing();
+
+// The leaderboard for trip 't' and its awards (from game::score), as standing()
+// works it out. The logger's demo mode (demo.h) scores its made-up trip with it.
+Standing standingFor(const game::Trip& t, const game::Award* awards, int n);
 
 }  // namespace play

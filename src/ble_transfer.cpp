@@ -19,6 +19,7 @@
 #include "syncstore.h"
 #include "track_logger.h"
 #include "trip_meter.h"
+#include "demo.h"
 
 namespace bletx {
 
@@ -45,6 +46,8 @@ enum : uint8_t {
   CMD_SET_PERSON = 0x15,   // index:u8 count:u8 colour:u8 person_id:u16 name
   CMD_GET_HOME = 0x16,
   CMD_SET_HOME = 0x17,     // lat_e7:i32 lon_e7:i32 radius_m:u16 (radius 0 clears the home)
+  CMD_GET_DEMO = 0x18,
+  CMD_SET_DEMO = 0x19,     // on:u8
   CMD_FW_INFO = 0x20,
   CMD_OTA_BEGIN = 0x21,    // size:u32 build:u32 flags:u8 (bit 0: allow an older build)
   CMD_OTA_DATA = 0x22,     // offset:u32 then bytes
@@ -67,6 +70,7 @@ enum : uint8_t {
   EVT_OTA_ACK = 0x96,      // received:u32
   EVT_OTA_DONE = 0x97,     // none: the logger restarts into the new firmware
   EVT_HOME = 0x98,         // set:u8 lat_e7:i32 lon_e7:i32 radius_m:u16 away:u8
+  EVT_DEMO = 0x99,         // on:u8
   EVT_ERROR = 0xEE,
 };
 
@@ -439,6 +443,20 @@ static void handleSetHome(const uint8_t* arg, size_t len) {
   sendHome();
 }
 
+// ---- Demo mode (demo.h) ----
+
+static void sendDemo() {
+  uint8_t buf[2] = {EVT_DEMO, (uint8_t)(demo::on() ? 1 : 0)};
+  sendEvent(buf, sizeof(buf));
+}
+
+static void handleSetDemo(const uint8_t* arg, size_t len) {
+  if (len < 1) return sendError(ERR_BAD_LENGTH, "SET_DEMO needs on");
+  demo::set(arg[0] != 0);
+  Serial.printf("[ble] demo mode %s\n", demo::on() ? "on" : "off");
+  sendDemo();
+}
+
 // ---- Anglers ----
 
 static bool s_anglersChanged = false;
@@ -648,6 +666,10 @@ static void handleCommand(const Cmd& c) {
       return handleSetAngler(arg, argLen, true);
     case CMD_GET_HOME:
       return sendHome();
+    case CMD_GET_DEMO:
+      return sendDemo();
+    case CMD_SET_DEMO:
+      return handleSetDemo(arg, argLen);
     case CMD_SET_HOME:
       return handleSetHome(arg, argLen);
     case CMD_FW_INFO:
