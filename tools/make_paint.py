@@ -12,6 +12,10 @@ src/paint_assets.c (plus PNG previews):
 - medal_paint[k]: each award's medal as a flat painted gold coin (brush strokes,
   no light or glint), 46 x 46 with alpha, with its symbol (tools/make_coins.py) in umber.
 
+Since 2026-12-11 the boards are slate cards drawn by the logger (Jason's style
+guide) and only the medals are written; set PAINT_CANVAS (a hex colour) to write
+the canvas pieces too.
+
 Picked by Jason on 2026-12-10 ("let's try B": design/explorations/2026-12-10-oil/,
 painted2-*). Re-run after changing anything here; the output is checked in.
 """
@@ -28,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_coins  # noqa: E402
 
 import os
-_c = int(os.environ.get('PAINT_CANVAS', '3A2C33'), 16)  # to try other boards
+_c = int(os.environ.get('PAINT_CANVAS', 'EDE0C6'), 16)  # to try other boards
 CANVAS = (_c >> 16, (_c >> 8) & 0xFF, _c & 0xFF)
 TILE_W, TILE_H = 96, 48
 END_W = 10
@@ -164,10 +168,12 @@ def c_image(name, img, alpha):
 def main():
     preview = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     root = Path(__file__).resolve().parent.parent
-    tile = canvas_tile()
-    pieces = [('canvas_tile', to_img(tile), False),
-              ('canvas_end_l', to_img(end_strip(tile, False, 21)), True),
-              ('canvas_end_r', to_img(end_strip(tile, True, 22)), True)]
+    pieces = []
+    if os.environ.get('PAINT_CANVAS'):  # the canvas boards, retired on 2026-12-11
+        tile = canvas_tile()
+        pieces = [('canvas_tile', to_img(tile), False),
+                  ('canvas_end_l', to_img(end_strip(tile, False, 21)), True),
+                  ('canvas_end_r', to_img(end_strip(tile, True, 22)), True)]
     kinds = len(make_coins.SYMBOLS)
     for k in range(kinds):
         pieces.append((f'medal_paint_{k}', medal(k, 70 + k), True))

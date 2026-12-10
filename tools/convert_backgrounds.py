@@ -12,8 +12,8 @@ own top bar), each scene is scaled to its half of the page below the logger's
 top bar (166 x 288, centre-cropped at the sides), with a dark line between
 them, and the result is stored as RGB565.
 
-Since 2026-12-10 the logger uses one painting instead (PAINTING below):
-assets/backgrounds/painted/sunset.jpg, relit for each time of day by regrade().
+Since 2026-12-10 the logger uses one painting instead (PAINTING below), relit
+for each time of day by regrade(): now assets/backgrounds/painted/eucalypt.jpg.
 The two-scene pictures still feed the app.
 
 Which scene goes in which half is HALF_ORDER: button 1's angler gets the top
@@ -46,14 +46,14 @@ HALF_ORDER = ('creek', 'estuary')  # top, bottom
 LINE_BGR = (51, 35, 26)            # the pictures' own dark line, #1A2333
 
 
-def fit(im, w, h):
+def fit(im, w, h, bottom=False):
     """Scales 'im' to height 'h' (or width 'w' if it's narrower) and crops the
-    middle 'w' x 'h'."""
+    middle 'w' x 'h' (or, with 'bottom', keeps the bottom rows)."""
     ih, iw = im.shape[:2]
     scale = max(w / iw, h / ih)
     sw, sh = round(iw * scale), round(ih * scale)
     small = cv2.resize(im, (sw, sh), interpolation=cv2.INTER_AREA)
-    x, y = (sw - w) // 2, (sh - h) // 2
+    x, y = (sw - w) // 2, (sh - h if bottom else (sh - h) // 2)
     return small[y:y + h, x:x + w]
 
 
@@ -142,13 +142,24 @@ def scenes(name, src):
 
 
 # Since 2026-12-10 the logger shows one painting behind both counts (the name
-# tags carry each angler's colour): Jason's oil-painting sunset estuary, below its
-# navy strip. The other times of day are the same painting relit by regrade().
-PAINTING = 'painted/sunset.jpg'
+# tags carry each angler's colour). Since 2026-12-11 it is Jason's eucalypt
+# creek at golden hour with a rowboat at the bottom (painted/eucalypt.jpg; before
+# that the oil-painting sunset estuary, painted/sunset.jpg). The other times of
+# day are the same picture relit by regrade(). The page is cut from the bottom of
+# the picture, so the boat stays whole.
+PAINTING = 'painted/eucalypt.jpg'
+# Where the logger's halves and name tags go on the painting (page rows, from the
+# top of the screen below the border, top bar included), from Jason's style
+# guide: the tags centred at 55 and 175; the halves meet at 150-156.
+PAINT_TAG_MID = (55, 175)
+PAINT_JETTY = (150, 156)
+# The painting's sky ends at the far hills, and its open water, as shares of its height.
+SKY_TO = 0.50
+WATER_ROWS = (0.565, 0.97)
 
 
 def regrade(im, part):
-    """im BGR uint8 (the sunset painting). Returns it relit for 'part'."""
+    """im BGR uint8 (the golden-hour painting). Returns it relit for 'part'."""
     f = im.astype(np.float32) / 255.0
     h = f.shape[0]
     rows = (np.arange(h, dtype=np.float32) / h)[:, None, None]
@@ -161,18 +172,18 @@ def regrade(im, part):
         w = f.shape[1]
         ref = np.median(f[:, int(w * 0.42):int(w * 0.58)], axis=1, keepdims=True)
         dist = np.sqrt(((f - ref) ** 2).sum(axis=2, keepdims=True))
-        sky = np.clip((0.375 - rows) / 0.03, 0, 1) * np.clip((0.16 - dist) / 0.08, 0, 1)
+        sky = np.clip((SKY_TO - rows) / 0.03, 0, 1) * np.clip((0.16 - dist) / 0.08, 0, 1)
         sky = cv2.GaussianBlur(sky[..., 0], (0, 0), 1.2)[..., None]
         top = np.array([0xE6, 0xC4, 0x94], np.float32) / 255  # BGR light blue #94C4E6
         hor = np.array([0xEE, 0xE2, 0xD8], np.float32) / 255  # pale near the horizon #D8E2EE
-        t = np.clip(rows / 0.38, 0, 1)
+        t = np.clip(rows / SKY_TO, 0, 1)
         skyc = top * (1 - t) + hor * t
         skyc = skyc * (0.75 + 0.35 * lum / lum.mean())
         g = f * np.array([1.18, 1.04, 0.86], np.float32)      # cooler, less orange
         g = (g - lum) * 1.15 + lum + 0.04                     # a little more colour, brighter
         out = g * (1 - sky * 0.9) + skyc * sky * 0.9
         # The open water reflects the blue sky.
-        water = np.clip((rows - 0.50) / 0.04, 0, 1) * np.clip((0.86 - rows) / 0.06, 0, 1) * np.clip((0.18 - dist) / 0.08, 0, 1)
+        water = np.clip((rows - WATER_ROWS[0]) / 0.04, 0, 1) * np.clip((WATER_ROWS[1] - rows) / 0.06, 0, 1) * np.clip((0.18 - dist) / 0.08, 0, 1)
         water = cv2.GaussianBlur(water[..., 0], (0, 0), 1.2)[..., None]
         blue = np.array([0xD8, 0xB0, 0x84], np.float32) / 255 * (0.55 + 0.6 * lum / lum.mean())
         out = out * (1 - water * 0.45) + blue * water * 0.45
@@ -190,7 +201,10 @@ def regrade(im, part):
 
 def convert(name, src):
     if PAINTING:
-        page = fit(regrade(cv2.imread(str(src.parent / PAINTING)), name), PAGE_W, OUT_H)
+        page = fit(regrade(cv2.imread(str(src.parent / PAINTING)), name), PAGE_W, OUT_H, bottom=True)
+        tx = (PAGE_W - TAG_W) // 2
+        pills = [(tx, m - TAG_H // 2, TAG_W, TAG_H) for m in PAINT_TAG_MID]
+        return page, pills, PAINT_JETTY
     else:
         top, bottom = scenes(name, src)
         page = np.zeros((OUT_H, PAGE_W, 3), np.uint8)

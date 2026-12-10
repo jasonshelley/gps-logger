@@ -521,28 +521,30 @@ static const lv_color_t kBrown = lv_color_hex(0x4A2C17);       // on cream
 static const lv_color_t kCaption = lv_color_hex(0xF3D9A4);     // small captions on wood
 // The top bar, the tags' edges and the award coins (2026-12-10, after the Awards
 // page rethink): night navy and gold, no brown.
-static const lv_color_t kNavy = lv_color_hex(0x15233A);       // the top bar
-static const lv_color_t kNavyEdge = lv_color_hex(0x0A1220);   // edges, shadows, writing on tags
+static const lv_color_t kNavy = lv_color_hex(0x1E262B);       // the top bar: the slate of the cards (2026-12-11)
+static const lv_color_t kNavyEdge = lv_color_hex(0x14191D);   // edges, shadows, writing on tags
 static const lv_color_t kInk = lv_color_hex(0x16324A);        // the coins' edge and symbol
 static const lv_color_t kGold = lv_color_hex(0xFFD24D);       // the coins' face
-static const lv_color_t kTagText = lv_color_hex(0x10202E);
+static const lv_color_t kTagText = lv_color_hex(0x7A5A48);      // small writing on a ribbon (the fish)
+static const lv_color_t kRibbonInk = lv_color_hex(0x3B2A20);   // names and titles on the ribbons, their outline's umber
 static const lv_color_t kTagInk = lv_color_hex(0x2B2A3F);     // name tags' edge, shadow and writing (C, 2026-12-10)
-// The painted canvas boards (B, 2026-12-10): ink writing, brown captions. The
-// BOARD_* overrides are for trying other boards (design/explorations/2026-12-11-dark-boards/);
-// the canvas picture itself comes from tools/make_paint.py (PAINT_CANVAS).
+// The cards (Jason's style guide, 2026-12-11: design/explorations/2026-12-11-ribbons/):
+// dark slate, a little see-through, with a 2 px gold edge and rounded corners;
+// white writing, gold captions. The BOARD_* overrides are for trying others.
 #ifndef BOARD_TEXT
-#define BOARD_TEXT 0xFFF6E6
-#define BOARD_CAPTION 0xE9C98E
-#define BOARD_CANVAS 0x3A2C33
-#define BOARD_CANVAS_DARK 0x24191E
-#define BOARD_GOOD 0x9FD37A
+#define BOARD_TEXT 0xF8FAFC
+#define BOARD_CAPTION 0xD4AF37
+#define BOARD_CANVAS 0x1E262B
+#define BOARD_CANVAS_DARK 0x14191D
+#define BOARD_GOOD 0x2ECC71
 #endif
 #ifndef BOARD_OPA
-#define BOARD_OPA 255   // the canvas's opacity: below 255 the picture shows through
+#define BOARD_OPA 217   // 85%: a little of the picture shows through
 #endif
 #ifndef BOARD_FRAME
-#define BOARD_FRAME 0   // a frame colour (0xRRGGBB) instead of ragged brush ends, or 0
+#define BOARD_FRAME 0xD4AF37  // the cards' edge
 #endif
+static const int kCardRadius = 11;
 static const lv_color_t kBoardText = lv_color_hex(BOARD_TEXT);
 static const lv_color_t kBoardCaption = lv_color_hex(BOARD_CAPTION);
 static const lv_color_t kCanvas = lv_color_hex(BOARD_CANVAS);
@@ -575,48 +577,41 @@ static lv_obj_t* makeSolid(lv_obj_t* parent, lv_coord_t w, lv_coord_t h, lv_coor
 
 // The painted pieces (tools/make_paint.py).
 extern "C" {
-extern const lv_img_dsc_t canvas_tile, canvas_end_l, canvas_end_r;
 extern const lv_img_dsc_t* const medal_paint[game::kKindCount];
 }
 
-// Turns a makeSolid face 'b' (w x h, holder 'o') into a painted canvas board
-// (Jason, 2026-12-10: B in design/explorations/2026-12-10-oil/): the canvas
-// patch tiled across it and brush-stroke ends over its left and right edges,
-// which stick out a few pixels. The border stays (see-through) so the contents
-// keep their places. Returns the fill; the two ends follow it as children 0-2.
+// Turns a makeSolid face 'b' (w x h, holder 'o') into a card: dark slate, a
+// little see-through, with a gold edge. The face's own border stays (see-through)
+// so the contents keep their places. Returns the card's fill, child 0; children 1
+// and 2 are empty and hidden (they were the canvas's brush ends; code that
+// resizes or hides children 0-2 still works).
 static lv_obj_t* paintCanvas(lv_obj_t* b, lv_obj_t* o, int w, int h) {
   lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
   lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
   lv_obj_set_style_bg_grad_dir(b, LV_GRAD_DIR_NONE, 0);
   lv_obj_set_style_border_width(b, 2, 0);
   lv_obj_set_style_border_opa(b, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_radius(b, 0, 0);
   lv_obj_add_flag(o, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_add_flag(b, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-  const int endW = canvas_end_l.header.w;
-  lv_obj_t* fill = lv_img_create(b);
-  lv_img_set_src(fill, &canvas_tile);
-  lv_obj_set_size(fill, w, h);  // the image tiles to fill it
+  lv_obj_t* fill = lv_obj_create(b);
+  lv_obj_remove_style_all(fill);
+  lv_obj_clear_flag(fill, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_clear_flag(fill, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(fill, w, h);
   lv_obj_set_pos(fill, -2, -2);  // the border's 2 px
-  lv_obj_set_style_img_opa(fill, BOARD_OPA, 0);
-  const lv_img_dsc_t* ends[2] = {&canvas_end_l, &canvas_end_r};
-  for (int i = 0; i < 2; i++) {
-    lv_obj_t* e = lv_img_create(b);
-    lv_img_set_src(e, ends[i]);
-    lv_obj_set_size(e, endW, h);
-    lv_obj_set_pos(e, i == 0 ? -2 - endW / 2 : -2 + w - endW / 2, -2);
-    lv_obj_set_style_img_opa(e, BOARD_OPA, 0);
-    if (BOARD_FRAME) lv_obj_add_flag(e, LV_OBJ_FLAG_HIDDEN);
-  }
+  lv_obj_set_style_radius(fill, kCardRadius, 0);
+  lv_obj_set_style_bg_color(fill, kCanvas, 0);
+  lv_obj_set_style_bg_opa(fill, BOARD_OPA, 0);
   if (BOARD_FRAME) {
-    lv_obj_t* f = lv_obj_create(b);  // the frame, over the canvas edge
-    lv_obj_remove_style_all(f);
-    lv_obj_set_size(f, w, h);
-    lv_obj_set_pos(f, -2, -2);
-    lv_obj_set_style_border_width(f, 2, 0);
-    lv_obj_set_style_border_color(f, lv_color_hex(BOARD_FRAME), 0);
-    lv_obj_set_style_outline_width(f, 1, 0);
-    lv_obj_set_style_outline_color(f, lv_color_hex(0x1E140E), 0);
-    lv_obj_clear_flag(f, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_border_width(fill, 2, 0);
+    lv_obj_set_style_border_color(fill, lv_color_hex(BOARD_FRAME), 0);
+  }
+  for (int i = 0; i < 2; i++) {
+    lv_obj_t* e = lv_obj_create(b);
+    lv_obj_remove_style_all(e);
+    lv_obj_set_size(e, 0, 0);
+    lv_obj_add_flag(e, LV_OBJ_FLAG_HIDDEN);
   }
   return fill;
 }
@@ -631,35 +626,50 @@ static lv_obj_t* makeBoard(lv_obj_t* parent, int x, int y, int w, int h, lv_obj_
   return b;
 }
 
-// A cream name tag sized to its text, with a dot in the angler's colour ('dot', may
-// be null for a page title). Returns the holder, to place; the label goes in 'label'.
+// Jason's ribbons (tools/make_ribbons.py): [0] green, [1] gold.
+extern "C" {
+extern const lv_img_dsc_t* const ribbon_big[2];
+extern const lv_img_dsc_t* const ribbon_small[2];
+extern const int ribbon_big_text_y[2];
+extern const int ribbon_small_text_y[2];
+}
+
+// Puts ribbon 'c' (0 green, 1 gold) behind tag face 't' of height 'h', with its
+// front band's middle on the writing.
+static void setRibbon(lv_obj_t* t, int h, int c) {
+  lv_obj_t* r = lv_obj_get_child(t, 0);
+  bool big = h >= 24;
+  const lv_img_dsc_t* src = big ? ribbon_big[c] : ribbon_small[c];
+  if (lv_img_get_src(r) == src) return;
+  lv_img_set_src(r, src);
+  int textY = big ? ribbon_big_text_y[c] : ribbon_small_text_y[c];
+  // Capitals sit a little above the middle of the label's box.
+  lv_obj_align(r, LV_ALIGN_CENTER, 0, src->header.h / 2 - textY - (big ? 2 : 1));
+}
+
+// A name tag or page title: the label (and a dot, 'dot', may be null) on one of
+// Jason's ribbons (2026-12-11), centred on the writing and wider than it. The
+// holder is 'h' high and as wide as the writing, so pages place it as before; the
+// ribbon hangs over its edges. Returns the holder; the label goes in 'label'.
+// A title gets the gold ribbon; colourTag picks an angler's.
 static lv_obj_t* makeTag(lv_obj_t* parent, const lv_font_t* font, const char* text, lv_obj_t** label,
                          lv_obj_t** dot = nullptr, int h = 24) {
-  // Flat like the boards (Jason, 2026-12-10: "everything else is flat, but the
-  // badges have depth"): a swatch of the canvas patch, no outline or shadow,
-  // with brush-stroke ends sticking out at the sides. colourTag tints it.
   lv_obj_t* o;
   lv_obj_t* t = makeSolid(parent, LV_SIZE_CONTENT, h, 0, 0, kTagInk, &o);
   lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_bg_color(t, kCanvas, 0);
-  lv_obj_set_style_bg_img_src(t, &canvas_tile, 0);
-  lv_obj_set_style_bg_img_tiled(t, true, 0);
+  lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_width(t, 2, 0);  // see-through, so the tag keeps its size
   lv_obj_set_style_border_opa(t, LV_OPA_TRANSP, 0);
   lv_obj_add_flag(o, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_add_flag(t, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-  const int padHor = h < 24 ? 6 : 10;  // small tags (Scores) keep room for the fish
+  const int padHor = h < 24 ? 6 : 10;
   lv_obj_set_style_pad_hor(t, padHor, 0);
-  const lv_img_dsc_t* ends[2] = {&canvas_end_l, &canvas_end_r};
-  const int endW = canvas_end_l.header.w;
-  for (int i = 0; i < 2; i++) {  // children 0 and 1
-    lv_obj_t* e = lv_img_create(t);
-    lv_img_set_src(e, ends[i]);
-    lv_obj_add_flag(e, LV_OBJ_FLAG_FLOATING);  // not part of the row
-    lv_obj_set_size(e, endW, h);
-    // Alignment is to the content area, inside the padding and the 2 px border.
-    lv_obj_align(e, i == 0 ? LV_ALIGN_TOP_LEFT : LV_ALIGN_TOP_RIGHT, (i == 0 ? -1 : 1) * (padHor + 2 + endW / 2), -2);
-  }
+  lv_obj_t* r = lv_img_create(t);  // child 0: the ribbon
+  lv_obj_add_flag(r, LV_OBJ_FLAG_FLOATING);  // not part of the row
+  lv_obj_t* spare = lv_obj_create(t);  // child 1, kept so the writing starts at child 2
+  lv_obj_remove_style_all(spare);
+  lv_obj_add_flag(spare, LV_OBJ_FLAG_HIDDEN);
+  setRibbon(t, h, 1);
   lv_obj_set_flex_flow(t, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(t, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(t, 5, 0);
@@ -672,7 +682,7 @@ static lv_obj_t* makeTag(lv_obj_t* parent, const lv_font_t* font, const char* te
   }
   lv_obj_t* l = lv_label_create(t);
   lv_obj_set_style_text_font(l, font, 0);
-  lv_obj_set_style_text_color(l, kBoardText, 0);  // a page title, on the board's canvas
+  lv_obj_set_style_text_color(l, kRibbonInk, 0);
   lv_label_set_text(l, text);
   if (label) *label = l;
   return o;
@@ -693,24 +703,28 @@ static lv_color_t muted(lv_color_t c) {
   return lv_color_make(r * 242 / 255, g * 224 / 255, b * 204 / 255);
 }
 
-static const lv_opa_t kTagTint = LV_OPA_80;
+// An angler's tag: the green ribbon for a green angler, the gold one for a yellow
+// one, and for any other colour the gold ribbon washed with it. The name is in
+// umber ink, anything after it (the fish) in brown.
 static void colourTag(lv_obj_t* tag, lv_obj_t* dot, lv_color_t c) {
-  c = muted(c);
   lv_obj_t* face = lv_obj_get_child(tag, 0);
-  for (uint32_t i = 2; i < lv_obj_get_child_cnt(face); i++) {  // the name (and the fish), in ink on the colour
-    lv_obj_t* l = lv_obj_get_child(face, i);
-    if (lv_obj_check_type(l, &lv_label_class) && lv_obj_get_style_text_color(l, LV_PART_MAIN).full != kTagInk.full)
-      lv_obj_set_style_text_color(l, kTagInk, 0);
+  int r = c.ch.red << 3, g = c.ch.green << 2, b = c.ch.blue << 3;
+  bool green = g > r + 40 && g > b + 40, yellow = r > 160 && g > 140 && b < 110;
+  setRibbon(face, lv_obj_get_height(face), green ? 0 : 1);
+  lv_obj_t* rib = lv_obj_get_child(face, 0);
+  lv_opa_t wash = green || yellow ? LV_OPA_TRANSP : LV_OPA_50;
+  if (lv_obj_get_style_img_recolor_opa(rib, LV_PART_MAIN) != wash ||
+      lv_obj_get_style_img_recolor(rib, LV_PART_MAIN).full != c.full) {
+    lv_obj_set_style_img_recolor(rib, c, 0);
+    lv_obj_set_style_img_recolor_opa(rib, wash, 0);
   }
-  if (lv_obj_get_style_bg_img_recolor(face, LV_PART_MAIN).full != c.full ||
-      lv_obj_get_style_bg_img_recolor_opa(face, LV_PART_MAIN) != kTagTint) {
-    // The canvas patch painted over in the colour, keeping its brush strokes.
-    lv_obj_set_style_bg_img_recolor(face, c, 0);
-    lv_obj_set_style_bg_img_recolor_opa(face, kTagTint, 0);
-    for (int i = 0; i < 2; i++) {
-      lv_obj_set_style_img_recolor(lv_obj_get_child(face, i), c, 0);
-      lv_obj_set_style_img_recolor_opa(lv_obj_get_child(face, i), kTagTint, 0);
-    }
+  bool first = true;
+  for (uint32_t i = 2; i < lv_obj_get_child_cnt(face); i++) {
+    lv_obj_t* l = lv_obj_get_child(face, i);
+    if (!lv_obj_check_type(l, &lv_label_class)) continue;
+    lv_color_t want = first ? kRibbonInk : kTagText;
+    first = false;
+    if (lv_obj_get_style_text_color(l, LV_PART_MAIN).full != want.full) lv_obj_set_style_text_color(l, want, 0);
   }
   if (dot && !lv_obj_has_flag(dot, LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
 }
@@ -789,6 +803,10 @@ static daypart::Part partNow() {
 
 static void placeSceneFx(uint32_t t);
 
+// The bottom of the picture is kept clear for its rowboat and reeds (Jason's
+// style guide, 2026-12-11).
+static const int kSceneryBottom = 42;
+
 static void buildScenes(int cardW, int cardH) {
   s_scene = true;
   s_part = partNow();
@@ -814,7 +832,7 @@ static void buildScenes(int cardW, int cardH) {
   const int kTagH = 24 + 2, kPlankH = 18 + 2;
   for (int i = 0; i < 2; i++) {
     s_halfTop[i] = i == 0 ? kHudH : s_bg->jettyBottom;
-    s_halfBottom[i] = i == 0 ? s_bg->jettyTop : cardH;
+    s_halfBottom[i] = i == 0 ? s_bg->jettyTop : cardH - kSceneryBottom;
     // The tag covers where the picture's own pill was (painted out), near the top
     // of the half, and grows for a long name.
     const auto& box = s_bg->pill[i];
@@ -848,7 +866,7 @@ static void buildScenes(int cardW, int cardH) {
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_set_style_pad_column(row, 0, 0);
-    int below = tagTop + kTagH, digitH = digit_big[0]->header.h;
+    int below = tagTop + kTagH + 10, digitH = digit_big[0]->header.h;  // clear of the ribbon's tails
     int y = below + (plankTop - below - digitH) / 2;
     if (y < below - 4) y = below - 4;
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
@@ -1187,16 +1205,14 @@ static const char* medalName(int kind) {
   return kind == game::SessionWinner ? "WINNER" : game::name((game::Kind)kind);
 }
 
-// A small scrap of canvas with 'text' in ink, so it reads on the picture.
+// A small slate pill with 'text' in white, so it reads on the picture.
 static lv_obj_t* makeCaptionPill(lv_obj_t* parent, const char* text, lv_obj_t** label) {
   lv_obj_t* p = lv_obj_create(parent);
   lv_obj_remove_style_all(p);
   lv_obj_set_size(p, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  lv_obj_set_style_bg_img_src(p, &canvas_tile, 0);
-  lv_obj_set_style_bg_img_tiled(p, true, 0);
   lv_obj_set_style_bg_color(p, kCanvas, 0);
-  lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(p, 1, 0);
+  lv_obj_set_style_bg_opa(p, BOARD_OPA, 0);
+  lv_obj_set_style_radius(p, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_style_pad_hor(p, 5, 0);
   lv_obj_set_style_pad_ver(p, 1, 0);
   lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
@@ -1289,7 +1305,7 @@ static void buildBoard() {
     r.rank = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, 4, "1ST", kBoardText);
     // The name in a cream tag, as on Catches; the fish to its right.
     r.pill = makeTag(r.box, &font_fredoka_12, "", &r.name, &r.dot, 18);
-    lv_obj_align(r.pill, LV_ALIGN_TOP_LEFT, 40, 3);
+    lv_obj_align(r.pill, LV_ALIGN_TOP_MID, 8, 3);  // its ribbon clears the place
     lv_label_set_long_mode(r.name, LV_LABEL_LONG_DOT);
     lv_obj_set_style_max_width(r.name, kBoxW - 110, 0);
     r.fish = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, 6, "", kBoardCaption);
@@ -1372,6 +1388,7 @@ static void buildLogger() {
     const int kSignW = kPageW - 20;
     s_sign = makeSolid(s_catchPanel, kSignW, 110, 0, 0, kWoodShadow, &s_signOuter);
     s_signFill = paintCanvas(s_sign, s_signOuter, kSignW, 110);
+    lv_obj_set_style_bg_opa(s_signFill, LV_OPA_COVER, 0);  // solid: it covers the count
     s_signTitle = makeRaisedLabel(s_sign, &font_fredoka_24, LV_ALIGN_TOP_MID, 0, 2, "CATCH!", &s_signTitleBack);
     s_signDigits = makeDigitRow(s_sign, LV_ALIGN_TOP_MID, 0, 32);
     s_signNote = makeLabel(s_sign, &font_fredoka_12, LV_ALIGN_BOTTOM_MID, 0, -5, "", kBoardText);
@@ -1397,7 +1414,7 @@ static void buildLogger() {
 
     // The undo sign: just the arrow and the new count.
     lv_obj_t* undo = makeSolid(s_catchPanel, 112, 70, 0, 0, kWoodShadow, &s_undoOuter);
-    paintCanvas(undo, s_undoOuter, 112, 70);
+    lv_obj_set_style_bg_opa(paintCanvas(undo, s_undoOuter, 112, 70), LV_OPA_COVER, 0);
     lv_obj_t* arrow = lv_img_create(undo);
     lv_img_set_src(arrow, &undo_arrow);
     lv_obj_align(arrow, LV_ALIGN_LEFT_MID, 14, 0);
@@ -2093,7 +2110,7 @@ static void setSignRed(bool red) {
   lv_obj_set_style_bg_opa(s_sign, red ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
   lv_obj_set_style_border_color(s_sign, kRedEdge, 0);
   lv_obj_set_style_border_opa(s_sign, red ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-  lv_obj_set_style_radius(s_sign, red ? 6 : 0, 0);
+  lv_obj_set_style_radius(s_sign, red ? kCardRadius : 0, 0);
   setTextColour(s_signTitle, red ? kWhite : kBoardText);
   setTextColour(s_signTitleBack, red ? kRedEdge : kCanvasDark);
   setTextColour(s_signNote, red ? kWhite : kBoardText);

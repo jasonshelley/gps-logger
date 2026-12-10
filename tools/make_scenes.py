@@ -4,7 +4,7 @@ src/scene_assets.c (plus PNG previews).
 
     python tools/make_scenes.py Fredoka-Bold.ttf [preview_dir]
 
-The digits are Fredoka Bold (SIL OFL), cream with an umber outline and a soft
+The digits are Fredoka Bold (SIL OFL), white with a charcoal outline and a
 shadow, as RGB565+alpha images, so they read on the painting. (The
 backgrounds themselves come from tools/convert_backgrounds.py.) Re-run after
 changing anything here; the output is checked in.
@@ -75,11 +75,11 @@ def c_image(name, w, h, cf, data):
     return '\n'.join(lines) + '\n'
 
 
-# The big numbers' colours (docs/art-direction.md, 2026-12-10 oil-painting look):
-# cream with a dark umber outline, and an umber shadow at 55%.
-FILL = (0xFF, 0xF6, 0xE6)
-EDGE = (0x3B, 0x2A, 0x20)
-SHADOW_A = 140
+# The big numbers' colours (docs/art-direction.md; Jason's style guide, 2026-12-11):
+# cloud white with a charcoal outline, and a charcoal shadow.
+FILL = (0xF8, 0xFA, 0xFC)
+EDGE = (0x14, 0x19, 0x1D)
+SHADOW_A = 170
 
 
 def digits_smooth(font_path, cap, outline, shadow):

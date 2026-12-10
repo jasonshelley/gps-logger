@@ -49,7 +49,16 @@ Decided 2026-12-09 (cosy cabin), and built on the logger the same day (`src/ui.c
 | Battery when healthy | Green `#4CAF50` (orange or red when low: see Open questions) |
 | Anglers | One of six: blue `#2196F3`, orange `#FF5722`, green `#4CAF50`, purple `#9C27B0`, teal `#009688`, pink `#E91E63` (`src/anglers.cpp`). Shown as the dot on the angler's cream name tag |
 
-## Painted look (2026-12-10, in progress)
+## Ribbons and slate cards (2026-12-11, decided)
+
+On the real screen the cream canvas boards were "far too bright and the writing fades into the background". Jason then supplied a new background, two ribbon banners and a style guide (all from Gemini), and picked **A, his ribbons** over the guide's slate pills (`design/explorations/2026-12-11-ribbons/`). This replaces the painted look below for the background, boards, tags and digits; the painted gold medals stay.
+
+- **Background:** `assets/backgrounds/painted/eucalypt.jpg`, an illustrated eucalypt creek at golden hour with a rowboat bottom left. Cut from the bottom of the picture so the boat stays whole; relit for morning, daytime and night by `regrade()` (golden hour is as drawn). The bottom 42 px of the page is kept clear for the boat and reeds; the name tags sit at rows 55 and 175 of the page.
+- **Name tags and page titles:** Jason's ribbons (`assets/ribbons/`, cut out and sized by `tools/make_ribbons.py`: 150 px wide behind 16 px writing, 88 px behind 12 px). The green ribbon for a green angler, the gold one for yellow and for titles; any other angler colour washes the gold ribbon at 50%. Writing umber `#3B2A20`, the fish count brown `#7A5A48`.
+- **Cards (boards, signs):** slate `#1E262B` at 85% (solid for the catch sign and undo panel, which cover the count), 2 px gold `#D4AF37` edge, 11 px corners. White `#F8FAFC` writing, gold `#D4AF37` captions, green `#2ECC71` for good. Top bar slate `#1E262B`.
+- **Big numbers:** white `#F8FAFC`, charcoal `#14191D` outline and shadow (`tools/make_scenes.py`).
+
+## Painted look (2026-12-10, replaced on 2026-12-11 except the medals)
 
 Jason, after seeing one full-screen painting from Gemini: "It appears to have moved towards an oil painting. I'd like to explore that theme across the screens." He picked **A's numbers with C's name badges** (`design/explorations/2026-12-10-oil/`). After a first round of flat panels ("none of those really capture the oil painting style") he picked **B, primed canvas** for the boards and signs, with painted gold medals (`painted2-*` in the same folder).
 
@@ -153,3 +162,4 @@ Built 2026-12-09 for the light theme (`app/lib/ui/cabin.dart` for the shared pie
 | 2026-12-10 | One painting behind both counts instead of the split (name tags carry the colour); Jason's oil-painted sunset estuary, relit for the other times of day | `design/explorations/2026-12-10-single-scene/`, `design/explorations/2026-12-10-oil/` |
 | 2026-12-10 | Oil-painting theme: A's numbers (cream, umber outline) with C's name badges (ink edge, softened angler colours) | `design/explorations/2026-12-10-oil/` |
 | 2026-12-10 | Flat painterly panels rejected; boards and signs become primed canvas with brush-end edges, medals painted gold (B). Replaces the wooden boards with line and nails | `design/explorations/2026-12-10-oil/` (painted2, B) |
+| 2026-12-11 | Cream canvas boards too bright on the real screen; dark options shown, then Jason's own eucalypt background, ribbon name tags (A) and style guide's slate cards with gold edges and white digits replace the painted look (medals kept) | `design/explorations/2026-12-11-dark-boards/`, `design/explorations/2026-12-11-ribbons/` (A) |
