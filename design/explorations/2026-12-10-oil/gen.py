@@ -138,6 +138,7 @@ OPTS['D'] = dict(sym='cream', css="""
 .dots i{background:rgba(255,246,230,.75)}.dots i.on{background:#E3C26A}
 """, tagstyle=lambda p: 'background:%s;color:#1E2530;border-color:rgba(255,246,230,.9)' % p['mute'], name='Classic serif', line='Navy plaques with gold trim, painted-sign serif numbers (new font)')
 
-for k, o in OPTS.items():
-    for n, f in (('catches', catches), ('awards', awards), ('session', session)):
+if __name__ == "__main__":
+  for k, o in OPTS.items():
+    for n, f in (("catches", catches), ("awards", awards), ("session", session)):
         open(D + 'h_%s_%s.html' % (k, n), 'w').write(f(o))
