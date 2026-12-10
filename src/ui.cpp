@@ -129,8 +129,8 @@ static lv_obj_t* s_signTitle;
 static lv_obj_t* s_signTitleBack;  // the title's dark copy behind it
 static DigitRow s_signDigits;
 static lv_obj_t* s_signNote;
-static lv_obj_t* s_signCoin;       // the big coin's holder (with its shadow)
-static lv_obj_t* s_signCoinSym;
+static lv_obj_t* s_signCoin;       // the award's painted medal
+static lv_obj_t* s_signFill;  // the sign's canvas (hidden, with its ends, when it's red)
 static lv_obj_t* s_signAwardName;
 static lv_obj_t* s_signAwardPts;
 static const int kSignDots = 8;
@@ -527,6 +527,11 @@ static const lv_color_t kInk = lv_color_hex(0x16324A);        // the coins' edge
 static const lv_color_t kGold = lv_color_hex(0xFFD24D);       // the coins' face
 static const lv_color_t kTagText = lv_color_hex(0x10202E);
 static const lv_color_t kTagInk = lv_color_hex(0x2B2A3F);     // name tags' edge, shadow and writing (C, 2026-12-10)
+// The painted canvas boards (B, 2026-12-10): ink writing, brown captions.
+static const lv_color_t kBoardText = kTagInk;
+static const lv_color_t kBoardCaption = lv_color_hex(0x7A5A48);
+static const lv_color_t kCanvas = lv_color_hex(0xEDE0C6);
+static const lv_color_t kCanvasDark = lv_color_hex(0xD9C9A8);  // dots, wells and the title's emboss on canvas
 static const lv_color_t kRed = lv_color_hex(0xC62828), kRedEdge = lv_color_hex(0x6B0000),
                         kRedShadow = lv_color_hex(0x4A0000);
 
@@ -553,64 +558,46 @@ static lv_obj_t* makeSolid(lv_obj_t* parent, lv_coord_t w, lv_coord_t h, lv_coor
   return s;
 }
 
-// Wood: lighter at the top, with a dark edge.
-static void styleWood(lv_obj_t* o, int border = 2) {
-  lv_obj_set_style_bg_color(o, kWood, 0);
-  lv_obj_set_style_bg_grad_color(o, kWoodDark, 0);
-  lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_VER, 0);
-  lv_obj_set_style_border_width(o, border, 0);
-  lv_obj_set_style_border_color(o, kWoodEdge, 0);
+// The painted pieces (tools/make_paint.py).
+extern "C" {
+extern const lv_img_dsc_t canvas_tile, canvas_end_l, canvas_end_r;
+extern const lv_img_dsc_t* const medal_paint[game::kKindCount];
 }
 
-// So a board or sign isn't flat (Jason, 2026-12-10, after
-// design/explorations/2026-12-10-panels/: 3's line, thinner, with 4's nails): a
-// thin cream line just inside the edge and a nail in each corner. Added once,
-// before the contents; the line is see-through so it works on the red sign too.
-#ifndef PANEL_INSET
-#define PANEL_INSET 3
-#endif
-#ifndef NAIL_INSET
-#define NAIL_INSET 5
-#endif
-static const int kPanelInset = PANEL_INSET, kNailInset = NAIL_INSET;
-static lv_obj_t* bareChild(lv_obj_t* parent) {
-  lv_obj_t* d = lv_obj_create(parent);
-  lv_obj_remove_style_all(d);
-  lv_obj_set_size(d, lv_pct(100), lv_pct(100));
-  lv_obj_clear_flag(d, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
-  return d;
-}
-static void addDepth(lv_obj_t* o) {
-  lv_obj_t* holder = bareChild(o);  // its padding insets the line
-  lv_obj_set_style_pad_all(holder, kPanelInset, 0);
-  lv_obj_t* line = bareChild(holder);
-  lv_obj_set_style_border_width(line, 1, 0);
-  lv_obj_set_style_border_color(line, kCream, 0);
-  lv_obj_set_style_border_opa(line, LV_OPA_80, 0);
-  lv_obj_set_style_radius(line, 4, 0);
-  const lv_align_t corner[4] = {LV_ALIGN_TOP_LEFT, LV_ALIGN_TOP_RIGHT, LV_ALIGN_BOTTOM_LEFT, LV_ALIGN_BOTTOM_RIGHT};
-  for (int i = 0; i < 4; i++) {
-    lv_obj_t* n = lv_obj_create(o);
-    lv_obj_remove_style_all(n);
-    lv_obj_set_size(n, 5, 5);
-    lv_obj_align(n, corner[i], (i & 1) ? -kNailInset : kNailInset, (i >> 1) ? -kNailInset : kNailInset);
-    lv_obj_set_style_radius(n, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(n, lv_color_hex(0xE2DCD0), 0);
-    lv_obj_set_style_bg_grad_color(n, lv_color_hex(0x8C8478), 0);
-    lv_obj_set_style_bg_grad_dir(n, LV_GRAD_DIR_VER, 0);
-    lv_obj_set_style_bg_opa(n, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(n, 1, 0);
-    lv_obj_set_style_border_color(n, kWoodEdge, 0);
+// Turns a makeSolid face 'b' (w x h, holder 'o') into a painted canvas board
+// (Jason, 2026-12-10: B in design/explorations/2026-12-10-oil/): the canvas
+// patch tiled across it and brush-stroke ends over its left and right edges,
+// which stick out a few pixels. The border stays (see-through) so the contents
+// keep their places. Returns the fill; the two ends follow it as children 0-2.
+static lv_obj_t* paintCanvas(lv_obj_t* b, lv_obj_t* o, int w, int h) {
+  lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_bg_grad_dir(b, LV_GRAD_DIR_NONE, 0);
+  lv_obj_set_style_border_width(b, 2, 0);
+  lv_obj_set_style_border_opa(b, LV_OPA_TRANSP, 0);
+  lv_obj_add_flag(o, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+  lv_obj_add_flag(b, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+  const int endW = canvas_end_l.header.w;
+  lv_obj_t* fill = lv_img_create(b);
+  lv_img_set_src(fill, &canvas_tile);
+  lv_obj_set_size(fill, w - 2, h);  // the image tiles to fill it
+  lv_obj_set_pos(fill, -1, -2);     // the border's 2 px
+  const lv_img_dsc_t* ends[2] = {&canvas_end_l, &canvas_end_r};
+  for (int i = 0; i < 2; i++) {
+    lv_obj_t* e = lv_img_create(b);
+    lv_img_set_src(e, ends[i]);
+    lv_obj_set_size(e, endW, h);
+    lv_obj_set_pos(e, i == 0 ? -2 - endW / 2 : -2 + w - endW / 2, -2);
   }
+  return fill;
 }
 
-// A wooden board for a page's values; children align inside it.
+// A painted canvas board for a page's values; children align inside it.
 static lv_obj_t* makeBoard(lv_obj_t* parent, int x, int y, int w, int h, lv_obj_t** outer = nullptr) {
   lv_obj_t* o;
-  lv_obj_t* b = makeSolid(parent, w, h, 6, 3, kWoodShadow, &o);
+  lv_obj_t* b = makeSolid(parent, w, h, 0, 0, kWoodShadow, &o);
   lv_obj_set_pos(o, x, y);
-  styleWood(b);
-  addDepth(b);
+  paintCanvas(b, o, w, h);
   if (outer) *outer = o;
   return b;
 }
@@ -983,23 +970,18 @@ static PixelBatt makePixelBatt(lv_obj_t* parent, int x, int y, int w, int h) {
   lv_obj_set_size(b.box, w + tipW + kShadow, h + kShadow + 2);
   lv_obj_clear_flag(b.box, LV_OBJ_FLAG_SCROLLABLE);
   // The shadow, offset down and right like the digits'.
-  lv_obj_t* sh = makeRect(b.box, kShadow + 1, kShadow + 1, w, h, lv_color_black());
-  lv_obj_set_style_radius(sh, kRadius, 0);
-  lv_obj_t* tipSh = makeRect(b.box, w + kShadow - 2, (h - tipH) / 2 + kShadow + 1, tipW, tipH, lv_color_black());
-  lv_obj_set_style_radius(tipSh, 3, 0);
-  // The tip, then the body over its left edge, both outlined in black.
-  lv_obj_t* tip = makeRect(b.box, w - 3, (h - tipH) / 2 + 1, tipW, tipH, kWhite);
+  (void)kShadow;  // no drop shadow on the canvas board
+  // The tip, then the body over its left edge, both outlined in ink.
+  lv_obj_t* tip = makeRect(b.box, w - 3, (h - tipH) / 2 + 1, tipW, tipH, kBoardText);
   lv_obj_set_style_radius(tip, 3, 0);
-  lv_obj_set_style_border_width(tip, 3, 0);
-  lv_obj_set_style_border_color(tip, lv_color_black(), 0);
-  lv_obj_t* body = makeRect(b.box, 1, 1, w, h, kWhite);
+  lv_obj_t* body = makeRect(b.box, 1, 1, w, h, kCanvas);
   lv_obj_set_style_radius(body, kRadius, 0);
   lv_obj_set_style_border_width(body, kBorder, 0);
-  lv_obj_set_style_border_color(body, lv_color_black(), 0);
+  lv_obj_set_style_border_color(body, kBoardText, 0);
   lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
   // The well the cells sit in.
   const int kWall = 6;  // the white wall, border included; children sit inside the border
-  lv_obj_t* well = makeRect(body, kWall - kBorder, kWall - kBorder, w - 2 * kWall, h - 2 * kWall, kWoodShadow);
+  lv_obj_t* well = makeRect(body, kWall - kBorder, kWall - kBorder, w - 2 * kWall, h - 2 * kWall, kCanvasDark);
   lv_obj_set_style_radius(well, 3, 0);
   lv_obj_clear_flag(well, LV_OBJ_FLAG_SCROLLABLE);
   const int kGap = 2, wellW = w - 2 * kWall, wellH = h - 2 * kWall;
@@ -1143,20 +1125,22 @@ static const char* medalName(int kind) {
   return kind == game::SessionWinner ? "WINNER" : game::name((game::Kind)kind);
 }
 
-// A small pill of 'text' on dark see-through water, so it reads on the picture.
+// A small scrap of canvas with 'text' in ink, so it reads on the picture.
 static lv_obj_t* makeCaptionPill(lv_obj_t* parent, const char* text, lv_obj_t** label) {
   lv_obj_t* p = lv_obj_create(parent);
   lv_obj_remove_style_all(p);
   lv_obj_set_size(p, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  lv_obj_set_style_bg_color(p, kNavyEdge, 0);
-  lv_obj_set_style_bg_opa(p, LV_OPA_70, 0);
-  lv_obj_set_style_radius(p, 5, 0);
+  lv_obj_set_style_bg_img_src(p, &canvas_tile, 0);
+  lv_obj_set_style_bg_img_tiled(p, true, 0);
+  lv_obj_set_style_bg_color(p, kCanvas, 0);
+  lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(p, 1, 0);
   lv_obj_set_style_pad_hor(p, 5, 0);
   lv_obj_set_style_pad_ver(p, 1, 0);
   lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
   *label = lv_label_create(p);
   lv_obj_set_style_text_font(*label, &font_fredoka_12, 0);
-  lv_obj_set_style_text_color(*label, kWhite, 0);
+  lv_obj_set_style_text_color(*label, kBoardText, 0);
   lv_label_set_text(*label, text);
   return p;
 }
@@ -1186,13 +1170,8 @@ static void buildAwards() {
     lv_obj_align(h.tag, LV_ALIGN_TOP_MID, 0, tagTop);
     h.medalTop = tagTop + 26 + 20;
     for (int k = 0; k < game::kKindCount; k++) {
-      lv_obj_t* coin = makeSolid(s_boardRows, kMedal, kMedal, LV_RADIUS_CIRCLE, 2, kNavyEdge, &h.medal[k]);
-      lv_obj_set_style_bg_color(coin, kGold, 0);
-      lv_obj_set_style_border_width(coin, 3, 0);
-      lv_obj_set_style_border_color(coin, kInk, 0);
-      lv_obj_t* sym = lv_img_create(coin);
-      lv_img_set_src(sym, coin_symbol[k]);
-      lv_obj_center(sym);
+      h.medal[k] = lv_img_create(s_boardRows);  // the painted medal, kMedal across plus 3 px all round
+      lv_img_set_src(h.medal[k], medal_paint[k]);
       lv_obj_add_flag(h.medal[k], LV_OBJ_FLAG_HIDDEN);
       lv_obj_t* badge = makeSolid(s_boardRows, LV_SIZE_CONTENT, 16, 8, 0, kInk, &h.times[k]);
       lv_obj_set_style_bg_color(badge, kWhite, 0);
@@ -1237,25 +1216,25 @@ static void buildBoard() {
   for (int i = 0; i < n; i++) {
     BoardRow& r = s_row[i];
     r.box = makeWindow(s_boardRows, kBoxX, kContentTop + i * (h + kGap), kBoxW, h);
-    r.rank = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, 4, "1ST", kCream);
+    r.rank = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, 4, "1ST", kBoardText);
     // The name in a cream tag, as on Catches; the fish to its right.
     r.pill = makeTag(r.box, &font_fredoka_12, "", &r.name, &r.dot, 18);
     lv_obj_align(r.pill, LV_ALIGN_TOP_LEFT, 40, 3);
     lv_label_set_long_mode(r.name, LV_LABEL_LONG_DOT);
     lv_obj_set_style_max_width(r.name, kBoxW - 110, 0);
-    r.fish = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, 6, "", kCaption);
+    r.fish = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, 6, "", kBoardCaption);
     if (s_boardCompact) {
       // One line under the pill: the fish on the left, the latest award on the right.
-      r.points = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, kBoardPtsY - 3, "0", kCream);
-      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, kBoardPtsY, "FISH", kCaption);
-      r.award = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, kBoardPtsY, "", kCream);
+      r.points = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, kBoardPtsY - 3, "0", kBoardText);
+      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, kBoardPtsY, "FISH", kBoardCaption);
+      r.award = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, kBoardPtsY, "", kBoardText);
       lv_label_set_long_mode(r.award, LV_LABEL_LONG_DOT);
       lv_obj_set_size(r.award, kBoxW - 80, lineH);
       lv_obj_set_style_text_align(r.award, LV_TEXT_ALIGN_RIGHT, 0);
     } else {
       // The fish in outlined digits, then the latest three awards.
       r.digits = makeDigitRow(r.box, LV_ALIGN_TOP_LEFT, 4, kBoardDigitsY);
-      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, kBoardDigitsY + 28, "FISH", kCaption);
+      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, kBoardDigitsY + 28, "FISH", kBoardCaption);
       int y0 = kBoardDigitsY + digit_small[0]->header.h - 2;
       for (int k = 0; k < 3; k++) {
         r.coin[k] = lv_img_create(r.box);
@@ -1321,32 +1300,25 @@ static void buildLogger() {
   // The catch sign, hidden until a button is pressed; showCatchSign sizes and places it.
   {
     const int kSignW = kPageW - 20;
-    s_sign = makeSolid(s_catchPanel, kSignW, 110, 6, 3, kWoodShadow, &s_signOuter);
-    styleWood(s_sign);
-    addDepth(s_sign);
+    s_sign = makeSolid(s_catchPanel, kSignW, 110, 0, 0, kWoodShadow, &s_signOuter);
+    s_signFill = paintCanvas(s_sign, s_signOuter, kSignW, 110);
     s_signTitle = makeRaisedLabel(s_sign, &font_fredoka_24, LV_ALIGN_TOP_MID, 0, 2, "CATCH!", &s_signTitleBack);
     s_signDigits = makeDigitRow(s_sign, LV_ALIGN_TOP_MID, 0, 32);
-    s_signNote = makeLabel(s_sign, &font_fredoka_12, LV_ALIGN_BOTTOM_MID, 0, -5, "", kCream);
+    s_signNote = makeLabel(s_sign, &font_fredoka_12, LV_ALIGN_BOTTOM_MID, 0, -5, "", kBoardText);
     lv_obj_set_width(s_signNote, kSignW - 4);
     lv_obj_set_style_text_align(s_signNote, LV_TEXT_ALIGN_CENTER, 0);
-    // An award: the big coin (a cream circle with a brown edge and the symbol), its
-    // name and what it was for.
-    lv_obj_t* face = makeSolid(s_sign, 44, 44, LV_RADIUS_CIRCLE, 3, kNavyEdge, &s_signCoin);
-    lv_obj_set_style_bg_color(face, kGold, 0);
-    lv_obj_set_style_border_width(face, 3, 0);
-    lv_obj_set_style_border_color(face, kInk, 0);
-    lv_obj_set_pos(s_signCoin, 8, 36);
-    s_signCoinSym = lv_img_create(face);
-    lv_img_set_src(s_signCoinSym, coin_symbol[0]);
-    lv_obj_center(s_signCoinSym);
-    s_signAwardName = makeLabel(s_sign, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 58, 36, "", kCream);
+    // An award: its painted medal, its name and what it was for.
+    s_signCoin = lv_img_create(s_sign);
+    lv_img_set_src(s_signCoin, medal_paint[0]);
+    lv_obj_set_pos(s_signCoin, 5, 33);
+    s_signAwardName = makeLabel(s_sign, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 58, 36, "", kBoardText);
     lv_label_set_long_mode(s_signAwardName, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_signAwardName, kSignW - 4 - 58 - 2);
-    s_signAwardPts = makeLabel(s_sign, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 58, 56, "", kCaption);
+    s_signAwardPts = makeLabel(s_sign, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 58, 56, "", kBoardCaption);
     lv_label_set_long_mode(s_signAwardPts, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_signAwardPts, kSignW - 4 - 58 - 2);
     for (int i = 0; i < kSignDots; i++) {
-      s_signDot[i] = makeRect(s_sign, 0, 0, 6, 6, kCream);
+      s_signDot[i] = makeRect(s_sign, 0, 0, 6, 6, kCanvasDark);
       lv_obj_set_style_radius(s_signDot[i], LV_RADIUS_CIRCLE, 0);
       lv_obj_set_style_border_width(s_signDot[i], 1, 0);
       lv_obj_set_style_border_color(s_signDot[i], kBrown, 0);
@@ -1354,9 +1326,8 @@ static void buildLogger() {
     lv_obj_add_flag(s_signOuter, LV_OBJ_FLAG_HIDDEN);
 
     // The undo sign: just the arrow and the new count.
-    lv_obj_t* undo = makeSolid(s_catchPanel, 112, 70, 6, 3, kWoodShadow, &s_undoOuter);
-    styleWood(undo);
-    addDepth(undo);
+    lv_obj_t* undo = makeSolid(s_catchPanel, 112, 70, 0, 0, kWoodShadow, &s_undoOuter);
+    paintCanvas(undo, s_undoOuter, 112, 70);
     lv_obj_t* arrow = lv_img_create(undo);
     lv_img_set_src(arrow, &undo_arrow);
     lv_obj_align(arrow, LV_ALIGN_LEFT_MID, 14, 0);
@@ -1379,18 +1350,18 @@ static void buildLogger() {
     int y = kContentTop;
     lv_obj_t* nights = makeWindow(s_away, kBoxX, y, kBoxW, 86);
     s_awayNights = makeDigitRow(nights, LV_ALIGN_TOP_MID, 0, 2);
-    s_awayHere = makeLabel(nights, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 50, "NIGHTS HERE", kCaption);
-    s_awaySince = makeLabel(nights, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 64, "", kCream);
+    s_awayHere = makeLabel(nights, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 50, "NIGHTS HERE", kBoardCaption);
+    s_awaySince = makeLabel(nights, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 64, "", kBoardText);
     y += 86 + 6;
     lv_obj_t* fish = makeWindow(s_away, kBoxX, y, kBoxW, kContentBottom - y);
-    makeLabel(fish, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "FISH THIS TRIP", kCaption);
+    makeLabel(fish, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "FISH THIS TRIP", kBoardCaption);
     for (int i = 0; i < MAX_ANGLERS; i++) {
       int ry = 24 + i * 30;
       s_awayTag[i] = makeTag(fish, &font_fredoka_12, "", &s_awayName[i], &s_awayDot[i], 20);
       lv_obj_align(s_awayTag[i], LV_ALIGN_TOP_LEFT, 6, ry);
       lv_label_set_long_mode(s_awayName[i], LV_LABEL_LONG_DOT);
       lv_obj_set_style_max_width(s_awayName[i], kBoxW - 70, 0);
-      s_awayFish[i] = makeLabel(fish, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8, ry - 3, "0", kCream);
+      s_awayFish[i] = makeLabel(fish, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8, ry - 3, "0", kBoardText);
     }
   }
   lv_obj_add_flag(s_away, LV_OBJ_FLAG_HIDDEN);
@@ -1410,28 +1381,29 @@ static void buildLogger() {
     lv_obj_align(dist, LV_ALIGN_TOP_MID, 0, 5);
     s_tripDistance = lv_label_create(dist);
     lv_obj_set_style_text_font(s_tripDistance, &font_fredoka_36, 0);
-    lv_obj_set_style_text_color(s_tripDistance, kWhite, 0);
+    lv_obj_set_style_text_color(s_tripDistance, kBoardText, 0);
     lv_label_set_text(s_tripDistance, "0");
     s_tripUnit = lv_label_create(dist);
     lv_obj_set_style_text_font(s_tripUnit, &font_fredoka_20, 0);
-    lv_obj_set_style_text_color(s_tripUnit, kCaption, 0);
+    lv_obj_set_style_text_color(s_tripUnit, kBoardCaption, 0);
     lv_obj_set_style_translate_y(s_tripUnit, 2, 0);  // down to the big digits' baseline
     lv_label_set_text(s_tripUnit, "M");
-    s_tripWater = makeLabel(trip, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 40, "", kCaption);
+    s_tripWater = makeLabel(trip, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 40, "", kBoardCaption);
     y += 66 + 6;
     lv_obj_t* moving = makeWindow(s_tripPanel, kBoxX, y, kBoxW, 66);
-    s_speedLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 6, "--", kCream);
-    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 27, "KM/H", kCaption);
-    s_courseLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 41, "--", kCream);
-    s_satsLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 6, "--", kCream);
-    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 27, "SATS", kCaption);
-    s_hdopLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 41, "--", kCream);
+    s_speedLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 6, "--", kBoardText);
+    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 27, "KM/H", kBoardCaption);
+    s_courseLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 41, "--", kBoardText);
+    s_satsLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 6, "--", kBoardText);
+    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 27, "SATS", kBoardCaption);
+    s_hdopLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 41, "--", kBoardText);
     y += 66 + 6;
     lv_obj_t* batt = makeWindow(s_tripPanel, kBoxX, y, kBoxW, kContentBottom - y);
-    makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "BATTERY", kCaption);
+    makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "BATTERY", kBoardCaption);
     s_tripBatt = makePixelBatt(batt, 10, 21, 64, 30);
     // The percentage with a black drop shadow, like the digits.
     s_battShadow = makeLabel(batt, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8 + 2, 23 + 2, "--", lv_color_black());
+    lv_obj_add_flag(s_battShadow, LV_OBJ_FLAG_HIDDEN);  // no drop shadow on canvas
     s_battLabel = makeLabel(batt, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8, 23, "--");
     s_battLeft = makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 56, "");
   }
@@ -1452,10 +1424,10 @@ static void buildLogger() {
   const int rowH = (kContentBottom - kContentTop - 8) / kDetailRows;
   for (int i = 0; i < kDetailRows; i++) {
     int y = 3 + i * rowH;
-    makeLabel(win, &font_fredoka_12, LV_ALIGN_TOP_LEFT, kMargin, y, kCaptions[i], kCaption);
+    makeLabel(win, &font_fredoka_12, LV_ALIGN_TOP_LEFT, kMargin, y, kCaptions[i], kBoardCaption);
     lv_coord_t capW = lv_txt_get_width(kCaptions[i], strlen(kCaptions[i]), &font_fredoka_12, 0,
                                        LV_TEXT_FLAG_NONE);
-    lv_obj_t* v = makeLabel(win, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -kMargin, y, "--", kCream);
+    lv_obj_t* v = makeLabel(win, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -kMargin, y, "--", kBoardText);
     lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
     lv_obj_set_width(v, rowWidth - capW - kGap);
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
@@ -1706,7 +1678,7 @@ static void refreshAwards() {
       setHidden(h.times[k], times[k] < 2);
       if (!on) continue;
       int cx = x + slotW[k] / 2;
-      lv_obj_set_pos(h.medal[k], cx - kMedal / 2, h.medalTop);
+      lv_obj_set_pos(h.medal[k], cx - kMedal / 2 - 3, h.medalTop - 3);
       lv_obj_set_pos(h.label[k], cx - lv_obj_get_width(h.label[k]) / 2, h.medalTop + kMedal + 2 + 4);
       if (times[k] >= 2) {
         snprintf(buf, sizeof(buf), "x%d", times[k]);
@@ -1781,7 +1753,7 @@ static void refreshBoard() {
         if (kind >= 0 && lv_img_get_src(r.coin[j]) != coin_small[kind]) lv_img_set_src(r.coin[j], coin_small[kind]);
         lv_obj_set_style_img_opa(r.coin[j], j == 0 ? LV_OPA_COVER : LV_OPA_60, 0);
         lv_obj_set_x(r.recent[j], kind < 0 ? 6 : 23);
-        setTextColour(r.recent[j], kind < 0 || j > 0 ? kCaption : kCream);
+        setTextColour(r.recent[j], kind < 0 || j > 0 ? kBoardCaption : kBoardText);
       }
     }
   }
@@ -1862,7 +1834,7 @@ void refreshLogger(uint32_t nowMs, bool) {
   // the time left once learned.
   uint16_t mv = battery::millivolts();
   battery::Level level = battery::level();
-  lv_color_t battColour = kWhite;
+  lv_color_t battColour = kBoardText;  // ink on the canvas board; green in the HUD
   bool onBattery = battery::source() == battery::Source::Battery;
   switch (battery::source()) {
     case battery::Source::Unknown: snprintf(buf, sizeof(buf), "--"); battColour = kGrey; break;
@@ -1876,13 +1848,13 @@ void refreshLogger(uint32_t nowMs, bool) {
   setText(s_battLabel, buf);
   setText(s_battShadow, buf);
   setTextColour(s_battLabel, battColour);
-  lv_color_t segColour = battColour.full == kWhite.full ? palette(LV_PALETTE_GREEN) : battColour;
+  lv_color_t segColour = battColour.full == kBoardText.full ? palette(LV_PALETTE_GREEN) : battColour;
   setPixelBatt(s_tripBatt, onBattery, level.percent, segColour);
   // The HUD has no room beside "SD ERROR".
   for (int i = 0; i < s_huds; i++) {
     setHidden(s_hudPcts[i], !cardOk || battery::source() == battery::Source::Unknown);
     setText(s_hudPcts[i], buf);
-    setTextColour(s_hudPcts[i], battColour.full == kWhite.full ? lv_color_hex(0x4CAF50) : battColour);
+    setTextColour(s_hudPcts[i], battColour.full == kBoardText.full ? lv_color_hex(0x4CAF50) : battColour);
   }
   // Time left, on its own line under the percentage.
   buf[0] = 0;
@@ -1953,9 +1925,9 @@ void refreshLogger(uint32_t nowMs, bool) {
   if (hdopKnown) snprintf(buf, sizeof(buf), "HDOP %.1f", hdop);
   else snprintf(buf, sizeof(buf), "HDOP --");
   setText(s_hdopLabel, buf);
-  lv_color_t hdopColour = kCream;
-  if (hdopKnown && hdop > MAX_HDOP) hdopColour = palette(LV_PALETTE_ORANGE);
-  else if (hdopKnown && hdop <= 2) hdopColour = palette(LV_PALETTE_GREEN);
+  lv_color_t hdopColour = kBoardText;
+  if (hdopKnown && hdop > MAX_HDOP) hdopColour = palette(LV_PALETTE_DEEP_ORANGE);
+  else if (hdopKnown && hdop <= 2) hdopColour = lv_color_hex(0x4E7D34);  // a green that reads on canvas
   setTextColour(s_hdopLabel, hdopColour);
 
   if (s_bannerUntil && (int32_t)(nowMs - s_bannerUntil) >= 0) {
@@ -2030,20 +2002,17 @@ static void showBannerAward(int i) {
   setText(s_bannerHint, buf);
 }
 
-// The catch sign in wood, or in red for "not saved".
+// The catch sign on canvas, or plain red for "not saved".
 static void setSignRed(bool red) {
-  if (red) {
-    lv_obj_set_style_bg_color(s_sign, kRed, 0);
-    lv_obj_set_style_bg_grad_dir(s_sign, LV_GRAD_DIR_NONE, 0);
-    lv_obj_set_style_border_color(s_sign, kRedEdge, 0);
-    lv_obj_set_style_bg_color(s_signOuter, kRedShadow, 0);
-  } else {
-    styleWood(s_sign);
-    lv_obj_set_style_bg_color(s_signOuter, kWoodShadow, 0);
-  }
-  setTextColour(s_signTitle, red ? kWhite : kCream);
-  setTextColour(s_signTitleBack, red ? kRedEdge : kWoodShadow);
-  setTextColour(s_signNote, red ? kWhite : kCream);
+  for (int i = 0; i < 3; i++) setHidden(lv_obj_get_child(s_sign, i), red);  // the canvas and its ends
+  lv_obj_set_style_bg_color(s_sign, kRed, 0);
+  lv_obj_set_style_bg_opa(s_sign, red ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_color(s_sign, kRedEdge, 0);
+  lv_obj_set_style_border_opa(s_sign, red ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+  lv_obj_set_style_radius(s_sign, red ? 6 : 0, 0);
+  setTextColour(s_signTitle, red ? kWhite : kBoardText);
+  setTextColour(s_signTitleBack, red ? kRedEdge : kCanvasDark);
+  setTextColour(s_signNote, red ? kWhite : kBoardText);
 }
 
 // The sign's two faces: the count and a note, or an award.
@@ -2072,7 +2041,8 @@ static void raiseSign(lv_obj_t* outer, uint32_t nowMs) {
 static void showCatchSign(int a, bool savedOk, const char* title, const char* note, uint32_t nowMs) {
   int h = s_halfBottom[a] - s_halfTop[a] - 10;
   lv_obj_set_height(s_sign, h);
-  lv_obj_set_height(s_signOuter, h + 3);
+  lv_obj_set_height(s_signOuter, h);
+  for (int i = 0; i < 3; i++) lv_obj_set_height(lv_obj_get_child(s_sign, i), h);  // the canvas and its ends
   lv_obj_set_pos(s_signOuter, 10, s_halfTop[a] + 6);
   setSignRed(!savedOk);
   setSignAward(false);
@@ -2093,7 +2063,7 @@ static void showCatchSign(int a, bool savedOk, const char* title, const char* no
 static void showSignAward(int i) {
   const game::Award& a = s_bannerAwards[i];
   setSignAward(true);
-  if (lv_img_get_src(s_signCoinSym) != coin_symbol[a.kind]) lv_img_set_src(s_signCoinSym, coin_symbol[a.kind]);
+  if (lv_img_get_src(s_signCoin) != medal_paint[a.kind]) lv_img_set_src(s_signCoin, medal_paint[a.kind]);
   setText(s_signAwardName, game::name(a.kind));
   setText(s_signAwardPts, awardLine(a.kind));
   lv_obj_align_to(s_signAwardPts, s_signAwardName, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 2);
@@ -2102,7 +2072,7 @@ static void showSignAward(int i) {
   int x = lv_obj_get_width(s_sign) - 4 - 8 - n * 9, y = lv_obj_get_height(s_sign) - 4 - 6 - 6;
   for (int k = 0; k < n && k < kSignDots; k++) {
     lv_obj_set_pos(s_signDot[k], x + k * 9, y);
-    setBgColour(s_signDot[k], k == i ? kBrown : kCream);
+    setBgColour(s_signDot[k], k == i ? kBoardText : kCanvasDark);
   }
 }
 
