@@ -580,8 +580,8 @@ static lv_obj_t* paintCanvas(lv_obj_t* b, lv_obj_t* o, int w, int h) {
   const int endW = canvas_end_l.header.w;
   lv_obj_t* fill = lv_img_create(b);
   lv_img_set_src(fill, &canvas_tile);
-  lv_obj_set_size(fill, w - 2, h);  // the image tiles to fill it
-  lv_obj_set_pos(fill, -1, -2);     // the border's 2 px
+  lv_obj_set_size(fill, w, h);  // the image tiles to fill it
+  lv_obj_set_pos(fill, -2, -2);  // the border's 2 px
   const lv_img_dsc_t* ends[2] = {&canvas_end_l, &canvas_end_r};
   for (int i = 0; i < 2; i++) {
     lv_obj_t* e = lv_img_create(b);
@@ -1174,6 +1174,8 @@ static lv_obj_t* makeCaptionPill(lv_obj_t* parent, const char* text, lv_obj_t** 
 }
 
 static const int kMedal = 40;
+// Each angler's Awards board, like the other pages' boards; writing stays this far inside it.
+static const int kAwardsBoardX = 6, kAwardsBoardW = LCD_WIDTH - 6 - 12, kAwardsBoardPad = 5;
 
 // The Awards page for two anglers: each half's tag and medals, hidden until refreshAwards.
 static void buildAwards() {
@@ -1187,7 +1189,7 @@ static void buildAwards() {
     // Each angler's half is one canvas board: their name tag at the top, then
     // their medals and the medals' names (Jason, 2026-12-10). Room for two-line names.
     const int boardTop = tagTop - 4, boardBottom = tagTop + 26 + 8 + kMedal + 6 + 28 + 4;
-    makeBoard(s_boardRows, 8, boardTop, LCD_WIDTH - 6 - 16, boardBottom - boardTop);
+    makeBoard(s_boardRows, kAwardsBoardX, boardTop, kAwardsBoardW, boardBottom - boardTop);
     h.tag = makeTag(s_boardRows, &font_fredoka_16, "", &h.name, &h.dot);
     lv_obj_t* face = lv_obj_get_child(h.tag, 0);
     lv_obj_set_flex_align(face, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
@@ -1667,61 +1669,75 @@ static void refreshAwards() {
     int times[game::kKindCount] = {};
     for (int c = 0; c < st.coinCount[i]; c++)
       if (st.coins[i][c] >= 0 && st.coins[i][c] < game::kKindCount) times[st.coins[i][c]]++;
-    // Each shown medal gets a slot as wide as its name (at least the medal and its
-    // badge), the slots centred across the half.
-    // Roomy first; when they don't all fit, the widest two-word names go on two
-    // lines, and then the slots tighten (three medals with long names).
-    int slotW[game::kKindCount], total = 0, shown = 0;
-    const int kRoom = LCD_WIDTH - 6 - 8;
+    // The medals sit in a row across the board, evenly spaced and as roomy as fits;
+    // each name is centred under its medal and may be wider than the medal, so the
+    // spacing also keeps neighbouring names apart. All of it stays inside the board
+    // with a margin (Jason, 2026-12-10). When it doesn't fit, the widest two-word
+    // name goes on two lines and it's tried again; if three still don't fit, the
+    // middle name drops a line below the other two instead.
+    const int kRoom = kAwardsBoardW - 2 * kAwardsBoardPad, kMedalGap = 3, kNameGap = 8, kRoomy = 72;
+    int kinds[game::kKindCount], lw[game::kKindCount], n = 0;
+    for (int k = 0; k < game::kKindCount; k++)
+      if (times[k]) kinds[n++] = k;
     bool split[game::kKindCount] = {};
-    bool tight = false;
+    bool stagger = false;
+    int d = 0;
     for (;;) {
-      int gap = tight ? 3 : 6, minW = tight ? kMedal + 4 : kMedal + 12;
-      total = shown = 0;
-      int widest = -1;
-      for (int k = 0; k < game::kKindCount; k++) {
-        slotW[k] = 0;
-        if (!times[k]) continue;
+      for (int j = 0; j < n; j++) {
+        int k = kinds[j];
         const char* full = medalName(k);
-        if (split[k]) {
-          snprintf(buf, sizeof(buf), "%s", full);
+        snprintf(buf, sizeof(buf), "%s", full);
+        if (split[k])
           if (char* sp = strchr(buf, ' ')) *sp = '\n';
-          setText(h.labelText[k], buf);
-        } else {
-          setText(h.labelText[k], full);
-        }
-        lv_obj_set_style_pad_hor(h.label[k], tight ? 3 : 5, 0);
+        setText(h.labelText[k], buf);
+        lv_obj_set_style_pad_hor(h.label[k], 0, 0);
         lv_obj_update_layout(h.label[k]);
-        int lw = lv_obj_get_width(h.label[k]);
-        slotW[k] = LV_MAX(minW, lw);
-        total += slotW[k] + (shown ? gap : 0);
-        shown++;
-        if (!split[k] && strchr(full, ' ') && (widest < 0 || lw > slotW[widest])) widest = k;
+        lw[j] = lv_obj_get_width(h.label[k]);
       }
-      if (total <= kRoom) break;
-      if (widest >= 0) split[widest] = true;
-      else if (!tight) tight = true;
-      else break;
+      if (n < 2) break;
+      int need = kMedal + kMedalGap;
+      if (!stagger)
+        for (int j = 0; j + 1 < n; j++) need = LV_MAX(need, (lw[j] + lw[j + 1] + 1) / 2 + kNameGap);
+      int ext = (LV_MAX(kMedal, lw[0]) + LV_MAX(kMedal, lw[n - 1]) + 1) / 2;
+      d = LV_MIN(kRoomy, (kRoom - ext) / (n - 1));
+      if (d >= need) break;
+      int widest = -1;
+      for (int j = 0; j < n; j++)
+        if (!split[kinds[j]] && strchr(medalName(kinds[j]), ' ') && (widest < 0 || lw[j] > lw[widest])) widest = j;
+      if (widest >= 0) { split[kinds[widest]] = true; continue; }
+      if (n == 3 && !stagger) {  // names on one line again, the middle one lower
+        stagger = true;
+        for (int j = 0; j < n; j++) split[kinds[j]] = false;
+        continue;
+      }
+      d = need;  // as close as they go
+      break;
     }
-    const int gap = tight ? 3 : 6, badgeOut = tight ? 2 : 8;
-    int x = (LCD_WIDTH - 6 - total) / 2;
+    const int shown = n;
+    // Centre the group (medals and names) on the board.
+    int left = 0, right = 0;
+    if (n) {
+      left = -LV_MAX(kMedal, lw[0]) / 2;
+      right = (n - 1) * d + LV_MAX(kMedal, lw[n - 1]) / 2;
+    }
+    const int x0 = kAwardsBoardX + kAwardsBoardW / 2 - (left + right) / 2;
     for (int k = 0; k < game::kKindCount; k++) {
-      bool on = times[k] > 0;
-      setHidden(h.medal[k], !on);
-      setHidden(h.label[k], !on);
+      setHidden(h.medal[k], !times[k]);
+      setHidden(h.label[k], !times[k]);
       setHidden(h.times[k], times[k] < 2);
-      if (!on) continue;
-      int cx = x + slotW[k] / 2;
+    }
+    for (int j = 0; j < n; j++) {
+      int k = kinds[j], cx = x0 + j * d;
       lv_obj_set_pos(h.medal[k], cx - kMedal / 2 - 3, h.medalTop - 3);
-      lv_obj_set_pos(h.label[k], cx - lv_obj_get_width(h.label[k]) / 2, h.medalTop + kMedal + 2 + 4);
+      const int drop = stagger && j == 1 ? lv_font_get_line_height(&font_fredoka_12) : 0;
+      lv_obj_set_pos(h.label[k], cx - lw[j] / 2, h.medalTop + kMedal + 2 + 4 + drop);
       if (times[k] >= 2) {
         snprintf(buf, sizeof(buf), "x%d", times[k]);
         setText(h.timesText[k], buf);
         lv_obj_update_layout(h.times[k]);
-        lv_obj_set_pos(h.times[k], cx + kMedal / 2 - lv_obj_get_width(h.times[k]) + badgeOut, h.medalTop + kMedal - 12);
+        lv_obj_set_pos(h.times[k], cx + kMedal / 2 - lv_obj_get_width(h.times[k]) + 4, h.medalTop + kMedal - 12);
         lv_obj_move_foreground(h.times[k]);
       }
-      x += slotW[k] + gap;
     }
     setHidden(h.none, shown > 0);
   }

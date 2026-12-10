@@ -6,9 +6,9 @@ src/paint_assets.c (plus PNG previews):
 
 - canvas_tile: a seamless 96 x 48 patch of primed canvas (cream paint in soft,
   mostly horizontal strokes over a faint weave). Boards and signs tile it.
-- canvas_end_l / canvas_end_r: 10 x 48 strips with alpha that go over a board's
-  left and right edges, so they end like brush strokes (ragged, one offset per
-  stroke band). They tile down the edge.
+- canvas_end_l / canvas_end_r: 10 x 48 strips with alpha, centred on a board's
+  left and right edges, so it ends like brush strokes (ragged, one offset per
+  stroke band) and fades into the canvas with no seam. They tile down the edge.
 - medal_paint[k]: each award's medal as a flat painted gold coin (brush strokes,
   no light or glint), 46 x 46 with alpha, with its symbol (tools/make_coins.py) in umber.
 
@@ -77,28 +77,36 @@ def canvas_tile():
 
 
 def end_strip(tile, right, seed):
-    """Tile columns around the seam, with a ragged alpha edge: one end offset per
-    stroke band of 4-7 rows; the bands add up to the tile height so it tiles."""
+    """A board's left or right end, END_W wide, centred on the board's edge. The
+    outer half is the ragged end of the strokes (one offset per stroke band of
+    4-7 rows; the bands add up to the tile height so it tiles down the edge). The
+    inner half lies over the board's own canvas and fades out, so there's no seam
+    where the two meet. Its colour is each row's average, so it matches any
+    column of the canvas."""
     rnd = random.Random(seed)
     heights = []
     while sum(heights) < TILE_H - 7:
         heights.append(rnd.randint(4, 7))
     heights.append(TILE_H - sum(heights))
+    half = END_W // 2
     offs = np.zeros(TILE_H * S, np.float32)
     y = 0
     for hgt in heights:
-        offs[y * S:(y + hgt) * S] = rnd.uniform(0, 1) ** 1.4 * 6
+        offs[y * S:(y + hgt) * S] = rnd.uniform(0, 1) ** 1.2 * half
         y += hgt
     k = 2 * S + 1
     offs = np.convolve(np.concatenate([offs[-k:], offs, offs[:k]]), np.ones(k) / k, mode='same')[k:-k]
+    # distance outward from the board's edge, per column (left strip: col 0 is outermost)
     xs = (np.arange(END_W * S, dtype=np.float32) + 0.5) / S
+    out = half - xs  # > 0 outside the board
+    a = (out[None, :] < (half - offs[:, None])).astype(np.float32)  # ragged: how far each stroke reaches
+    a = cv2.resize(a, (END_W, TILE_H), interpolation=cv2.INTER_AREA)
+    inner = np.clip((np.arange(END_W) + 0.5 - half) / half, 0, 1)  # 0 at the edge .. 1 inside
+    a = a * (1 - inner[None, :])
+    row = tile.mean(axis=1, keepdims=True)
+    rgb = np.repeat(row, END_W, axis=1)
     if right:
-        a = (xs[None, :] < (END_W - offs[:, None]))
-    else:
-        a = (xs[None, :] > offs[:, None])
-    a = cv2.resize(a.astype(np.float32), (END_W, TILE_H), interpolation=cv2.INTER_AREA)
-    cols = list(range(TILE_W - END_W // 2, TILE_W)) + list(range(0, END_W // 2))
-    rgb = tile[:, cols]
+        a, rgb = a[:, ::-1], rgb[:, ::-1]
     return np.dstack([rgb, a])
 
 
