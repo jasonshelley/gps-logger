@@ -1184,6 +1184,10 @@ static void buildAwards() {
     int halfTop = i == 0 ? kHudH : bg.jettyBottom;
     int tagTop = box.y + box.h / 2 - 13;
     if (tagTop < halfTop + 4) tagTop = halfTop + 4;
+    // Each angler's half is one canvas board: their name tag at the top, then
+    // their medals and the medals' names (Jason, 2026-12-10). Room for two-line names.
+    const int boardTop = tagTop - 4, boardBottom = tagTop + 26 + 8 + kMedal + 6 + 28 + 4;
+    makeBoard(s_boardRows, 8, boardTop, LCD_WIDTH - 6 - 16, boardBottom - boardTop);
     h.tag = makeTag(s_boardRows, &font_fredoka_16, "", &h.name, &h.dot);
     lv_obj_t* face = lv_obj_get_child(h.tag, 0);
     lv_obj_set_flex_align(face, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
@@ -1196,10 +1200,7 @@ static void buildAwards() {
     lv_obj_set_style_text_opa(h.fish, LV_OPA_80, 0);
     lv_label_set_text(h.fish, "");
     lv_obj_align(h.tag, LV_ALIGN_TOP_MID, 0, tagTop);
-    h.medalTop = tagTop + 26 + 20;
-    // The medals and their names sit on a canvas board, like the other pages'
-    // values (Jason, 2026-12-10).
-    makeBoard(s_boardRows, 8, h.medalTop - 9, LCD_WIDTH - 6 - 16, kMedal + 6 + 30 + 10);  // room for two-line names
+    h.medalTop = tagTop + 26 + 8;
     for (int k = 0; k < game::kKindCount; k++) {
       h.medal[k] = lv_img_create(s_boardRows);  // the painted medal, kMedal across plus 3 px all round
       lv_img_set_src(h.medal[k], medal_paint[k]);
