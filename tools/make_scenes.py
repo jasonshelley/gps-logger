@@ -2,10 +2,10 @@
 """Draws the catch page's count digits and writes them as LVGL images to
 src/scene_assets.c (plus PNG previews).
 
-    python tools/make_scenes.py PressStart2P.ttf [preview_dir]
+    python tools/make_scenes.py Fredoka-Bold.ttf [preview_dir]
 
-The digits are Press Start 2P (SIL OFL) in white with a black outline and a
-drop shadow, as 2-bit indexed images, so they read on any background. (The
+The digits are Fredoka Bold (SIL OFL), cream with an umber outline and a soft
+shadow, as RGB565+alpha images, so they read on the painting. (The
 backgrounds themselves come from tools/convert_backgrounds.py.) Re-run after
 changing anything here; the output is checked in.
 """
@@ -75,9 +75,16 @@ def c_image(name, w, h, cf, data):
     return '\n'.join(lines) + '\n'
 
 
+# The big numbers' colours (docs/art-direction.md, 2026-12-10 oil-painting look):
+# cream with a dark umber outline, and an umber shadow at 55%.
+FILL = (0xFF, 0xF6, 0xE6)
+EDGE = (0x3B, 0x2A, 0x20)
+SHADOW_A = 140
+
+
 def digits_smooth(font_path, cap, outline, shadow):
-    """Each digit as an RGBA image: white, anti-aliased, with a black outline
-    'outline' px wide and a 45% black shadow 'shadow' px down and right. The font
+    """Each digit as an RGBA image: cream, anti-aliased, with an umber outline
+    'outline' px wide and a soft umber shadow 'shadow' px down and right. The font
     is sized so a digit stands 'cap' px tall."""
     size = cap
     for _ in range(4):  # find the size that gives the cap height
@@ -91,11 +98,11 @@ def digits_smooth(font_path, cap, outline, shadow):
         w, h = x1 - x0 + shadow, y1 - y0 + shadow
         img = Image.new('RGBA', (w, h), (0, 0, 0, 0))
         sh = Image.new('RGBA', (w, h), (0, 0, 0, 0))
-        ImageDraw.Draw(sh).text((-x0 + shadow, -y0 + shadow), d, font=font, fill=(0, 0, 0, 115),
-                                stroke_width=outline, stroke_fill=(0, 0, 0, 115))
+        ImageDraw.Draw(sh).text((-x0 + shadow, -y0 + shadow), d, font=font, fill=EDGE + (SHADOW_A,),
+                                stroke_width=outline, stroke_fill=EDGE + (SHADOW_A,))
         fg = Image.new('RGBA', (w, h), (0, 0, 0, 0))
-        ImageDraw.Draw(fg).text((-x0, -y0), d, font=font, fill=(255, 255, 255, 255),
-                                stroke_width=outline, stroke_fill=(0, 0, 0, 255))
+        ImageDraw.Draw(fg).text((-x0, -y0), d, font=font, fill=FILL + (255,),
+                                stroke_width=outline, stroke_fill=EDGE + (255,))
         img = Image.alpha_composite(sh, fg)
         out[d] = img
     return out
@@ -131,8 +138,8 @@ def main():
             for d, (w, h, idx) in ds.items():
                 parts.append(c_indexed(f'{prefix}_{d}', w, h, idx))
     else:
-        big = digits_smooth(args.font, args.cap, 4, 4)
-        small = digits_smooth(args.font, args.cap * 2 // 3, 3, 3)
+        big = digits_smooth(args.font, args.cap, 3, 3)
+        small = digits_smooth(args.font, args.cap * 2 // 3, 2, 2)
         for prefix, ds in (('digit_big', big), ('digit_small', small)):
             for d, img in ds.items():
                 parts.append(c_argb(f'{prefix}_{d}', img))

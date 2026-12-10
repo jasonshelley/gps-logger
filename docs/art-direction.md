@@ -49,6 +49,14 @@ Decided 2026-12-09 (cosy cabin), and built on the logger the same day (`src/ui.c
 | Battery when healthy | Green `#4CAF50` (orange or red when low: see Open questions) |
 | Anglers | One of six: blue `#2196F3`, orange `#FF5722`, green `#4CAF50`, purple `#9C27B0`, teal `#009688`, pink `#E91E63` (`src/anglers.cpp`). Shown as the dot on the angler's cream name tag |
 
+## Painted look (2026-12-10, in progress)
+
+Jason, after seeing one full-screen painting from Gemini: "It appears to have moved towards an oil painting. I'd like to explore that theme across the screens." He picked **A's numbers with C's name badges** (`design/explorations/2026-12-10-oil/`); panels, medals and the page titles are not decided yet and keep their current look for now.
+
+- **One painting behind both counts**, no split: the name tags carry each angler's colour. Source `assets/backgrounds/painted/sunset.jpg` (the oil-painted sunset estuary, below its navy strip). Morning, daytime and night are the same painting relit in `tools/convert_backgrounds.py` (`regrade()`): daytime swaps the sky for light blue and cools the water, morning is a paler pink, night is dark blue with most colour gone. Flash is unchanged (one 166 x 288 picture per daypart). The app still has the two-scene pictures.
+- **Big numbers (A):** cream `#FFF6E6`, 3 px dark umber `#3B2A20` outline (2 px on the small digits), umber shadow at 55% 3 px down and right (`tools/make_scenes.py`). Replaces white with a black outline.
+- **Name tags (C):** 6 px corners, 2 px ink `#2B2A3F` edge, ink writing, a 2 px ink shadow at 50% below. Angler colours on the tags are softened to sit in the painting (`muted()` in `src/ui.cpp`: 43% colour, 42% warm grey of the same brightness, 15% cream, then pulled toward ochre): the green button becomes `#589450`, the yellow `#D8B450`. The bright colours stay on the catch banner and in the app.
+
 ## Type
 
 Decided (as built):
@@ -139,3 +147,5 @@ Built 2026-12-09 for the light theme (`app/lib/ui/cabin.dart` for the shared pie
 | 2026-12-10 | Player colour on the name tags (tag filled with the colour), over a colour wash, coloured water or a coloured frame | `design/explorations/2026-12-10-player-colour/` (D) |
 | 2026-12-10 | Plank texture tried and rejected (writing unreadable); plain wood kept, with a thin cream line inside the edge and corner nails | `design/explorations/2026-12-10-wood/`, `design/explorations/2026-12-10-panels/` |
 | 2026-12-10 | Awards page replaces Standings: medals in each angler's own half, no boards, no ribbons; navy top bar and gold coins replace the brown | `design/explorations/2026-12-10-awards/` (C2) |
+| 2026-12-10 | One painting behind both counts instead of the split (name tags carry the colour); Jason's oil-painted sunset estuary, relit for the other times of day | `design/explorations/2026-12-10-single-scene/`, `design/explorations/2026-12-10-oil/` |
+| 2026-12-10 | Oil-painting theme: A's numbers (cream, umber outline) with C's name badges (ink edge, softened angler colours); panels and medals still open | `design/explorations/2026-12-10-oil/` |

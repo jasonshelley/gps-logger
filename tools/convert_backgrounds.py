@@ -12,6 +12,10 @@ own top bar), each scene is scaled to its half of the page below the logger's
 top bar (166 x 288, centre-cropped at the sides), with a dark line between
 them, and the result is stored as RGB565.
 
+Since 2026-12-10 the logger uses one painting instead (PAINTING below):
+assets/backgrounds/painted/sunset.jpg, relit for each time of day by regrade().
+The two-scene pictures still feed the app.
+
 Which scene goes in which half is HALF_ORDER: button 1's angler gets the top
 half. The creek (green) goes on top to match the earlier pictures, where the
 top half was the green lake.
@@ -137,12 +141,62 @@ def scenes(name, src):
             for i, k in enumerate(HALF_ORDER)]
 
 
+# Since 2026-12-10 the logger shows one painting behind both counts (the name
+# tags carry each angler's colour): Jason's oil-painting sunset estuary, below its
+# navy strip. The other times of day are the same painting relit by regrade().
+PAINTING = 'painted/sunset.jpg'
+
+
+def regrade(im, part):
+    """im BGR uint8 (the sunset painting). Returns it relit for 'part'."""
+    f = im.astype(np.float32) / 255.0
+    h = f.shape[0]
+    rows = (np.arange(h, dtype=np.float32) / h)[:, None, None]
+    lum = (f * np.array([0.114, 0.587, 0.299], np.float32)).sum(axis=2, keepdims=True)
+    if part == 'evening':
+        return im
+    if part == 'daytime':
+        # Sky = pixels close to their row's sky colour (the open middle of the row),
+        # above the far hills, so the trees in front keep their own colours.
+        w = f.shape[1]
+        ref = np.median(f[:, int(w * 0.42):int(w * 0.58)], axis=1, keepdims=True)
+        dist = np.sqrt(((f - ref) ** 2).sum(axis=2, keepdims=True))
+        sky = np.clip((0.375 - rows) / 0.03, 0, 1) * np.clip((0.16 - dist) / 0.08, 0, 1)
+        sky = cv2.GaussianBlur(sky[..., 0], (0, 0), 1.2)[..., None]
+        top = np.array([0xE6, 0xC4, 0x94], np.float32) / 255  # BGR light blue #94C4E6
+        hor = np.array([0xEE, 0xE2, 0xD8], np.float32) / 255  # pale near the horizon #D8E2EE
+        t = np.clip(rows / 0.38, 0, 1)
+        skyc = top * (1 - t) + hor * t
+        skyc = skyc * (0.75 + 0.35 * lum / lum.mean())
+        g = f * np.array([1.18, 1.04, 0.86], np.float32)      # cooler, less orange
+        g = (g - lum) * 1.15 + lum + 0.04                     # a little more colour, brighter
+        out = g * (1 - sky * 0.9) + skyc * sky * 0.9
+        # The open water reflects the blue sky.
+        water = np.clip((rows - 0.50) / 0.04, 0, 1) * np.clip((0.86 - rows) / 0.06, 0, 1) * np.clip((0.18 - dist) / 0.08, 0, 1)
+        water = cv2.GaussianBlur(water[..., 0], (0, 0), 1.2)[..., None]
+        blue = np.array([0xD8, 0xB0, 0x84], np.float32) / 255 * (0.55 + 0.6 * lum / lum.mean())
+        out = out * (1 - water * 0.45) + blue * water * 0.45
+    elif part == 'morning':
+        g = f * np.array([1.12, 1.02, 0.90], np.float32)
+        haze = np.array([0xEC, 0xE0, 0xF4], np.float32) / 255  # soft pink-white #F4E0EC
+        out = g * 0.80 + haze * 0.20 + 0.03
+    elif part == 'night':
+        g = (f - lum) * 0.35 + lum                             # most colour gone
+        g = g * (0.55 + 0.45 * lum)                            # bright trunks don't glow
+        out = g * np.array([0.62, 0.40, 0.30], np.float32) + np.array([0.10, 0.05, 0.03], np.float32)
+        out = out * (0.9 + 0.25 * np.clip((0.5 - np.abs(rows - 0.45)) * 2, 0, 1))
+    return np.clip(out * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
 def convert(name, src):
-    top, bottom = scenes(name, src)
-    page = np.zeros((OUT_H, PAGE_W, 3), np.uint8)
-    page[:TOP_H] = fit(top, PAGE_W, TOP_H)
-    page[TOP_H:TOP_H + LINE_H] = LINE_BGR
-    page[TOP_H + LINE_H:] = fit(bottom, PAGE_W, BOTTOM_H)
+    if PAINTING:
+        page = fit(regrade(cv2.imread(str(src.parent / PAINTING)), name), PAGE_W, OUT_H)
+    else:
+        top, bottom = scenes(name, src)
+        page = np.zeros((OUT_H, PAGE_W, 3), np.uint8)
+        page[:TOP_H] = fit(top, PAGE_W, TOP_H)
+        page[TOP_H:TOP_H + LINE_H] = LINE_BGR
+        page[TOP_H + LINE_H:] = fit(bottom, PAGE_W, BOTTOM_H)
     jetty = (HUD_H + TOP_H, HUD_H + TOP_H + LINE_H)
     tx = (PAGE_W - TAG_W) // 2
     pills = [(tx, HUD_H + 6, TAG_W, TAG_H), (tx, jetty[1] + 6, TAG_W, TAG_H)]
@@ -186,7 +240,8 @@ def main():
     parts.append('};\n')
     (root / 'src' / 'backgrounds.c').write_text('\n'.join(parts))
 
-    # The same pictures for the app (its home banner and trip scoreboard): the two
+    # The same pictures for the app (its home banner and trip scoreboard): still the
+    # two-scene pictures, until the app gets the painted look too. The two
     # scenes stacked in the logger's order at full width, with each picture's size
     # and the row where the top scene ends, so the app can show the top scene.
     out = root / 'app' / 'assets' / 'backgrounds'

@@ -526,6 +526,7 @@ static const lv_color_t kNavyEdge = lv_color_hex(0x0A1220);   // edges, shadows,
 static const lv_color_t kInk = lv_color_hex(0x16324A);        // the coins' edge and symbol
 static const lv_color_t kGold = lv_color_hex(0xFFD24D);       // the coins' face
 static const lv_color_t kTagText = lv_color_hex(0x10202E);
+static const lv_color_t kTagInk = lv_color_hex(0x2B2A3F);     // name tags' edge, shadow and writing (C, 2026-12-10)
 static const lv_color_t kRed = lv_color_hex(0xC62828), kRedEdge = lv_color_hex(0x6B0000),
                         kRedShadow = lv_color_hex(0x4A0000);
 
@@ -619,10 +620,11 @@ static lv_obj_t* makeBoard(lv_obj_t* parent, int x, int y, int w, int h, lv_obj_
 static lv_obj_t* makeTag(lv_obj_t* parent, const lv_font_t* font, const char* text, lv_obj_t** label,
                          lv_obj_t** dot = nullptr, int h = 24) {
   lv_obj_t* o;
-  lv_obj_t* t = makeSolid(parent, LV_SIZE_CONTENT, h, 8, 2, kNavyEdge, &o);
+  lv_obj_t* t = makeSolid(parent, LV_SIZE_CONTENT, h, 6, 2, kTagInk, &o);
+  lv_obj_set_style_bg_opa(o, LV_OPA_50, 0);  // a soft ink shadow under the tag
   lv_obj_set_style_bg_color(t, kCream, 0);
   lv_obj_set_style_border_width(t, 2, 0);
-  lv_obj_set_style_border_color(t, kNavyEdge, 0);
+  lv_obj_set_style_border_color(t, kTagInk, 0);
   lv_obj_set_style_pad_hor(t, h < 24 ? 6 : 10, 0);  // small tags (Scores) keep room for the fish
   lv_obj_set_flex_flow(t, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(t, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -636,7 +638,7 @@ static lv_obj_t* makeTag(lv_obj_t* parent, const lv_font_t* font, const char* te
   }
   lv_obj_t* l = lv_label_create(t);
   lv_obj_set_style_text_font(l, font, 0);
-  lv_obj_set_style_text_color(l, kTagText, 0);
+  lv_obj_set_style_text_color(l, kTagInk, 0);
   lv_label_set_text(l, text);
   if (label) *label = l;
   return o;
@@ -644,7 +646,21 @@ static lv_obj_t* makeTag(lv_obj_t* parent, const lv_font_t* font, const char* te
 
 // An angler's name tag is filled with their colour (docs/art-direction.md); the
 // dot is then not needed. 'tag' is makeTag's holder.
+// The colour is softened so it sits in the painting: part of it is swapped for a
+// warm grey of the same brightness and a little for cream, then it's pulled toward
+// ochre (less green and blue). Bright yellow becomes ochre, bright green a leaf green.
+static lv_color_t muted(lv_color_t c) {
+  int r = c.ch.red << 3, g = c.ch.green << 2, b = c.ch.blue << 3;
+  int lum = (r * 299 + g * 587 + b * 114) / 1000;
+  int gr = LV_MIN(255, lum + 20), gg = LV_MAX(0, lum - 5), gb = LV_MAX(0, lum - 30);
+  r = (r * 109 + gr * 108 + 0xFF * 38) / 255;  // 43% colour, 42% grey, 15% cream
+  g = (g * 109 + gg * 108 + 0xF6 * 38) / 255;
+  b = (b * 109 + gb * 108 + 0xE6 * 38) / 255;
+  return lv_color_make(r * 242 / 255, g * 224 / 255, b * 204 / 255);
+}
+
 static void colourTag(lv_obj_t* tag, lv_obj_t* dot, lv_color_t c) {
+  c = muted(c);
   lv_obj_t* face = lv_obj_get_child(tag, 0);
   if (lv_obj_get_style_bg_color(face, LV_PART_MAIN).full != c.full) lv_obj_set_style_bg_color(face, c, 0);
   if (dot && !lv_obj_has_flag(dot, LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
