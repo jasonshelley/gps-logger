@@ -1391,7 +1391,7 @@ static void buildLogger() {
     lv_obj_set_flex_flow(dist, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(dist, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_set_style_pad_column(dist, 4, 0);
-    lv_obj_align(dist, LV_ALIGN_TOP_MID, 0, 2);
+    lv_obj_align(dist, LV_ALIGN_TOP_MID, 0, 5);
     s_tripDistance = lv_label_create(dist);
     lv_obj_set_style_text_font(s_tripDistance, &font_fredoka_36, 0);
     lv_obj_set_style_text_color(s_tripDistance, kWhite, 0);
@@ -1401,15 +1401,15 @@ static void buildLogger() {
     lv_obj_set_style_text_color(s_tripUnit, kCaption, 0);
     lv_obj_set_style_translate_y(s_tripUnit, 2, 0);  // down to the big digits' baseline
     lv_label_set_text(s_tripUnit, "M");
-    s_tripWater = makeLabel(trip, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 44, "", kCaption);
+    s_tripWater = makeLabel(trip, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 40, "", kCaption);
     y += 66 + 6;
     lv_obj_t* moving = makeWindow(s_tripPanel, kBoxX, y, kBoxW, 66);
-    s_speedLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 4, "--", kCream);
-    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 28, "KM/H", kCaption);
-    s_courseLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 44, "--", kCream);
-    s_satsLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 4, "--", kCream);
-    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 28, "SATS", kCaption);
-    s_hdopLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 44, "--", kCream);
+    s_speedLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 6, "--", kCream);
+    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 27, "KM/H", kCaption);
+    s_courseLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 41, "--", kCream);
+    s_satsLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 6, "--", kCream);
+    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 27, "SATS", kCaption);
+    s_hdopLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 41, "--", kCream);
     y += 66 + 6;
     lv_obj_t* batt = makeWindow(s_tripPanel, kBoxX, y, kBoxW, kContentBottom - y);
     makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "BATTERY", kCaption);
