@@ -9,8 +9,8 @@ src/paint_assets.c (plus PNG previews):
 - canvas_end_l / canvas_end_r: 10 x 48 strips with alpha that go over a board's
   left and right edges, so they end like brush strokes (ragged, one offset per
   stroke band). They tile down the edge.
-- medal_paint[k]: each award's medal as a painted gold coin, 46 x 46 with alpha,
-  with its symbol (tools/make_coins.py) in umber.
+- medal_paint[k]: each award's medal as a flat painted gold coin (brush strokes,
+  no light or glint), 46 x 46 with alpha, with its symbol (tools/make_coins.py) in umber.
 
 Picked by Jason on 2026-12-10 ("let's try B": design/explorations/2026-12-10-oil/,
 painted2-*). Re-run after changing anything here; the output is checked in.
@@ -113,15 +113,12 @@ def medal(kind, seed):
     dist = np.sqrt((xs - c) ** 2 + (ys - c) ** 2)
     m = np.clip(rr - dist + 0.5, 0, 1)
     base = np.array(GOLD, np.float32) / 255
-    lx = ((c - xs) + (c - ys)) / MEDAL  # light from the top left
-    col = base * (1 + lx[..., None] * 0.35)
+    col = base * np.ones_like(xs)[..., None]  # flat, like the boards: no light or glint
     strokes = soft_strokes_wrapped(W, W, seed + 4, 16)
     col = col + strokes[..., None] * 0.09
     ring = np.clip(m - np.clip(rr - 2.4 - dist + 0.5, 0, 1), 0, 1)
     rim = np.array(RIM, np.float32) / 255
     col = col * (1 - ring[..., None]) + rim * (1 + strokes[..., None] * 0.1) * ring[..., None]
-    g = np.exp(-(((xs - c + MEDAL * 0.2) ** 2) / 6 + ((ys - c + MEDAL * 0.24) ** 2) / 2.5))
-    col = col + g[..., None] * 0.35
     img = Image.fromarray((np.dstack([np.clip(col, 0, 1), m]) * 255 + 0.5).astype(np.uint8), 'RGBA')
     sym = make_coins.symbol(make_coins.SYMBOLS[kind], 24, RIM)
     img.alpha_composite(sym, ((W - sym.width) // 2, (W - sym.height) // 2))

@@ -606,13 +606,31 @@ static lv_obj_t* makeBoard(lv_obj_t* parent, int x, int y, int w, int h, lv_obj_
 // be null for a page title). Returns the holder, to place; the label goes in 'label'.
 static lv_obj_t* makeTag(lv_obj_t* parent, const lv_font_t* font, const char* text, lv_obj_t** label,
                          lv_obj_t** dot = nullptr, int h = 24) {
+  // Flat like the boards (Jason, 2026-12-10: "everything else is flat, but the
+  // badges have depth"): a swatch of the canvas patch, no outline or shadow,
+  // with brush-stroke ends sticking out at the sides. colourTag tints it.
   lv_obj_t* o;
-  lv_obj_t* t = makeSolid(parent, LV_SIZE_CONTENT, h, 6, 2, kTagInk, &o);
-  lv_obj_set_style_bg_opa(o, LV_OPA_50, 0);  // a soft ink shadow under the tag
-  lv_obj_set_style_bg_color(t, kCream, 0);
-  lv_obj_set_style_border_width(t, 2, 0);
-  lv_obj_set_style_border_color(t, kTagInk, 0);
-  lv_obj_set_style_pad_hor(t, h < 24 ? 6 : 10, 0);  // small tags (Scores) keep room for the fish
+  lv_obj_t* t = makeSolid(parent, LV_SIZE_CONTENT, h, 0, 0, kTagInk, &o);
+  lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_bg_color(t, kCanvas, 0);
+  lv_obj_set_style_bg_img_src(t, &canvas_tile, 0);
+  lv_obj_set_style_bg_img_tiled(t, true, 0);
+  lv_obj_set_style_border_width(t, 2, 0);  // see-through, so the tag keeps its size
+  lv_obj_set_style_border_opa(t, LV_OPA_TRANSP, 0);
+  lv_obj_add_flag(o, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+  lv_obj_add_flag(t, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+  const int padHor = h < 24 ? 6 : 10;  // small tags (Scores) keep room for the fish
+  lv_obj_set_style_pad_hor(t, padHor, 0);
+  const lv_img_dsc_t* ends[2] = {&canvas_end_l, &canvas_end_r};
+  const int endW = canvas_end_l.header.w;
+  for (int i = 0; i < 2; i++) {  // children 0 and 1
+    lv_obj_t* e = lv_img_create(t);
+    lv_img_set_src(e, ends[i]);
+    lv_obj_add_flag(e, LV_OBJ_FLAG_FLOATING);  // not part of the row
+    lv_obj_set_size(e, endW, h);
+    // Alignment is to the content area, inside the padding and the 2 px border.
+    lv_obj_align(e, i == 0 ? LV_ALIGN_TOP_LEFT : LV_ALIGN_TOP_RIGHT, (i == 0 ? -1 : 1) * (padHor + 2 + endW / 2), -2);
+  }
   lv_obj_set_flex_flow(t, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(t, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(t, 5, 0);
@@ -646,10 +664,20 @@ static lv_color_t muted(lv_color_t c) {
   return lv_color_make(r * 242 / 255, g * 224 / 255, b * 204 / 255);
 }
 
+static const lv_opa_t kTagTint = LV_OPA_80;
 static void colourTag(lv_obj_t* tag, lv_obj_t* dot, lv_color_t c) {
   c = muted(c);
   lv_obj_t* face = lv_obj_get_child(tag, 0);
-  if (lv_obj_get_style_bg_color(face, LV_PART_MAIN).full != c.full) lv_obj_set_style_bg_color(face, c, 0);
+  if (lv_obj_get_style_bg_img_recolor(face, LV_PART_MAIN).full != c.full ||
+      lv_obj_get_style_bg_img_recolor_opa(face, LV_PART_MAIN) != kTagTint) {
+    // The canvas patch painted over in the colour, keeping its brush strokes.
+    lv_obj_set_style_bg_img_recolor(face, c, 0);
+    lv_obj_set_style_bg_img_recolor_opa(face, kTagTint, 0);
+    for (int i = 0; i < 2; i++) {
+      lv_obj_set_style_img_recolor(lv_obj_get_child(face, i), c, 0);
+      lv_obj_set_style_img_recolor_opa(lv_obj_get_child(face, i), kTagTint, 0);
+    }
+  }
   if (dot && !lv_obj_has_flag(dot, LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -1169,25 +1197,30 @@ static void buildAwards() {
     lv_label_set_text(h.fish, "");
     lv_obj_align(h.tag, LV_ALIGN_TOP_MID, 0, tagTop);
     h.medalTop = tagTop + 26 + 20;
+    // The medals and their names sit on a canvas board, like the other pages'
+    // values (Jason, 2026-12-10).
+    makeBoard(s_boardRows, 8, h.medalTop - 9, LCD_WIDTH - 6 - 16, kMedal + 6 + 30 + 10);  // room for two-line names
     for (int k = 0; k < game::kKindCount; k++) {
       h.medal[k] = lv_img_create(s_boardRows);  // the painted medal, kMedal across plus 3 px all round
       lv_img_set_src(h.medal[k], medal_paint[k]);
       lv_obj_add_flag(h.medal[k], LV_OBJ_FLAG_HIDDEN);
-      lv_obj_t* badge = makeSolid(s_boardRows, LV_SIZE_CONTENT, 16, 8, 0, kInk, &h.times[k]);
-      lv_obj_set_style_bg_color(badge, kWhite, 0);
-      lv_obj_set_style_border_width(badge, 2, 0);
-      lv_obj_set_style_border_color(badge, kInk, 0);
+      lv_obj_t* badge = makeSolid(s_boardRows, LV_SIZE_CONTENT, 16, 3, 0, kBoardText, &h.times[k]);
+      lv_obj_set_style_bg_color(badge, kBoardText, 0);  // flat ink
       lv_obj_set_style_pad_hor(badge, 4, 0);
       h.timesText[k] = lv_label_create(badge);
       lv_obj_set_style_text_font(h.timesText[k], &font_fredoka_12, 0);
-      lv_obj_set_style_text_color(h.timesText[k], kInk, 0);
+      lv_obj_set_style_text_color(h.timesText[k], kCanvas, 0);
       lv_obj_add_flag(h.times[k], LV_OBJ_FLAG_HIDDEN);
       h.label[k] = makeCaptionPill(s_boardRows, medalName(k), &h.labelText[k]);
+      lv_obj_set_style_bg_opa(h.label[k], LV_OPA_TRANSP, 0);  // plain writing on the board
+      lv_obj_set_style_bg_img_src(h.label[k], nullptr, 0);
       lv_obj_set_style_text_align(h.labelText[k], LV_TEXT_ALIGN_CENTER, 0);
       lv_obj_add_flag(h.label[k], LV_OBJ_FLAG_HIDDEN);
     }
     lv_obj_t* noneText;
     h.none = makeCaptionPill(s_boardRows, "NO AWARDS YET", &noneText);
+    lv_obj_set_style_bg_opa(h.none, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_img_src(h.none, nullptr, 0);
     lv_obj_align(h.none, LV_ALIGN_TOP_MID, 0, h.medalTop + 12);
   }
 }
