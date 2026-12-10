@@ -527,11 +527,26 @@ static const lv_color_t kInk = lv_color_hex(0x16324A);        // the coins' edge
 static const lv_color_t kGold = lv_color_hex(0xFFD24D);       // the coins' face
 static const lv_color_t kTagText = lv_color_hex(0x10202E);
 static const lv_color_t kTagInk = lv_color_hex(0x2B2A3F);     // name tags' edge, shadow and writing (C, 2026-12-10)
-// The painted canvas boards (B, 2026-12-10): ink writing, brown captions.
-static const lv_color_t kBoardText = kTagInk;
-static const lv_color_t kBoardCaption = lv_color_hex(0x7A5A48);
-static const lv_color_t kCanvas = lv_color_hex(0xEDE0C6);
-static const lv_color_t kCanvasDark = lv_color_hex(0xD9C9A8);  // dots, wells and the title's emboss on canvas
+// The painted canvas boards (B, 2026-12-10): ink writing, brown captions. The
+// BOARD_* overrides are for trying other boards (design/explorations/2026-12-11-dark-boards/);
+// the canvas picture itself comes from tools/make_paint.py (PAINT_CANVAS).
+#ifndef BOARD_TEXT
+#define BOARD_TEXT 0xFFF6E6
+#define BOARD_CAPTION 0xE9C98E
+#define BOARD_CANVAS 0x3A2C33
+#define BOARD_CANVAS_DARK 0x24191E
+#define BOARD_GOOD 0x9FD37A
+#endif
+#ifndef BOARD_OPA
+#define BOARD_OPA 255   // the canvas's opacity: below 255 the picture shows through
+#endif
+#ifndef BOARD_FRAME
+#define BOARD_FRAME 0   // a frame colour (0xRRGGBB) instead of ragged brush ends, or 0
+#endif
+static const lv_color_t kBoardText = lv_color_hex(BOARD_TEXT);
+static const lv_color_t kBoardCaption = lv_color_hex(BOARD_CAPTION);
+static const lv_color_t kCanvas = lv_color_hex(BOARD_CANVAS);
+static const lv_color_t kCanvasDark = lv_color_hex(BOARD_CANVAS_DARK);  // dots, wells and the title's emboss
 static const lv_color_t kRed = lv_color_hex(0xC62828), kRedEdge = lv_color_hex(0x6B0000),
                         kRedShadow = lv_color_hex(0x4A0000);
 
@@ -582,12 +597,26 @@ static lv_obj_t* paintCanvas(lv_obj_t* b, lv_obj_t* o, int w, int h) {
   lv_img_set_src(fill, &canvas_tile);
   lv_obj_set_size(fill, w, h);  // the image tiles to fill it
   lv_obj_set_pos(fill, -2, -2);  // the border's 2 px
+  lv_obj_set_style_img_opa(fill, BOARD_OPA, 0);
   const lv_img_dsc_t* ends[2] = {&canvas_end_l, &canvas_end_r};
   for (int i = 0; i < 2; i++) {
     lv_obj_t* e = lv_img_create(b);
     lv_img_set_src(e, ends[i]);
     lv_obj_set_size(e, endW, h);
     lv_obj_set_pos(e, i == 0 ? -2 - endW / 2 : -2 + w - endW / 2, -2);
+    lv_obj_set_style_img_opa(e, BOARD_OPA, 0);
+    if (BOARD_FRAME) lv_obj_add_flag(e, LV_OBJ_FLAG_HIDDEN);
+  }
+  if (BOARD_FRAME) {
+    lv_obj_t* f = lv_obj_create(b);  // the frame, over the canvas edge
+    lv_obj_remove_style_all(f);
+    lv_obj_set_size(f, w, h);
+    lv_obj_set_pos(f, -2, -2);
+    lv_obj_set_style_border_width(f, 2, 0);
+    lv_obj_set_style_border_color(f, lv_color_hex(BOARD_FRAME), 0);
+    lv_obj_set_style_outline_width(f, 1, 0);
+    lv_obj_set_style_outline_color(f, lv_color_hex(0x1E140E), 0);
+    lv_obj_clear_flag(f, LV_OBJ_FLAG_CLICKABLE);
   }
   return fill;
 }
@@ -643,7 +672,7 @@ static lv_obj_t* makeTag(lv_obj_t* parent, const lv_font_t* font, const char* te
   }
   lv_obj_t* l = lv_label_create(t);
   lv_obj_set_style_text_font(l, font, 0);
-  lv_obj_set_style_text_color(l, kTagInk, 0);
+  lv_obj_set_style_text_color(l, kBoardText, 0);  // a page title, on the board's canvas
   lv_label_set_text(l, text);
   if (label) *label = l;
   return o;
@@ -668,6 +697,11 @@ static const lv_opa_t kTagTint = LV_OPA_80;
 static void colourTag(lv_obj_t* tag, lv_obj_t* dot, lv_color_t c) {
   c = muted(c);
   lv_obj_t* face = lv_obj_get_child(tag, 0);
+  for (uint32_t i = 2; i < lv_obj_get_child_cnt(face); i++) {  // the name (and the fish), in ink on the colour
+    lv_obj_t* l = lv_obj_get_child(face, i);
+    if (lv_obj_check_type(l, &lv_label_class) && lv_obj_get_style_text_color(l, LV_PART_MAIN).full != kTagInk.full)
+      lv_obj_set_style_text_color(l, kTagInk, 0);
+  }
   if (lv_obj_get_style_bg_img_recolor(face, LV_PART_MAIN).full != c.full ||
       lv_obj_get_style_bg_img_recolor_opa(face, LV_PART_MAIN) != kTagTint) {
     // The canvas patch painted over in the colour, keeping its brush strokes.
@@ -1977,7 +2011,7 @@ void refreshLogger(uint32_t nowMs, bool) {
   setText(s_hdopLabel, buf);
   lv_color_t hdopColour = kBoardText;
   if (hdopKnown && hdop > MAX_HDOP) hdopColour = palette(LV_PALETTE_DEEP_ORANGE);
-  else if (hdopKnown && hdop <= 2) hdopColour = lv_color_hex(0x4E7D34);  // a green that reads on canvas
+  else if (hdopKnown && hdop <= 2) hdopColour = lv_color_hex(BOARD_GOOD);  // a green that reads on the board
   setTextColour(s_hdopLabel, hdopColour);
 
   if (s_bannerUntil && (int32_t)(nowMs - s_bannerUntil) >= 0) {

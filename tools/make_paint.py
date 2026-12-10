@@ -27,7 +27,9 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_coins  # noqa: E402
 
-CANVAS = (0xED, 0xE0, 0xC6)
+import os
+_c = int(os.environ.get('PAINT_CANVAS', '3A2C33'), 16)  # to try other boards
+CANVAS = (_c >> 16, (_c >> 8) & 0xFF, _c & 0xFF)
 TILE_W, TILE_H = 96, 48
 END_W = 10
 S = 4  # supersampling
@@ -177,7 +179,8 @@ def main():
             img.save(preview / f'{name}.png')
     parts.append('const lv_img_dsc_t* const medal_paint[%d] = {%s};\n'
                  % (kinds, ', '.join(f'&medal_paint_{k}' for k in range(kinds))))
-    (root / 'src' / 'paint_assets.c').write_text('\n'.join(parts))
+    out = Path(os.environ.get('PAINT_OUT', root / 'src' / 'paint_assets.c'))
+    out.write_text('\n'.join(parts))
 
 
 if __name__ == '__main__':
