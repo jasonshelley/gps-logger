@@ -103,6 +103,12 @@
 #define FENCE_MARGIN_M           100   // a trip starts this far past the circle's edge ...
 #define FENCE_LEAVE_S            120   // ... after this long out there, with a real move
 #define FENCE_RETURN_S           900   // and ends after this long back inside the circle
+// The base (base_spot.h): where the logger spent the night. Away from home it
+// works like the home circle, and nights at the same base make a trip.
+#define BASE_STILL_M             50    // a spot is the base once the logger stays within this ...
+#define BASE_STILL_S             300   // ... for this long, once a night, between sessions
+#define BASE_AWAY_STILL_S        7200  // ... or this long if a session is still under way
+#define BASE_SAME_PLACE_M        1000  // a new night's base this close to the last is the same place
 // Log rule. "Moving" means the movement rule (src/move_meter.h, docs/metrics.md)
 // confirmed a move in the last LOG_MOVING_HOLD_MS. A fix that completes a move is
 // always logged. GPS speed isn't used: indoors it reads several km/h while still.

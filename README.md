@@ -164,7 +164,7 @@ A catch press shows a banner in the angler's colour with their new count and the
 
 ### Trip meter
 
-The screen's trip depends on whether a **home** is set (Catch Log > Menu > Home: tap the map at the ramp or marina; the logger gets it at the next sync):
+The screen's trip depends on whether a **home** is set (Catch Log > Settings > Home: tap the map at the ramp or marina; the logger gets it at the next sync):
 
 - **With a home**, a trip is the time away from it. It starts once the logger has been more than 100 m past the home circle (100 m radius to start) for 2 minutes and has really moved, and ends 15 minutes after it's back inside. Poor fixes are ignored, so a logger indoors by a window never starts a trip. At home the card says **Last trip** and keeps showing it until the next one starts. See [docs/metrics.md](docs/metrics.md#trips).
 - **With no home**, the trip is the day: it starts from zero with the first track point or catch of a new local day.
@@ -194,7 +194,7 @@ The logger is meant to stay connected to its battery, and the power button turns
 - **On:** hold any button (red, green or yellow) for about a second. The screen lights straight away with a green bar that fills while you hold; when it's full the logger is on. Let go sooner (a knock in a bag) and it goes back to sleep. Holding a catch button to turn on doesn't log a catch. Plugging in the battery also turns it on.
 - **A short press** while it's on does what a BOOT press does: if the screen is dim it only brightens it; if it's bright it shows the details page.
 - **Auto-off:** only at home. At home, on battery, with no movement, no button press and no phone for 1 hour (`AUTO_OFF_MS`), it switches itself off. While a trip is under way it never does, and the hour starts when the trip ends. With no GPS fix since it was turned on (indoors) it counts as home. For the last minute the screen counts down; any button keeps it on.
-- **Home:** the same home the trips use (Menu > Home in the app: a point and a radius, sent at the next sync, or `home here` on the console). With no home set, a GPS fix in the last 10 minutes counts as away, so it stays on outdoors and only switches off once it's been indoors a while.
+- **Home:** the same home the trips use (Settings > Home in the app: a point and a radius, sent at the next sync, or `home here` on the console). With no home set, a GPS fix in the last 10 minutes counts as away, so it stays on outdoors and only switches off once it's been indoors a while.
 - **Low battery:** below `BATT_SHUTDOWN_MV` it switches off the same way (off, 0, for now). Turned on with a flat battery, it shows "Battery flat" and goes back to sleep.
 
 Transfer mode goes back to Logging by itself after 10 minutes with no phone connected (`TRANSFER_IDLE_MS`), so a logger left in Transfer doesn't miss a day's fishing.
@@ -245,7 +245,7 @@ USB serial at 115200 baud. Type a command and press Enter. Lines over 96 charact
 | `tail <file> [n]` | Prints the last n lines (default 10) |
 | `rm <file>` | Deletes a file |
 | `rm *` | Deletes every file in `/` except `readme.txt` and `anglers.txt`, after you type `yes` |
-| `erase-logs` | Bench only: deletes all logged data (`/data` and `/legacy`), after you type `yes`. Nothing else ever deletes data |
+| `erase-logs` | Bench only: deletes all logged data (`/data` and `/legacy`), after you type `yes`. The app's Start fresh archives them instead (moves them to `/archive/...`); nothing else deletes or moves data |
 | `df` | Card size, used and free |
 | `anglers` | Lists the anglers in button order, with their ids, colours and catches this trip |
 | `anglers <name,colour> ...` | Sets 1–4 anglers, for example `anglers Jase,blue Matt,orange Sam,green`. The same as the app's `SET_ANGLER`. Names can't have spaces here (the app's can) |

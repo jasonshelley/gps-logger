@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equal halves</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f4f1ea; --ink: #1d1d1f; --muted: #5d5a55; --card: #ffffff; --line: #ddd7cc; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr)); gap: 20px; }
+  .board { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .board h2 { margin: 0; font-size: 18px; }
+  .board h2 span { display: inline-block; min-width: 28px; height: 28px; line-height: 28px; padding: 0 6px; text-align: center; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; margin-right: 8px; }
+  .think { color: var(--muted); margin: 4px 0 14px; }
+  .wrap { width: 344px; height: 640px; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 6px #111, 0 6px 18px rgba(0,0,0,.25); margin: 6px; }
+  .screen { width: 172px; height: 320px; transform: scale(2); transform-origin: 0 0; position: relative; overflow: hidden; font-family: 'Fredoka', sans-serif; font-weight: 700; color: #fff; background: #000; }
+  /* The evening picture as the logger crops it: its own top bar cut off, the jetty
+     centred in the space under the logger's bar, so both halves are 133 px of water. */
+  .pic { position: absolute; left: 0; right: 0; top: 26px; height: 294px;
+         background: url('../../../assets/backgrounds/evening.jpg') 0 -21px / 172px 322px no-repeat; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } .wrap { transform: scale(.8); transform-origin: 0 0; margin-bottom: -120px; } }
+
+  .digits { position: absolute; left: 0; right: 0; text-align: center; font-size: 72px; line-height: 1; color: #fff;
+            -webkit-text-stroke: 8px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 rgba(0,0,0,.55); }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 26px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 12px;
+         background: repeating-linear-gradient(90deg, #6b4226 0 28px, #5a361f 28px 30px); border-bottom: 2px solid #3b2313; color: #fbeccb; }
+  .bar.award-bar { justify-content: center; font-size: 12px; }
+  .tag { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 2px 12px; background: #fbeccb; color: #4a2c17; border: 2px solid #4a2c17; border-radius: 8px; font-size: 16px; box-shadow: 0 2px 0 #4a2c17; }
+  .tag i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .pts { position: absolute; right: 8px; font-size: 12px; color: #fbeccb; -webkit-text-stroke: 3px #4a2c17; paint-order: stroke fill; white-space: nowrap; }
+  .sign { position: absolute; left: 50%; transform: translateX(-50%); top: 163px; white-space: nowrap; background: #fbeccb; color: #4a2c17; border: 2px solid #4a2c17; border-radius: 6px; font-size: 12px; padding: 1px 8px; box-shadow: 0 2px 0 #4a2c17; }
+  .sign::before, .sign::after { content: ''; position: absolute; top: 50%; margin-top: -2px; width: 3px; height: 3px; border-radius: 50%; background: #4a2c17; }
+  .sign::before { left: 3px; } .sign::after { right: 3px; }
+  .guide { position: absolute; left: 0; width: 3px; background: rgba(255,255,255,.0); }
+</style>
+</head>
+<body>
+<h1>Equal halves: where should the award go?</h1>
+<p class="intro">All three give Jase and Matt exactly the same amount of lake: the jetty now sits in the middle of the space under the top bar, and nothing covers Matt's half. The only difference is where a new award shows up.</p>
+
+<div class="grid">
+
+  <section class="board">
+    <h2><span>A</span>Sign on the jetty</h2>
+    <p class="think">The award is a little cream sign nailed to the jetty, between the two halves.</p>
+    <div class="wrap"><div class="screen">
+      <div class="pic"></div>
+      <div class="bar"><span>6:42 pm</span><span>81%</span></div>
+      <div class="tag" style="top:44px"><i style="background:#4CAF50"></i>JASE</div>
+      <div class="digits" style="top:76px">7</div>
+      <div class="pts" style="top:136px">120 pts</div>
+      <div class="sign">HOT STREAK · JASE +25</div>
+      <div class="tag" style="top:200px"><i style="background:#FF5722"></i>MATT</div>
+      <div class="digits" style="top:233px">5</div>
+      <div class="pts" style="top:293px">85 pts</div>
+    </div></div>
+  </section>
+
+  <section class="board">
+    <h2><span>B</span>In the top bar</h2>
+    <p class="think">For a few seconds the award takes the place of the time in the wooden bar, then the time comes back.</p>
+    <div class="wrap"><div class="screen">
+      <div class="pic"></div>
+      <div class="bar award-bar"><span>HOT STREAK · JASE +25</span></div>
+      <div class="tag" style="top:44px"><i style="background:#4CAF50"></i>JASE</div>
+      <div class="digits" style="top:76px">7</div>
+      <div class="pts" style="top:136px">120 pts</div>
+      <div class="tag" style="top:200px"><i style="background:#FF5722"></i>MATT</div>
+      <div class="digits" style="top:233px">5</div>
+      <div class="pts" style="top:293px">85 pts</div>
+    </div></div>
+  </section>
+
+  <section class="board">
+    <h2><span>C</span>Points only</h2>
+    <p class="think">No award on this page at all, just each angler's points by their count. Awards show on the catch banner when the fish is logged, as the logger does now.</p>
+    <div class="wrap"><div class="screen">
+      <div class="pic"></div>
+      <div class="bar"><span>6:42 pm</span><span>81%</span></div>
+      <div class="tag" style="top:44px"><i style="background:#4CAF50"></i>JASE</div>
+      <div class="digits" style="top:76px">7</div>
+      <div class="pts" style="top:136px">120 pts</div>
+      <div class="tag" style="top:200px"><i style="background:#FF5722"></i>MATT</div>
+      <div class="digits" style="top:233px">5</div>
+      <div class="pts" style="top:293px">85 pts</div>
+    </div></div>
+  </section>
+
+</div>
+</body>
+</html>

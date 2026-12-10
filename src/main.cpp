@@ -10,6 +10,7 @@
 #include "config.h"
 #include "console.h"
 #include "datalog.h"
+#include "demo.h"
 #include "gps.h"
 #include "home_area.h"
 #include "inputs.h"
@@ -33,7 +34,7 @@ static_assert(sizeof(kButtonColours) / sizeof(kButtonColours[0]) == kButtons,
               "ANGLER_BUTTON_COLOURS needs one colour per catch button");
 static Button* s_catchButtons[kButtons];
 
-// BOOT: press for the next screen page (Catches, Trip, Details), hold to switch between Logging and Transfer.
+// BOOT: press for the next screen page (Catches, Scores, Boat, Trip, Details), hold to switch between Logging and Transfer.
 // (It's inside the box once that's built; the power button does the press too.)
 static Button s_boot(PIN_BTN_BOOT, BUTTON_DEBOUNCE_MS, BUTTON_HOLD_MS);
 // Power button: press for the next page (like BOOT), hold to switch off.
@@ -172,11 +173,16 @@ static void handleCatchButton(int i, uint32_t now) {
   }
   if (press) {
     Serial.printf("[btn] %s pressed\n", anglers::get(i).name);
+    if (demo::on()) {  // the demo trip only: nothing is logged
+      demo::onCatch(i);
+      ui::showCatch(i, true, now);
+      return;
+    }
     bool ok = tracklog::logCatch(i, now);
     ui::showCatch(i, ok, now);
   } else {
     Serial.printf("[btn] %s held: undo\n", anglers::get(i).name);
-    ui::showUndo(i, tracklog::logUndo(i, now), now);
+    ui::showUndo(i, demo::on() ? demo::onUndo(i) : tracklog::logUndo(i, now), now);
   }
 }
 

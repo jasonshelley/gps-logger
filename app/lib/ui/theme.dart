@@ -29,9 +29,13 @@ abstract final class AnglerStyle {
   static const List<(String, int)> loggerButtons = [('green', 0xFF00C853), ('yellow', 0xFFFFD600)];
 
   static int loggerColour(int n) => const [
-        0xFF2196F3, 0xFFFF5722, 0xFF4CAF50, 0xFF9C27B0, 0xFF009688, 0xFFE91E63, //
-      ][n.clamp(0, 5)];
+    0xFF2196F3, 0xFFFF5722, 0xFF4CAF50, 0xFF9C27B0, 0xFF009688, 0xFFE91E63, //
+  ][n.clamp(0, 5)];
 }
+
+/// The anglers of a trip with these catches, for scoring it: the shown anglers
+/// (button order), then anyone else on it.
+List<String> tripAnglers(Map<String, int> catchesByAngler) => withShownAnglers(catchesByAngler).keys.toList();
 
 /// [m] with every shown angler in it, at 0 if they have none.
 Map<String, int> withShownAnglers(Map<String, int> m) => {for (final a in AnglerStyle.shown) a: 0, ...m};
@@ -56,27 +60,52 @@ const List<(double, Color)> speedRamp = [
   (35, Color(0xFFFDE047)), // yellow: flat out
 ];
 
+// The light theme's cosy cabin colours (docs/art-direction.md; lib/ui/cabin.dart
+// has the rest): a warm page, white cards with a warm edge, and a cream Sync
+// button with a brown edge. The dark theme isn't designed yet and keeps the
+// original look.
+const _warmPage = Color(0xFFFBF7EF);
+const _warmEdge = Color(0xFFEADFCB);
+const _cream = Color(0xFFFBECCB);
+const _brown = Color(0xFF4A2C17);
+
 ThemeData buildTheme(Brightness brightness) {
   final scheme = ColorScheme.fromSeed(seedColor: seedColor, brightness: brightness);
   final base = ThemeData(colorScheme: scheme, useMaterial3: true, brightness: brightness);
+  final light = brightness == Brightness.light;
   return base.copyWith(
-    scaffoldBackgroundColor: scheme.surface,
+    scaffoldBackgroundColor: light ? _warmPage : scheme.surface,
     cardTheme: CardThemeData(
       elevation: 0,
-      color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      color: light ? Colors.white : scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: light ? const BorderSide(color: _warmEdge) : BorderSide.none,
+      ),
       margin: EdgeInsets.zero,
     ),
-    appBarTheme: AppBarTheme(
-      backgroundColor: scheme.surface,
-      surfaceTintColor: scheme.surfaceTint,
-      centerTitle: false,
-    ),
-    floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: scheme.primaryContainer,
-      foregroundColor: scheme.onPrimaryContainer,
-      extendedTextStyle: base.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-    ),
+    appBarTheme: AppBarTheme(backgroundColor: scheme.surface, surfaceTintColor: scheme.surfaceTint, centerTitle: false),
+    floatingActionButtonTheme: light
+        ? FloatingActionButtonThemeData(
+            backgroundColor: _cream,
+            foregroundColor: _brown,
+            elevation: 2,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: _brown, width: 2),
+            ),
+            extendedTextStyle: const TextStyle(
+              fontFamily: 'Fredoka',
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              fontVariations: [FontVariation('wght', 700)],
+            ),
+          )
+        : FloatingActionButtonThemeData(
+            backgroundColor: scheme.primaryContainer,
+            foregroundColor: scheme.onPrimaryContainer,
+            extendedTextStyle: base.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(64, 52),
@@ -90,9 +119,9 @@ ThemeData buildTheme(Brightness brightness) {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
     ),
-    pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
-    }),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {TargetPlatform.android: PredictiveBackPageTransitionsBuilder()},
+    ),
     sliderTheme: base.sliderTheme.copyWith(
       trackHeight: 4,
       thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),

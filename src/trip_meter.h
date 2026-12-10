@@ -1,7 +1,9 @@
 #pragma once
 // The trip shown on the logger screen:
 //   - with a home set (from the app), the time outside the home geofence
-//     (geofence.h). It starts from zero on leaving; back home, the screen keeps
+//     (geofence.h). Away from home the circle is the base instead: where the
+//     logger spent the night (base_spot.h), so each day's outing from a cabin
+//     is a trip of its own. It starts from zero on leaving; back home, the screen keeps
 //     showing it as the last trip until the next one starts.
 //   - with no home, the local calendar day: it starts from zero with the first
 //     track point or catch of a new day.
@@ -33,6 +35,17 @@ struct Meter {
   uint32_t points = 0;
 };
 
+// Several days away (the anglers' "trip"; what this file calls a trip is their
+// session): nights spent at the same base away from home (base_spot.h). It
+// counts from the first night there, and is on from the second.
+struct Away {
+  bool on = false;        // two or more nights at the same base away from home
+  uint32_t serial = 0;    // changes with each new place
+  time_t startUtc = 0;    // when the first night's base was found
+  uint16_t nights = 0;    // nights there so far, 0 when the base is home
+  uint32_t catches[MAX_ANGLERS] = {};  // by button, since the first night there
+};
+
 // A catch, as an undo row names it: this boot's number and the catch's uptime.
 struct CatchRef {
   uint32_t boot = 0;
@@ -57,7 +70,14 @@ time_t changedAt();
 
 // The home geofence. setHome(false, ...) clears it: back to trips by day.
 bool hasHome();
-bool atHome();  // a home is set and no trip is under way
+bool atHome();  // a home or base is set and no trip is under way
+// The base (where the logger spent the night) is home, or not found yet.
+bool baseIsHome();
+// The stay away from home, if any.
+const Away& away();
+// True once after a track point found the night's base (for the log); lat and
+// lon are where, unless baseIsHome().
+bool takeBaseChange(double& lat, double& lon);
 void home(bool& set, double& lat, double& lon, uint16_t& radiusM);
 void setHome(bool set, double lat, double lon, uint16_t radiusM);
 void onCatch(int button, const CatchRef& ref);
@@ -69,5 +89,13 @@ bool lastCatch(int button, CatchRef& out);
 void onUndo(int button);
 
 const Meter& meter();
+
+// A number that changes whenever a new trip starts (kept in NVS), so others can
+// tell their trip-long state belongs to an old trip (the game, game.h).
+uint32_t serial();
+
+// Start fresh (the app's Settings, after the logs are archived): a new trip from
+// zero now, as at the start of a new day.
+void restart(uint32_t nowMs);
 
 }  // namespace trip

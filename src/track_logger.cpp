@@ -1,4 +1,5 @@
 #include "track_logger.h"
+#include "demo.h"
 
 #include <Arduino.h>
 #include <esp_system.h>
@@ -13,6 +14,7 @@
 #include "power.h"
 #include "move_meter.h"
 #include "trip_meter.h"
+#include "game.h"
 
 namespace tracklog {
 
@@ -118,6 +120,8 @@ static bool writeEvent(time_t utc, uint32_t uptimeMs, const char* type, int butt
 
 void begin(const char* mode) {
   trip::begin(millis());
+  play::begin();
+  demo::begin();
   char detail[96];
   snprintf(detail, sizeof(detail), "fw %s reset %d mode %s", FW_VERSION, (int)esp_reset_reason(), mode);
   writeEvent(0, millis(), "boot", -1, nullptr, -1, detail);
@@ -169,6 +173,7 @@ void onLocation(const GoodFix& fix, uint32_t nowMs) {
   o.str(m);
   datalog::append(datalog::Track, fix.utc, row);
 
+  play::onTrackPoint(fix.utc, fix.speedValid ? fix.speedKmh : 0);  // drifts, for the game
   fence::Change change =
       trip::onTrackPoint(fix.utc, asLogged(fix.lat, 6), asLogged(fix.lng, 6), asLogged(fix.hdop, 1));
   // Trips by the home geofence: logged at the time it really left or got back,
@@ -179,6 +184,15 @@ void onLocation(const GoodFix& fix, uint32_t nowMs) {
   } else if (change == fence::Change::Returned) {
     writeEvent(trip::changedAt(), nowMs, "trip_end", -1, nullptr, -1, "back home");
     Serial.println("[trip] back home: the trip ended");
+  }
+  // Where it spent the night (base_spot.h), so the app can group sessions into trips.
+  double blat, blon;
+  if (trip::takeBaseChange(blat, blon)) {
+    char detail[64];
+    if (trip::baseIsHome()) snprintf(detail, sizeof(detail), "home");
+    else snprintf(detail, sizeof(detail), "%.6f %.6f night %u", blat, blon, (unsigned)trip::away().nights);
+    writeEvent(fix.utc, nowMs, "base", -1, nullptr, -1, detail);
+    Serial.printf("[trip] base: %s\n", detail);
   }
   s_haveLogged = true;
   s_lastLogMs = nowMs;
@@ -205,6 +219,7 @@ bool logCatch(int button, uint32_t nowMs) {
   ref.uptimeMs = nowMs;
   ref.utc = utc;
   trip::onCatch(button, ref);
+  play::onCatch(button, utc, fix.valid, fix.lat, fix.lng);
   Serial.printf("[log] %s catch, button %d (fix %s, age %ld s)\n", anglers::get(button).name, button + 1,
                 fresh ? "current" : (fix.valid ? "last good" : "none"), ageS);
   return ok;
@@ -219,6 +234,7 @@ UndoResult logUndo(int button, uint32_t nowMs) {
   snprintf(detail, sizeof(detail), "catch %lu:%lu", (unsigned long)c.boot, (unsigned long)c.uptimeMs);
   bool ok = writeEvent(nowUtc(), nowMs, "undo", button, nullptr, -1, detail);
   trip::onUndo(button);
+  play::onUndo(button);
   Serial.printf("[log] %s undo, button %d (%s)\n", anglers::get(button).name, button + 1, detail);
   return ok ? UndoResult::Undone : UndoResult::NotSaved;
 }

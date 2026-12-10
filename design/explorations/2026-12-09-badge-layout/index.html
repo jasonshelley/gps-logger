@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Badge layout</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f4f1ea; --ink: #1d1d1f; --muted: #5d5a55; --card: #ffffff; --line: #ddd7cc;
+          --cream: #fbeccb; --brown: #4a2c17; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr)); gap: 20px; }
+  .board { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .board h2 { margin: 0; font-size: 18px; }
+  .board h2 span { display: inline-block; min-width: 28px; height: 28px; line-height: 28px; padding: 0 6px; text-align: center; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; margin-right: 8px; }
+  .think { color: var(--muted); margin: 4px 0 14px; }
+  .wrap { width: 344px; height: 640px; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 6px #111, 0 6px 18px rgba(0,0,0,.25); margin: 6px; }
+  .screen { width: 172px; height: 320px; transform: scale(2); transform-origin: 0 0; position: relative; overflow: hidden; font-family: 'Fredoka', sans-serif; font-weight: 700; color: #fff; background: #000; }
+  .pic { position: absolute; left: 0; right: 0; top: 26px; height: 294px; background: url('../../../assets/backgrounds/evening.jpg') 0 -21px / 172px 322px no-repeat; }
+  /* The picture's own blank name pills, covered with the sky just above them
+     (the logger paints them out; this only stands in for that in the mockup). */
+  .patch { position: absolute; background-image: url('../../../assets/backgrounds/evening.jpg'); background-size: 172px 322px; background-repeat: no-repeat; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } .wrap { transform: scale(.8); transform-origin: 0 0; margin-bottom: -120px; } }
+
+  .digits { position: absolute; left: 0; right: 0; text-align: center; font-size: 72px; line-height: 1; color: #fff;
+            -webkit-text-stroke: 8px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 rgba(0,0,0,.55); }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 26px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 12px;
+         background: repeating-linear-gradient(90deg, #6b4226 0 28px, #5a361f 28px 30px); border-bottom: 2px solid #3b2313; color: var(--cream); }
+  .tag { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 1px 12px; background: var(--cream); color: var(--brown); border: 2px solid var(--brown); border-radius: 8px; font-size: 16px; box-shadow: 0 2px 0 var(--brown); }
+  .tag i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .coin { position: absolute; width: 15px; height: 15px; border-radius: 50%; background: var(--cream); border: 1.5px solid var(--brown); box-shadow: 0 1px 0 var(--brown); }
+  .coin svg { position: absolute; inset: 1px; width: 10px; height: 10px; }
+
+  .pts { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+  .p1 .pts { font-size: 16px; color: var(--cream); -webkit-text-stroke: 4px var(--brown); paint-order: stroke fill; text-shadow: 1px 1px 0 rgba(0,0,0,.4); }
+  .p2 .pts { font-size: 12px; padding: 0 8px; color: var(--brown); background: var(--cream); border: 1.5px solid var(--brown); border-radius: 999px; box-shadow: 0 1px 0 var(--brown); }
+  .p3 .pts { font-size: 12px; padding: 1px 9px; color: var(--cream); border: 1.5px solid #3b2313; border-radius: 3px; box-shadow: 0 2px 0 #2a180c;
+             background: repeating-linear-gradient(0deg, rgba(0,0,0,.10) 0 1px, transparent 1px 4px), linear-gradient(180deg, #8a5a34, #6b4226);
+             -webkit-text-stroke: 2.5px #3b2313; paint-order: stroke fill; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="first"><path d="M6 5 L9 3 V13 M6 13 H12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="early"><path d="M2 12 H14 M4.5 12 A3.5 3.5 0 0 1 11.5 12 M8 3 V5.5 M3.5 5.5 L5 7 M12.5 5.5 L11 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+    <g id="golden"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1.5 V3.5 M8 12.5 V14.5 M1.5 8 H3.5 M12.5 8 H14.5 M3.4 3.4 L4.8 4.8 M11.2 11.2 L12.6 12.6 M12.6 3.4 L11.2 4.8 M4.8 11.2 L3.4 12.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+    <g id="streak"><path d="M8 1.5 C10.5 4.5 12.5 6 12.5 9.5 A4.5 4.5 0 0 1 3.5 9.5 C3.5 7.5 5 6.5 5.5 4.5 C6.5 5.5 7 6.5 7.5 7.5 C8 5.5 8 3.5 8 1.5Z" fill="currentColor"/></g>
+    <g id="fire"><path d="M8 1.5 L9.8 6 L14.5 6.2 L10.8 9.1 L12.1 13.8 L8 11.1 L3.9 13.8 L5.2 9.1 L1.5 6.2 L6.2 6Z" fill="currentColor"/></g>
+    <g id="hat"><path d="M5 3 H11 V11 H5Z M2 11.5 H14" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g>
+    <g id="drought"><path d="M8 1.5 C11 5.5 12.5 7.5 12.5 10 A4.5 4.5 0 0 1 3.5 10 C3.5 7.5 5 5.5 8 1.5Z" fill="currentColor"/></g>
+    <g id="double"><path d="M5.5 2.5 V10 A2.2 2.2 0 1 1 1.6 10 M13.5 2.5 V10 A2.2 2.2 0 1 1 9.6 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+    <g id="equal"><path d="M3 5.5 H13 M3 10.5 H13" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></g>
+    <g id="lead"><path d="M8 14 V3 M3.5 7.5 L8 3 L12.5 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+  </defs>
+</svg>
+
+<h1>Coins up the sides: how should the points look?</h1>
+<p class="intro">All three have the name tags near the top of each half, in the same place for both anglers, and the points under the catch count. The only difference is how the points look.</p>
+
+<div class="grid">
+  <section class="board">
+    <h2><span>B1</span>Plain number</h2>
+    <p class="think">Just the points in cream lettering with a brown outline, no box.</p>
+    <div class="wrap"><div class="screen p1" id="v1"></div></div>
+  </section>
+  <section class="board">
+    <h2><span>B2</span>Cream label</h2>
+    <p class="think">The points in a small cream label, matching the name tag.</p>
+    <div class="wrap"><div class="screen p2" id="v2"></div></div>
+  </section>
+  <section class="board">
+    <h2><span>B3</span>Wooden plank</h2>
+    <p class="think">The points on a little wooden plank, matching the top bar.</p>
+    <div class="wrap"><div class="screen p3" id="v3"></div></div>
+  </section>
+</div>
+
+<script>
+const JASE = ['first', 'early', 'golden', 'streak', 'lead', 'hat', 'lead', 'double', 'streak', 'fire', 'drought', 'lead', 'golden'];
+const MATT = ['double', 'equal', 'golden', 'equal'];
+const anglers = [
+  { name: 'JASE', colour: '#4CAF50', count: 7, pts: 245, awards: JASE },
+  { name: 'MATT', colour: '#FF5722', count: 5, pts: 50, awards: MATT },
+];
+const HALF = [26, 187]; // top of each half; each is 133 px of water
+const el = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
+const icon = id => `<svg viewBox="0 0 16 16" width="10" height="10" style="color:#4a2c17"><use href="#${id}"/></svg>`;
+// Screen row r shows picture row r - 5, so a patch at (x, y, w, h) copies the h rows above it.
+const patch = (x, y, w, h) => `<div class="patch" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;background-position:${-x}px ${-(y - h - 5)}px"></div>`;
+
+['v1', 'v2', 'v3'].forEach(id => {
+  const s = document.getElementById(id);
+  s.innerHTML = '<div class="pic"></div>' + patch(56, 47, 60, 17) + patch(56, 203, 60, 17) +
+    '<div class="bar"><span>6:42 pm</span><span>81%</span></div>';
+  const cols = [8, 26, 131, 149];
+  anglers.forEach((a, i) => {
+    const t = HALF[i];
+    s.append(el(`<div class="tag" style="top:${t + 6}px"><i style="background:${a.colour}"></i>${a.name}</div>`));
+    s.append(el(`<div class="digits" style="top:${t + 32}px">${a.count}</div>`));
+    s.append(el(`<div class="pts" style="top:${t + 108}px">${a.pts} pts</div>`));
+    a.awards.forEach((aw, j) => {
+      const c = [0, 3, 1, 2][j % 4], row = Math.floor(j / 4);
+      s.append(el(`<div class="coin" style="left:${cols[c]}px;top:${t + 112 - row * 19}px">${icon(aw)}</div>`));
+    });
+  });
+});
+</script>
+</body>
+</html>

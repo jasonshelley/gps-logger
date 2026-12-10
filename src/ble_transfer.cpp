@@ -19,6 +19,7 @@
 #include "syncstore.h"
 #include "track_logger.h"
 #include "trip_meter.h"
+#include "demo.h"
 
 namespace bletx {
 
@@ -45,6 +46,9 @@ enum : uint8_t {
   CMD_SET_PERSON = 0x15,   // index:u8 count:u8 colour:u8 person_id:u16 name
   CMD_GET_HOME = 0x16,
   CMD_SET_HOME = 0x17,     // lat_e7:i32 lon_e7:i32 radius_m:u16 (radius 0 clears the home)
+  CMD_GET_DEMO = 0x18,
+  CMD_SET_DEMO = 0x19,     // on:u8
+  CMD_START_FRESH = 0x1A,  // "FRESH": archive every log on the card and start the trip from zero
   CMD_FW_INFO = 0x20,
   CMD_OTA_BEGIN = 0x21,    // size:u32 build:u32 flags:u8 (bit 0: allow an older build)
   CMD_OTA_DATA = 0x22,     // offset:u32 then bytes
@@ -67,6 +71,8 @@ enum : uint8_t {
   EVT_OTA_ACK = 0x96,      // received:u32
   EVT_OTA_DONE = 0x97,     // none: the logger restarts into the new firmware
   EVT_HOME = 0x98,         // set:u8 lat_e7:i32 lon_e7:i32 radius_m:u16 away:u8
+  EVT_DEMO = 0x99,         // on:u8
+  EVT_FRESH = 0x9A,        // the archive folder's path (ASCII)
   EVT_ERROR = 0xEE,
 };
 
@@ -81,6 +87,7 @@ enum : uint8_t {
   ERR_NO_PHONE_ID = 12,    // SYNC, ACK or FETCH before a HELLO with a phone id
   ERR_NOT_SENT = 13,       // ACK for something that isn't the piece just sent
   ERR_BAD_HOME = 14,       // SET_HOME outside the world or with a silly radius
+  ERR_BAD_FRESH = 15,      // START_FRESH without the word FRESH
 };
 
 // Commands are short, except OTA_DATA, which fills a write at the MTU of 247.
@@ -247,9 +254,12 @@ static bool refreshList() {
 // ---- Command handlers ----
 
 // HELLO [phone_id:16] -> HELLO version:u8 chunk:u16 boot:u32 clock_set:u8
+static uint8_t s_phoneId[16] = {0};  // from the last HELLO, to reopen its upload log after START_FRESH
+
 static void handleHello(const uint8_t* arg, size_t len) {
   uint8_t id[16] = {0};
   if (len >= 16) memcpy(id, arg, 16);
+  memcpy(s_phoneId, id, 16);
   closePiece();
   s_haveDone = false;
   s_haveList = false;
@@ -437,6 +447,47 @@ static void handleSetHome(const uint8_t* arg, size_t len) {
   tracklog::logHome(millis());
   Serial.printf("[ble] home %s\n", r ? "set" : "cleared");
   sendHome();
+}
+
+// ---- Demo mode (demo.h) ----
+
+static void sendDemo() {
+  uint8_t buf[2] = {EVT_DEMO, (uint8_t)(demo::on() ? 1 : 0)};
+  sendEvent(buf, sizeof(buf));
+}
+
+static void handleSetDemo(const uint8_t* arg, size_t len) {
+  if (len < 1) return sendError(ERR_BAD_LENGTH, "SET_DEMO needs on");
+  demo::set(arg[0] != 0);
+  Serial.printf("[ble] demo mode %s\n", demo::on() ? "on" : "off");
+  sendDemo();
+}
+
+// ---- Start fresh (storage::archiveLogs) ----
+
+// START_FRESH "FRESH": every log so far moves to an archive folder on the card,
+// so it never syncs or shows again, and the trip starts from zero. The anglers,
+// home and settings stay. The word guards against a stray byte doing this.
+static void handleStartFresh(const uint8_t* arg, size_t len) {
+  if (len < 5 || memcmp(arg, "FRESH", 5) != 0) return sendError(ERR_BAD_FRESH, "START_FRESH needs FRESH");
+  if (!storage::ensureMounted(millis())) return sendError(ERR_SD, "SD card not available");
+  closePiece();
+  datalog::endBulk();
+  syncstore::closeClient();  // its upload log moves with /data
+  char path[48];
+  bool ok = storage::archiveLogs(datalog::bootId(), path, sizeof(path));
+  syncstore::openClient(s_phoneId);  // a new, empty upload log
+  s_haveDone = false;
+  s_haveList = false;
+  if (!ok) return sendError(ERR_SD, "Couldn't move the logs");
+  trip::restart(millis());
+  tracklog::logHome(millis());  // the new data starts with where home is
+  Serial.printf("[ble] started fresh: old logs in %s\n", path);
+  uint8_t buf[1 + sizeof(path)];
+  buf[0] = EVT_FRESH;
+  size_t n = strlen(path);
+  memcpy(buf + 1, path, n);
+  sendEvent(buf, 1 + n);
 }
 
 // ---- Anglers ----
@@ -648,6 +699,12 @@ static void handleCommand(const Cmd& c) {
       return handleSetAngler(arg, argLen, true);
     case CMD_GET_HOME:
       return sendHome();
+    case CMD_GET_DEMO:
+      return sendDemo();
+    case CMD_SET_DEMO:
+      return handleSetDemo(arg, argLen);
+    case CMD_START_FRESH:
+      return handleStartFresh(arg, argLen);
     case CMD_SET_HOME:
       return handleSetHome(arg, argLen);
     case CMD_FW_INFO:

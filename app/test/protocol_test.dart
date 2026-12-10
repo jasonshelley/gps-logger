@@ -64,6 +64,19 @@ void main() {
       final err = decodeEvent(Uint8List.fromList([0xEE, 7, ...ascii.encode('crc')])) as ErrorEvent;
       expect(err.code, 7);
     });
+    test('demo mode', () {
+      expect(encodeSetDemo(true), [0x19, 1]);
+      expect(encodeSetDemo(false), [0x19, 0]);
+      expect((decodeEvent(Uint8List.fromList([0x99, 1])) as DemoEvent).on, isTrue);
+      expect((decodeEvent(Uint8List.fromList([0x99, 0])) as DemoEvent).on, isFalse);
+      expect(() => decodeEvent(Uint8List.fromList([0x99])), throwsA(isA<ProtocolException>()));
+    });
+
+    test('start fresh', () {
+      expect(encodeStartFresh(), [0x1A, 0x46, 0x52, 0x45, 0x53, 0x48]); // "FRESH"
+      final e = decodeEvent(Uint8List.fromList([0x9A, ...'/archive/20261210-004512'.codeUnits])) as FreshEvent;
+      expect(e.archive, '/archive/20261210-004512');
+    });
     test('short messages throw', () {
       expect(() => decodeEvent(Uint8List.fromList([0x8D, 1, 2])), throwsA(isA<ProtocolException>()));
       expect(() => decodeEvent(Uint8List(0)), throwsA(isA<ProtocolException>()));

@@ -44,6 +44,10 @@ class FakeLogger implements LoggerTransport {
   int? disconnectAfterBytes; // drop the link after sending this many data bytes in total
   bool refuseNextAck = false; // answer the next ACK with ERROR 7
 
+  /// Start fresh: false for firmware from before it (ERROR 1). Where the logs went.
+  bool supportsFresh = true;
+  String? archived;
+
   /// Firmware updates.
   int fwBuild = 100;
   bool keyReady = true;
@@ -297,6 +301,13 @@ class FakeLogger implements LoggerTransport {
           _otaAcked = ota.length;
           _emit([Evt.otaAck, ..._u32(_otaAcked)]);
         }
+      case Cmd.startFresh:
+        if (!supportsFresh) return _error(1, 'Unknown command');
+        if (ascii.decode(data.sublist(1), allowInvalid: true) != 'FRESH') return _error(15, 'START_FRESH needs FRESH');
+        segments.clear();
+        acked.clear();
+        archived = '/archive/20261210-004512';
+        _emit([Evt.fresh, ...ascii.encode(archived!)]);
       case Cmd.otaEnd:
         final ota = _ota;
         if (ota == null) return _error(28, 'No update in progress');

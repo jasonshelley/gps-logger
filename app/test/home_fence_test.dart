@@ -113,4 +113,33 @@ void main() {
       expect((await repo.homePending())!.set, isFalse);
     });
   });
+
+  group('demo mode setting', () {
+    late Directory tmp;
+    late Repository repo;
+    setUp(() async {
+      tmp = await Directory.systemTemp.createTemp('demo');
+      final db = await openAppDatabase(factory: databaseFactoryFfi, path: '${tmp.path}/catch_log.db');
+      repo = Repository(db, logDir: Directory('${tmp.path}/logs'));
+    });
+    tearDown(() => tmp.delete(recursive: true));
+
+    test('off and nothing to send at first', () async {
+      expect(await repo.loggerDemo(), isFalse);
+      expect(await repo.loggerDemoPending(), isNull);
+    });
+
+    test('stays pending until the logger takes it', () async {
+      await repo.setLoggerDemo(true);
+      expect(await repo.loggerDemo(), isTrue);
+      expect(await repo.loggerDemoPending(), isTrue);
+      // Switched off again before the sync finished: that stays pending.
+      await repo.setLoggerDemo(false);
+      await repo.loggerDemoDelivered(true);
+      expect(await repo.loggerDemoPending(), isFalse);
+      await repo.loggerDemoDelivered(false);
+      expect(await repo.loggerDemoPending(), isNull);
+      expect(await repo.loggerDemo(), isFalse);
+    });
+  });
 }

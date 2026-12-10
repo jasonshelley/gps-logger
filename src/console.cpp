@@ -8,6 +8,7 @@
 #include "clock.h"
 #include "config.h"
 #include "datalog.h"
+#include "demo.h"
 #include "gps.h"
 #include "home_area.h"
 #include "lvgl_port.h"
@@ -72,6 +73,11 @@ static void printHelp() {
       "  help                 this list\n"
       "  status               GPS, clock, card, battery and this trip's numbers\n"
       "  screenshot           send the screen as hex (tools/screenshot.py saves a PNG)\n"
+      "  page                 the next logger page, as a press of BOOT does\n"
+      "  demo [on|off]        show or switch demo mode: a made-up trip on every page,\n"
+      "                       presses play on it and nothing is logged (the app sets it too)\n"
+      "  sign catch|undo|notsaved <n>  show angler n's catch, undo or not-saved sign\n"
+      "                       with their count now (the screen only: nothing is logged)\n"
       "  ls [dir]             list files in / (or dir, e.g. /data/track/2026) with sizes\n"
       "  cat <file>           print a file\n"
       "  tail <file> [n]      print the last n lines (default 10)\n"
@@ -342,6 +348,22 @@ static void runLine(char* line) {
   else if (!strcmp(cmd, "ls")) cmdLs(tokens[1]);
   else if (!strcmp(cmd, "df")) cmdDf();
   else if (!strcmp(cmd, "screenshot")) lvglScreenshot(Serial);
+  else if (!strcmp(cmd, "page")) ui::nextPage(millis());
+  else if (!strcmp(cmd, "demo")) {
+    if (n >= 2 && (!strcmp(tokens[1], "on") || !strcmp(tokens[1], "off"))) {
+      demo::set(!strcmp(tokens[1], "on"));
+      ui::demoChanged();
+    }
+    Serial.printf("Demo mode %s\n", demo::on() ? "on" : "off");
+  }
+  else if (!strcmp(cmd, "sign") && n >= 3 && atoi(tokens[2]) >= 1 && atoi(tokens[2]) <= anglers::count()) {
+    int a = atoi(tokens[2]) - 1;
+    if (!strcmp(tokens[1], "catch")) ui::showCatch(a, true, millis());
+    else if (!strcmp(tokens[1], "notsaved")) ui::showCatch(a, false, millis());
+    else if (!strcmp(tokens[1], "undo")) ui::showUndo(a, tracklog::UndoResult::Undone, millis());
+    else Serial.println("Usage: sign catch|undo|notsaved <n>");
+  } else if (!strcmp(cmd, "sign"))
+    Serial.println("Usage: sign catch|undo|notsaved <n>");
   else if (!strcmp(cmd, "erase-logs")) {
     if (!needCard()) return;
     Serial.println("Delete ALL logged data (/data and /legacy)? This can't be undone. Type 'yes' to confirm:");

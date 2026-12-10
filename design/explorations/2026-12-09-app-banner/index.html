@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lake banner variations</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f4f1ea; --ink: #1d1d1f; --muted: #5d5a55; --card: #ffffff; --line: #ddd7cc;
+          --cream: #fbeccb; --brown: #4a2c17; --wood1: #8a5a34; --wood2: #6b4226; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(392px, 1fr)); gap: 20px; }
+  .board { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .board h2 { margin: 0; font-size: 18px; }
+  .board h2 span { display: inline-block; min-width: 28px; height: 28px; line-height: 28px; padding: 0 6px; text-align: center; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; margin-right: 8px; }
+  .think { color: var(--muted); margin: 4px 0 12px; }
+  .phone { width: 360px; height: 800px; border-radius: 22px; overflow: hidden; box-shadow: 0 0 0 7px #111, 0 8px 20px rgba(0,0,0,.25); margin: 8px; position: relative; font-family: Roboto, sans-serif;
+           background: #fbf7ef; color: #2b2118; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } .phone { transform: scale(.85); transform-origin: 0 0; margin-bottom: -112px; } }
+
+  .top { color: #fff; position: relative; height: 330px; background: url('../../../assets/backgrounds/evening.jpg') center -136px / 400px auto no-repeat; }
+  .top::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.35), rgba(0,0,0,0) 40%, rgba(0,0,0,.35)); }
+  .top > * { position: relative; z-index: 1; }
+  .sh { text-shadow: 0 1px 2px rgba(0,0,0,.7); }
+  .status { height: 28px; display: flex; justify-content: space-between; align-items: center; padding: 0 18px; font-size: 13px; font-weight: 500; }
+  .appbar { height: 56px; display: flex; align-items: center; padding: 0 8px 0 20px; font-size: 22px; justify-content: space-between; font-family: Fredoka; font-weight: 700; }
+  .appbar .dots { width: 40px; text-align: center; }
+  .bmeter { position: absolute; left: 16px; right: 16px; bottom: 14px; z-index: 1; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; }
+  .label { font-family: Fredoka; font-weight: 700; letter-spacing: 1px; font-size: 14px; }
+  .since { font-size: 12px; }
+  .reset { font-size: 14px; font-weight: 500; }
+  .counts { display: flex; gap: 28px; align-items: flex-end; margin-top: 8px; }
+  .cnt .who { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 5px; }
+  .cnt .who i, .chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .metrics { margin-left: auto; font-size: 14px; font-weight: 500; display: flex; flex-direction: column; gap: 4px; }
+  .fd { font-family: Fredoka; font-weight: 700; color: #fff; -webkit-text-stroke: 6px #000; paint-order: stroke fill; text-shadow: 2px 2px 0 rgba(0,0,0,.5); line-height: 1.05; }
+
+  .body { padding: 14px 16px 0; display: flex; flex-direction: column; gap: 12px; }
+  .allt { border-radius: 20px; padding: 14px 16px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; background: #fff; border: 1px solid #eadfcb; }
+  .allt b { font-weight: 900; letter-spacing: 1px; font-size: 13px; color: #6b4226; }
+  .trip { border-radius: 20px; padding: 14px; display: flex; gap: 14px; align-items: center; background: #fff; border: 1px solid #eadfcb; }
+  .thumb { width: 84px; height: 84px; border-radius: 14px; flex: none; overflow: hidden; }
+  .day { font-size: 12px; font-weight: 700; letter-spacing: .8px; color: #8a5a34; }
+  .name { font-family: Fredoka; font-weight: 600; font-size: 17px; }
+  .meta { font-size: 12px; opacity: .75; }
+  .chips { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+  .chip { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; background: #f3e6c8; }
+  .chip i { width: 7px; height: 7px; }
+  .pts { font-family: Fredoka; font-weight: 700; font-size: 12px; color: #6b4226; }
+  .coins { display: inline-flex; gap: 3px; }
+  .coin { width: 16px; height: 16px; border-radius: 50%; background: var(--cream); border: 1.5px solid var(--brown); box-shadow: 0 1px 0 var(--brown); position: relative; display: inline-block; }
+  .coin svg { position: absolute; inset: 1.5px; width: 10px; height: 10px; color: var(--brown); }
+  .fab { position: absolute; right: 16px; bottom: 20px; height: 56px; padding: 0 20px; border-radius: 16px; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700;
+         background: var(--cream); color: var(--brown); border: 2px solid var(--brown); box-shadow: 0 3px 0 var(--brown); font-family: Fredoka; }
+  .wood { background: repeating-linear-gradient(0deg, rgba(0,0,0,.10) 0 1px, transparent 1px 4px), linear-gradient(180deg, var(--wood1), var(--wood2)); }
+
+  /* D1: shorter banner */
+  .short .top { height: 236px; background-position: center -140px; }
+
+  /* D2: cabin cards */
+  .cabin { background: #f3e6c8; }
+  .cabin .allt, .cabin .trip { background: var(--cream); border: 2px solid var(--brown); box-shadow: 0 3px 0 var(--brown); border-radius: 14px; color: var(--brown); }
+  .cabin .chip { background: #f3e6c8; border: 1.5px solid var(--brown); }
+  .cabin .thumb { border: 2px solid var(--brown); border-radius: 10px; }
+  .cabin .name { font-weight: 700; }
+
+  /* D3: banner laid out like the logger */
+  .mini .bm { position: absolute; left: 0; right: 0; top: 84px; bottom: 0; z-index: 1; }
+  .mini .mhead { display: flex; justify-content: space-between; padding: 0 16px; }
+  .mini .halves { display: flex; margin-top: 10px; }
+  .mini .half { flex: 1; display: flex; flex-direction: column; align-items: center; }
+  .mini .tag { padding: 1px 12px; background: var(--cream); color: var(--brown); border: 2px solid var(--brown); border-radius: 8px; font-family: Fredoka; font-weight: 700; font-size: 16px; box-shadow: 0 2px 0 var(--brown); display: inline-flex; align-items: center; gap: 5px; }
+  .mini .tag i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .mini .plank { font-family: Fredoka; font-weight: 700; font-size: 12px; padding: 1px 9px; color: var(--cream); border: 1.5px solid #3b2313; border-radius: 3px; box-shadow: 0 2px 0 #2a180c; -webkit-text-stroke: 2.5px #3b2313; paint-order: stroke fill; }
+  .mini .hcoins { display: flex; gap: 3px; margin-top: 8px; flex-wrap: wrap; justify-content: center; max-width: 150px; }
+  .mini .strip { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; display: flex; justify-content: center; gap: 22px; align-items: center; font-family: Fredoka; font-weight: 600; font-size: 14px; color: var(--cream); border-top: 2px solid #3b2313; }
+  .mini .strip span { -webkit-text-stroke: 3px #3b2313; paint-order: stroke fill; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="first"><path d="M6 5 L9 3 V13 M6 13 H12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="golden"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1.5 V3.5 M8 12.5 V14.5 M1.5 8 H3.5 M12.5 8 H14.5 M3.4 3.4 L4.8 4.8 M11.2 11.2 L12.6 12.6 M12.6 3.4 L11.2 4.8 M4.8 11.2 L3.4 12.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+    <g id="streak"><path d="M8 1.5 C10.5 4.5 12.5 6 12.5 9.5 A4.5 4.5 0 0 1 3.5 9.5 C3.5 7.5 5 6.5 5.5 4.5 C6.5 5.5 7 6.5 7.5 7.5 C8 5.5 8 3.5 8 1.5Z" fill="currentColor"/></g>
+    <g id="hat"><path d="M5 3 H11 V11 H5Z M2 11.5 H14" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g>
+    <g id="lead"><path d="M8 14 V3 M3.5 7.5 L8 3 L12.5 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="double"><path d="M5.5 2.5 V10 A2.2 2.2 0 1 1 1.6 10 M13.5 2.5 V10 A2.2 2.2 0 1 1 9.6 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+    <g id="route"><rect width="84" height="84" fill="#cfe3d0"/><path d="M0 52 C20 46 30 60 50 56 S84 40 84 44 V84 H0Z" fill="#a9cfe6"/><path d="M14 66 C22 50 30 58 38 44 S54 30 62 38 S70 56 58 60" fill="none" stroke="#e8590c" stroke-width="3" stroke-linecap="round"/><circle cx="14" cy="66" r="4" fill="#2b8a3e" stroke="#fff" stroke-width="1.5"/></g>
+  </defs>
+</svg>
+
+<h1>Lake banner: which way should it go?</h1>
+<p class="intro">D is the one you picked. D1, D2 and D3 each push it a different way. Pick one, mix them ("D3's banner with D2's cards"), or say what feels off.</p>
+
+<div class="grid" id="grid"></div>
+
+<template id="tmpl">
+  <section class="board"><h2><span></span></h2><p class="think"></p><div class="phone"></div></section>
+</template>
+
+<script>
+const coin = id => `<span class="coin"><svg viewBox="0 0 16 16"><use href="#${id}"/></svg></span>`;
+const thumb = '<div class="thumb"><svg viewBox="0 0 84 84" width="84" height="84"><use href="#route"/></svg></div>';
+const trips = [
+  { day: 'SAT 6 DEC', name: 'Saturday morning', meta: '5:12 am · 6h 12m · 23.4 km', j: 7, m: 5, jp: 245, mp: 50, ja: ['first', 'streak', 'hat', 'lead'], ma: ['double'] },
+  { day: 'SUN 30 NOV', name: 'Sunday evening', meta: '4:40 pm · 3h 05m · 11.8 km', j: 2, m: 4, jp: 35, mp: 120, ja: ['golden'], ma: ['first', 'streak', 'lead'] },
+  { day: 'SAT 22 NOV', name: 'Saturday morning', meta: '5:30 am · 5h 40m · 19.2 km', j: 3, m: 3, jp: 60, mp: 75, ja: ['first', 'double'], ma: ['double', 'lead'] },
+];
+const V = [
+  { k: 'D', cls: '', title: 'As you picked it', think: 'Big lake banner with the trip meter on it, plain warm cards below.' },
+  { k: 'D1', cls: 'short', title: 'Shorter banner', think: 'Less picture, so a third trip fits on the screen without scrolling.' },
+  { k: 'D2', cls: 'cabin', title: 'Cabin cards', think: 'The cards below get the logger’s cream-and-brown edges, so the whole screen feels like the logger.' },
+  { k: 'D3', cls: 'mini', title: 'Banner like the logger', think: 'The banner is laid out like the logger’s screen: name tags, big counts, points planks and coins, with distance and time on a wooden strip.' },
+];
+
+const status = '<div class="status sh"><span>6:42</span><span>&#9679; &#9679; 81%</span></div><div class="appbar sh"><span>Catch Log</span><span class="dots">&#8942;</span></div>';
+const cnt = (who, col, n) => `<div class="cnt"><div class="who sh"><i style="background:${col}"></i>${who}</div><div class="fd" style="font-size:40px">${n}</div></div>`;
+const tripCard = t => `<div class="trip">${thumb}<div style="flex:1;min-width:0"><div class="day">${t.day}</div><div class="name">${t.name}</div><div class="meta">${t.meta}</div>
+  <div class="chips"><span class="chip"><i style="background:#4CAF50"></i>Jase ${t.j}</span><span class="pts">${t.jp} pts</span><span class="coins">${t.ja.map(coin).join('')}</span></div>
+  <div class="chips"><span class="chip"><i style="background:#FF5722"></i>Matt ${t.m}</span><span class="pts">${t.mp} pts</span><span class="coins">${t.ma.map(coin).join('')}</span></div></div></div>`;
+const allt = '<div class="allt"><b>ALL TIME</b><span>Jase 142 · Matt 131 · 61 trips</span></div>';
+
+function banner(cls) {
+  if (cls === 'mini') {
+    const half = (who, col, n, p, aw) => `<div class="half"><span class="tag"><i style="background:${col}"></i>${who}</span><div class="fd" style="font-size:56px;margin-top:2px">${n}</div><span class="plank wood">${p} pts</span><div class="hcoins">${aw.map(coin).join('')}</div></div>`;
+    return `<div class="top">${status}<div class="bm"><div class="mhead sh"><div><div class="label">TRIP METER</div><div class="since">Since Sat 6 Dec, 5:12 am</div></div><div class="reset">&#8635; Reset</div></div>
+      <div class="halves">${half('JASE', '#4CAF50', 7, 245, ['first', 'streak', 'hat', 'lead', 'lead', 'golden'])}${half('MATT', '#FF5722', 5, 50, ['double', 'golden'])}</div>
+      <div class="strip wood"><span>&#x2933; 23.4 km</span><span>&#9719; 6h 12m on the water</span></div></div></div>`;
+  }
+  return `<div class="top">${status}<div class="bmeter"><div class="head sh"><div><div class="label">TRIP METER</div><div class="since">Since Sat 6 Dec, 5:12 am</div></div><div class="reset">&#8635; Reset</div></div>
+    <div class="counts">${cnt('Jase', '#4CAF50', 7)}${cnt('Matt', '#FF5722', 5)}<div class="metrics sh"><span>&#x2933; 23.4 km</span><span>&#9719; 6h 12m</span></div></div></div></div>`;
+}
+
+const grid = document.getElementById('grid');
+for (const v of V) {
+  const n = document.getElementById('tmpl').content.cloneNode(true);
+  n.querySelector('h2 span').textContent = v.k;
+  n.querySelector('h2').append(v.title);
+  n.querySelector('.think').textContent = v.think;
+  const p = n.querySelector('.phone');
+  if (v.cls) p.classList.add(v.cls);
+  p.innerHTML = banner(v.cls) + `<div class="body">${allt}${trips.map(tripCard).join('')}</div><div class="fab">&#x21C5; Sync</div>`;
+  grid.append(n);
+}
+</script>
+</body>
+</html>

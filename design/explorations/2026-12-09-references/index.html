@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Style examples</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f4f1ea; --ink: #1d1d1f; --muted: #5d5a55; --card: #ffffff; --line: #ddd7cc; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr)); gap: 20px; }
+  .row { flex-direction: column; }
+  .palette { flex-direction: row !important; align-items: center; }
+  .note { max-width: none !important; margin: 6px 0 0; }
+  .board { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .board h2 { margin: 0; font-size: 18px; }
+  .board h2 span { display: inline-block; width: 28px; height: 28px; line-height: 28px; text-align: center; border-radius: 50%; background: var(--ink); color: #fff; font-size: 15px; margin-right: 8px; }
+  .think { color: var(--muted); margin: 4px 0 14px; }
+  .row { display: flex; gap: 16px; align-items: flex-start; }
+  .wrap { width: 344px; height: 640px; flex: none; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 6px #111, 0 6px 18px rgba(0,0,0,.25); margin: 6px; }
+  .screen { width: 172px; height: 320px; transform: scale(2); transform-origin: 0 0; position: relative; overflow: hidden; font-family: 'Fredoka', sans-serif; font-weight: 700; color: #fff; }
+  .pic { position: absolute; inset: 0; background: url('../../../assets/backgrounds/evening.jpg') center / 100% 100% no-repeat; }
+  .palette { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+  .chip { width: 22px; height: 22px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+  .note { font-size: 13px; color: var(--muted); max-width: 26ch; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } .wrap { transform: scale(.8); transform-origin: 0 0; margin-bottom: -120px; } .row { flex-direction: column; } }
+
+  /* Shared big digits: white, black outline, drop shadow (as built) */
+  .digits { position: absolute; left: 0; right: 0; text-align: center; font-size: 72px; line-height: 1; color: #fff;
+            -webkit-text-stroke: 8px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 rgba(0,0,0,.55); }
+  .pts { position: absolute; font-size: 12px; }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 22px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 12px; }
+
+  /* A: cosy cabin */
+  .a .bar { background: repeating-linear-gradient(90deg, #6b4226 0 28px, #5a361f 28px 30px); border-bottom: 2px solid #3b2313; color: #fbeccb; }
+  .a .tag { position: absolute; left: 50%; transform: translateX(-50%); padding: 2px 12px; background: #fbeccb; color: #4a2c17; border: 2px solid #4a2c17; border-radius: 8px; font-size: 16px; box-shadow: 0 2px 0 #4a2c17; }
+  .a .tag i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .a .award { position: absolute; left: 10px; right: 10px; bottom: 8px; background: #fbeccb; color: #4a2c17; border: 2px solid #4a2c17; border-radius: 6px; font-size: 12px; padding: 3px 6px; text-align: center; }
+  .a .pts { color: #fbeccb; -webkit-text-stroke: 3px #4a2c17; paint-order: stroke fill; }
+
+  /* B: arcade scoreboard */
+  .b .bar { background: #000; color: #ffd600; letter-spacing: .5px; border-bottom: 2px solid #ffd600; }
+  .tag { white-space: nowrap; }
+  .b .tag { position: absolute; left: 50%; transform: translateX(-50%); padding: 1px 10px; background: #000; border: 2px solid; font-size: 16px; letter-spacing: 1px; }
+  .b .award { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 16px; color: #ffd600; -webkit-text-stroke: 4px #000; paint-order: stroke fill; letter-spacing: 1px; }
+  .b .scan { position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); pointer-events: none; }
+  .b .pts { color: #ffd600; -webkit-text-stroke: 3px #000; paint-order: stroke fill; }
+
+  /* C: tackle tin */
+  .c .bar { background: #c8372d; color: #f7ecd2; border-bottom: 2px solid #f7ecd2; box-shadow: 0 2px 0 #7a1f18; }
+  .c .tag { position: absolute; left: 50%; transform: translateX(-50%); padding: 3px 14px; font-size: 16px; color: #fff;
+            clip-path: polygon(0 0, 100% 0, 92% 50%, 100% 100%, 0 100%, 8% 50%); }
+  .c .tag::after { content: ''; position: absolute; inset: 3px 9px; border: 1px dashed rgba(255,255,255,.8); }
+  .c .badge { position: absolute; width: 40px; height: 40px; border-radius: 50%; background: #f7ecd2; color: #c8372d; border: 3px solid #c8372d; box-shadow: 0 0 0 2px #f7ecd2; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 15px; line-height: .9; }
+  .c .badge small { font-size: 7px; letter-spacing: .5px; }
+  .c .award { position: absolute; left: 14px; right: 14px; bottom: 8px; background: #f7ecd2; color: #c8372d; font-size: 12px; text-align: center; padding: 3px 4px; border: 2px solid #c8372d; outline: 2px solid #f7ecd2; }
+
+  /* D: park poster (flat scenery instead of the pixel picture) */
+  .d .bar { background: #24323a; color: #f2e3c2; }
+  .d .tag { position: absolute; left: 12px; padding: 2px 8px; font-size: 16px; color: #24323a; background: #f2e3c2; border-left: 6px solid; }
+  .d .digits { -webkit-text-stroke: 0; text-shadow: none; color: #f2e3c2; }
+  .d .award { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; line-height: 22px; text-align: center; background: #24323a; color: #f2e3c2; font-size: 12px; letter-spacing: 1px; }
+  .d .pts { color: #24323a; background: #f2e3c2; padding: 0 5px; }
+</style>
+</head>
+<body>
+<h1>Which of these do you like the look of?</h1>
+<p class="intro">Four different styles, each on the same logger screen: Jase and Matt's catches with a recent award at the bottom. A, B and C keep your evening lake picture and change only what sits on top of it. D swaps the picture for flat, poster-style scenery. Pick one, mix them ("A's name tags with C's colours"), or say none of them.</p>
+
+<div class="grid">
+
+  <section class="board">
+    <h2><span>A</span>Cosy cabin</h2>
+    <p class="think">Warm wood and cream labels, like cosy farming and village-life games.</p>
+    <div class="row">
+      <div class="wrap"><div class="screen a">
+        <div class="pic"></div>
+        <div class="bar"><span>6:42 pm</span><span>81%</span></div>
+        <div class="tag" style="top:40px"><i style="background:#4CAF50"></i>JASE</div>
+        <div class="digits" style="top:84px">7</div>
+        <div class="pts" style="top:160px;right:12px">120 pts</div>
+        <div class="tag" style="top:192px"><i style="background:#FF5722"></i>MATT</div>
+        <div class="digits" style="top:218px">5</div>
+        <div class="pts" style="top:208px;right:12px;display:none"></div>
+        <div class="award">Jase: HOT STREAK +25</div>
+      </div></div>
+      <div>
+        <div class="palette"><div class="chip" style="background:#6b4226"></div><div class="chip" style="background:#fbeccb"></div><div class="chip" style="background:#4a2c17"></div></div>
+        <p class="note">Soft, homely, a bit storybook.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="board">
+    <h2><span>B</span>Arcade scoreboard</h2>
+    <p class="think">Black and gold, square edges and a faint screen-line texture, like old arcade cabinets and pinball scores.</p>
+    <div class="row">
+      <div class="wrap"><div class="screen b">
+        <div class="pic"></div>
+        <div class="bar"><span>6:42 PM</span><span>BATT 81%</span></div>
+        <div class="tag" style="top:40px;border-color:#4CAF50;color:#4CAF50">1UP JASE</div>
+        <div class="digits" style="top:84px">7</div>
+        <div class="pts" style="top:160px;right:10px">120</div>
+        <div class="tag" style="top:192px;border-color:#FF5722;color:#FF5722">2UP MATT</div>
+        <div class="digits" style="top:218px">5</div>
+        <div class="award">HOT STREAK! +25</div>
+        <div class="scan"></div>
+      </div></div>
+      <div>
+        <div class="palette"><div class="chip" style="background:#000"></div><div class="chip" style="background:#ffd600"></div><div class="chip" style="background:#fff"></div></div>
+        <p class="note">Competitive, loud, a bit cheeky.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="board">
+    <h2><span>C</span>Tackle tin</h2>
+    <p class="think">Red and cream ribbons, stitched edges and round badges, like old fishing-lure boxes and club patches.</p>
+    <div class="row">
+      <div class="wrap"><div class="screen c">
+        <div class="pic"></div>
+        <div class="bar"><span>6:42 pm</span><span>81%</span></div>
+        <div class="tag" style="top:40px;background:#4CAF50">JASE</div>
+        <div class="digits" style="top:84px">7</div>
+        <div class="badge" style="top:150px;right:8px">120<small>PTS</small></div>
+        <div class="tag" style="top:192px;background:#FF5722">MATT</div>
+        <div class="digits" style="top:218px">5</div>
+        <div class="award">HOT STREAK · JASE +25</div>
+      </div></div>
+      <div>
+        <div class="palette"><div class="chip" style="background:#c8372d"></div><div class="chip" style="background:#f7ecd2"></div><div class="chip" style="background:#7a1f18"></div></div>
+        <p class="note">Old-school fishing club, proud and a bit nostalgic.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="board">
+    <h2><span>D</span>Park poster</h2>
+    <p class="think">Flat layered hills and water in a few muted colours, like vintage national park posters.</p>
+    <div class="row">
+      <div class="wrap"><div class="screen d">
+        <svg width="172" height="320" viewBox="0 0 172 320" style="position:absolute;inset:0">
+          <rect width="172" height="320" fill="#f0b46a"/>
+          <circle cx="120" cy="70" r="22" fill="#f8dc9a"/>
+          <path d="M0 95 L30 70 L60 88 L95 60 L130 85 L172 66 V130 H0Z" fill="#c9785a"/>
+          <path d="M0 120 L40 100 L80 116 L120 96 L172 112 V150 H0Z" fill="#8a5a54"/>
+          <rect y="140" width="172" height="20" fill="#3f6b6a"/>
+          <path d="M0 160 H172 V200 H0Z" fill="#2f5456"/>
+          <path d="M0 200 L22 180 L44 196 L70 176 L100 194 L130 174 L172 192 V320 H0Z" fill="#24323a"/>
+          <path d="M14 320 L14 250 M24 320 L24 236 M150 320 L150 244 M160 320 L160 258" stroke="#3f6b6a" stroke-width="3"/>
+          <ellipse cx="14" cy="250" rx="3" ry="8" fill="#8a5a54"/><ellipse cx="24" cy="236" rx="3" ry="8" fill="#8a5a54"/><ellipse cx="150" cy="244" rx="3" ry="8" fill="#8a5a54"/><ellipse cx="160" cy="258" rx="3" ry="8" fill="#8a5a54"/>
+        </svg>
+        <div class="bar"><span>6:42 pm</span><span>81%</span></div>
+        <div class="tag" style="top:34px;border-color:#4CAF50">JASE</div>
+        <div class="digits" style="top:70px;color:#24323a">7</div>
+        <div class="pts" style="top:150px;right:10px">120 pts</div>
+        <div class="tag" style="top:206px;border-color:#FF5722">MATT</div>
+        <div class="digits" style="top:226px">5</div>
+        <div class="award">HOT STREAK · JASE +25</div>
+      </div></div>
+      <div>
+        <div class="palette"><div class="chip" style="background:#f0b46a"></div><div class="chip" style="background:#c9785a"></div><div class="chip" style="background:#2f5456"></div><div class="chip" style="background:#24323a"></div><div class="chip" style="background:#f2e3c2"></div></div>
+        <p class="note">Calm, grown-up, a bit artsy. Would mean new scenery instead of your pixel pictures.</p>
+      </div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

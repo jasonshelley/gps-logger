@@ -74,7 +74,10 @@ void main() {
     final (trip, totals) = await measure(tester, today, since: DateTime.utc(2026, 11, 11, 4, 59));
     // ignore: avoid_print
     print('S21, font 1.1: trip meter ${trip.round()} dp, all time ${totals.round()} dp (screen 800 dp)');
-    expect(trip, lessThan(160));
+    // The trip meter is the home screen's lake banner (docs/art-direction.md),
+    // taller than the old card on purpose: with the app bar over it, about a third
+    // of the screen, leaving the rest for the trips.
+    expect(trip, lessThan(250));
     expect(totals, lessThan(160));
 
     // A huge season, with a reset waiting for the logger: the metrics drop
@@ -88,7 +91,7 @@ void main() {
     final (trip2, totals2) = await measure(tester, season, since: DateTime.utc(2026, 9, 30, 21), queued: true);
     // ignore: avoid_print
     print('S21, font 1.1, big season: trip meter ${trip2.round()} dp, all time ${totals2.round()} dp');
-    expect(trip2, lessThan(260));
+    expect(trip2, lessThan(290));
     expect(totals2, lessThan(200));
   });
 }

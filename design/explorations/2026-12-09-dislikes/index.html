@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Things to avoid</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f4f1ea; --ink: #1d1d1f; --muted: #5d5a55; --card: #ffffff; --line: #ddd7cc; --cream: #fbeccb; --brown: #4a2c17; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
+  .board { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .board h2 { margin: 0; font-size: 16px; }
+  .board h2 span { display: inline-block; min-width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 12px; background: var(--ink); color: #fff; font-size: 13px; margin-right: 6px; }
+  .think { color: var(--muted); margin: 4px 0 10px; font-size: 13px; }
+  .wrap { width: 172px; height: 320px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 4px #111; margin: 4px; }
+  .screen { width: 172px; height: 320px; position: relative; overflow: hidden; font-family: 'Fredoka', sans-serif; font-weight: 700; color: #fff; background: #000; }
+  .pic { position: absolute; left: 0; right: 0; top: 26px; height: 294px; background: url('../../../assets/backgrounds/evening.jpg') 0 -21px / 172px 322px no-repeat; }
+  .patch { position: absolute; background-image: url('../../../assets/backgrounds/evening.jpg'); background-size: 172px 322px; background-repeat: no-repeat; }
+  .ov { position: absolute; inset: 0; pointer-events: none; }
+
+  .digits { position: absolute; left: 0; right: 0; text-align: center; font-size: 72px; line-height: 1; color: #fff; -webkit-text-stroke: 8px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 rgba(0,0,0,.55); }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 26px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 12px;
+         background: repeating-linear-gradient(90deg, #6b4226 0 28px, #5a361f 28px 30px); border-bottom: 2px solid #3b2313; color: var(--cream); }
+  .tag { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 1px 12px; background: var(--cream); color: var(--brown); border: 2px solid var(--brown); border-radius: 8px; font-size: 16px; box-shadow: 0 2px 0 var(--brown); }
+  .tag i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .pts { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12px; padding: 1px 9px; color: var(--cream); border: 1.5px solid #3b2313; border-radius: 3px; box-shadow: 0 2px 0 #2a180c;
+         background: linear-gradient(180deg, #8a5a34, #6b4226); -webkit-text-stroke: 2.5px #3b2313; paint-order: stroke fill; }
+  .coin { position: absolute; width: 15px; height: 15px; border-radius: 50%; background: var(--cream); border: 1.5px solid var(--brown); box-shadow: 0 1px 0 var(--brown); }
+  .coin svg { position: absolute; inset: 1px; width: 10px; height: 10px; color: var(--brown); }
+
+  /* A: toy box */
+  .toy .pic, .toy .patch { filter: saturate(1.6) hue-rotate(-10deg); }
+  .toy .bar { background: repeating-linear-gradient(90deg, #e53935 0 20px, #1e88e5 20px 40px, #fdd835 40px 60px, #43a047 60px 80px); border-bottom: 3px solid #fff; color: #fff; -webkit-text-stroke: 3px #000; paint-order: stroke fill; }
+  .toy .tag { background: #fdd835; border: 3px solid #fff; border-radius: 999px; color: #e53935; box-shadow: 0 3px 0 #1e88e5; }
+  .toy .digits { -webkit-text-stroke: 8px #fff; text-shadow: 3px 3px 0 #1e88e5; }
+  .toy .d0 { color: #e53935; } .toy .d1 { color: #43a047; }
+  .toy .pts { background: #e53935; border: 2px solid #fff; border-radius: 999px; -webkit-text-stroke: 0; box-shadow: none; }
+  .toy .coin { border: 2px solid #fff; box-shadow: none; }
+  .toy .coin:nth-child(4n) { background: #e53935; } .toy .coin:nth-child(4n+1) { background: #1e88e5; } .toy .coin:nth-child(4n+2) { background: #fdd835; } .toy .coin:nth-child(4n+3) { background: #43a047; }
+  .toy .coin svg { color: #fff; }
+
+  /* B: office app */
+  .office .pic, .office .patch { filter: grayscale(.85) brightness(1.1); }
+  .office, .office * { font-family: 'Segoe UI', system-ui, sans-serif !important; font-weight: 400 !important; }
+  .office .bar { background: #eceff1; color: #455a64; border-bottom: 1px solid #b0bec5; }
+  .office .tag { background: #fff; color: #37474f; border: 1px solid #b0bec5; border-radius: 2px; box-shadow: none; font-size: 13px; }
+  .office .digits { -webkit-text-stroke: 0; text-shadow: none; color: #fff; font-weight: 300 !important; font-size: 64px; }
+  .office .pts { background: #fff; color: #607d8b; border: 1px solid #b0bec5; border-radius: 2px; -webkit-text-stroke: 0; box-shadow: none; }
+  .office .coin { background: #cfd8dc; border: 1px solid #90a4ae; box-shadow: none; } .office .coin svg { color: #607d8b; }
+
+  /* C: slot machine */
+  .slot .digits { color: #ffd600; -webkit-text-stroke: 6px #8d5a00; text-shadow: 0 0 10px #fff176, 0 0 22px #ffab00; }
+  .slot .coin { background: radial-gradient(circle at 35% 30%, #fffde7, #ffd600 45%, #b8860b); border: 1.5px solid #8d5a00; box-shadow: 0 0 6px #ffeb3b; }
+  .slot .coin svg { color: #6d4c00; }
+  .slot .pts { background: linear-gradient(180deg, #ff1744, #b71c1c); color: #fff; -webkit-text-stroke: 2px #4a0000; box-shadow: 0 0 8px #ff5252; border-color: #ffd600; }
+  .slot .burst { position: absolute; left: 94px; top: 40px; transform: rotate(-12deg); font-size: 18px; color: #fff; -webkit-text-stroke: 4px #d50000; paint-order: stroke fill; text-shadow: 0 0 8px #ffd600; }
+  .slot .spark { position: absolute; color: #fff59d; font-size: 12px; text-shadow: 0 0 4px #fff; }
+
+  /* D: gamer neon */
+  .neon .pic, .neon .patch { filter: brightness(.45) saturate(1.4) hue-rotate(160deg); }
+  .neon .bar { background: #0a0a14; color: #00e5ff; border-bottom: 1px solid #00e5ff; box-shadow: 0 0 8px #00e5ff; text-shadow: 0 0 4px #00e5ff; }
+  .neon .tag { background: rgba(10,10,20,.8); color: #ff00e5; border: 1.5px solid #ff00e5; border-radius: 0; box-shadow: 0 0 8px #ff00e5; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+  .neon .digits { color: transparent; -webkit-text-stroke: 2px #00e5ff; text-shadow: 0 0 10px #00e5ff; }
+  .neon .pts { background: none; color: #00e5ff; border: 1px solid #00e5ff; border-radius: 0; -webkit-text-stroke: 0; box-shadow: 0 0 6px #00e5ff; }
+  .neon .coin { background: #0a0a14; border: 1.5px solid #ff00e5; box-shadow: 0 0 5px #ff00e5; border-radius: 3px; } .neon .coin svg { color: #ff00e5; }
+
+  /* E: cutesy mascot */
+  .cute .fish { position: absolute; width: 44px; height: 30px; }
+  .cute .heart { position: absolute; color: #ff6f91; font-size: 12px; }
+  .cute .tag { border-radius: 999px; background: #ffe0ec; color: #c2185b; border-color: #c2185b; box-shadow: 0 2px 0 #c2185b; }
+  .cute .pts { background: #ffe0ec; color: #c2185b; border: 1.5px solid #c2185b; border-radius: 999px; -webkit-text-stroke: 0; box-shadow: none; }
+  .cute .coin { background: #ffe0ec; border-color: #c2185b; box-shadow: none; } .cute .coin svg { color: #c2185b; }
+
+  /* F: gloomy */
+  .gloom .pic, .gloom .patch { filter: brightness(.45) saturate(.4) contrast(.85); }
+  .gloom .bar { background: #1b1b1b; color: #6d6d6d; border-bottom: 1px solid #2a2a2a; }
+  .gloom .tag { background: #2b2b2b; color: #8a8a8a; border: 1px solid #3a3a3a; box-shadow: none; }
+  .gloom .digits { color: #8a8a8a; -webkit-text-stroke: 5px #1b1b1b; text-shadow: none; }
+  .gloom .pts { background: #2b2b2b; color: #7a7a7a; border-color: #3a3a3a; -webkit-text-stroke: 0; box-shadow: none; }
+  .gloom .coin { background: #3a3a3a; border-color: #222; box-shadow: none; } .gloom .coin svg { color: #777; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="first"><path d="M6 5 L9 3 V13 M6 13 H12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="golden"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1.5 V3.5 M8 12.5 V14.5 M1.5 8 H3.5 M12.5 8 H14.5 M3.4 3.4 L4.8 4.8 M11.2 11.2 L12.6 12.6 M12.6 3.4 L11.2 4.8 M4.8 11.2 L3.4 12.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+    <g id="streak"><path d="M8 1.5 C10.5 4.5 12.5 6 12.5 9.5 A4.5 4.5 0 0 1 3.5 9.5 C3.5 7.5 5 6.5 5.5 4.5 C6.5 5.5 7 6.5 7.5 7.5 C8 5.5 8 3.5 8 1.5Z" fill="currentColor"/></g>
+    <g id="hat"><path d="M5 3 H11 V11 H5Z M2 11.5 H14" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g>
+    <g id="double"><path d="M5.5 2.5 V10 A2.2 2.2 0 1 1 1.6 10 M13.5 2.5 V10 A2.2 2.2 0 1 1 9.6 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+    <g id="equal"><path d="M3 5.5 H13 M3 10.5 H13" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></g>
+    <g id="lead"><path d="M8 14 V3 M3.5 7.5 L8 3 L12.5 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="cutefish"><ellipse cx="20" cy="15" rx="15" ry="11" fill="#ffb3c7" stroke="#c2185b" stroke-width="2"/><path d="M34 15 L43 7 L43 23Z" fill="#ffb3c7" stroke="#c2185b" stroke-width="2" stroke-linejoin="round"/>
+      <circle cx="13" cy="12" r="4.5" fill="#fff" stroke="#c2185b" stroke-width="1.5"/><circle cx="12" cy="12" r="2.5" fill="#222"/><circle cx="11" cy="11" r="1" fill="#fff"/>
+      <path d="M9 19 Q12 22 15 19" fill="none" stroke="#c2185b" stroke-width="1.5" stroke-linecap="round"/><circle cx="20" cy="19" r="2" fill="#ff6f91" opacity=".6"/></g>
+  </defs>
+</svg>
+
+<h1>Do any of these feel wrong?</h1>
+<p class="intro">Each one pushes the screen you've just designed in a direction that could easily creep in later. Name any that you'd hate to end up with (for example "B and E"), and anything about them that bugs you. These go in the guide as things to avoid.</p>
+
+<div class="grid">
+  <section class="board"><h2><span>A</span>Toy box</h2><p class="think">Bright primary colours, rainbow coins, bubbly shapes.</p><div class="wrap"><div class="screen toy" id="vA"></div></div></section>
+  <section class="board"><h2><span>B</span>Office app</h2><p class="think">Grey, thin and tidy. Clear, but no fun.</p><div class="wrap"><div class="screen office" id="vB"></div></div></section>
+  <section class="board"><h2><span>C</span>Slot machine</h2><p class="think">Shiny gold, glows, sparkles and "+25!" bursts.</p><div class="wrap"><div class="screen slot" id="vC"></div></div></section>
+  <section class="board"><h2><span>D</span>Gamer neon</h2><p class="think">Dark, glowing outlines, sharp angles.</p><div class="wrap"><div class="screen neon" id="vD"></div></div></section>
+  <section class="board"><h2><span>E</span>Cute mascot</h2><p class="think">A big-eyed cartoon fish, pink and hearts.</p><div class="wrap"><div class="screen cute" id="vE"></div></div></section>
+  <section class="board"><h2><span>F</span>Gloomy</h2><p class="think">Dark and washed out, low contrast.</p><div class="wrap"><div class="screen gloom" id="vF"></div></div></section>
+</div>
+
+<script>
+const anglers = [
+  { name: 'JASE', colour: '#4CAF50', count: 7, pts: 245, awards: ['first', 'golden', 'streak', 'lead', 'hat', 'lead', 'double', 'streak'] },
+  { name: 'MATT', colour: '#FF5722', count: 5, pts: 50, awards: ['double', 'equal', 'golden'] },
+];
+const HALF = [26, 187];
+const el = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
+const patch = (x, y, w, h) => `<div class="patch" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;background-position:${-x}px ${-(y - h - 5)}px"></div>`;
+const cols = [8, 26, 131, 149];
+
+function build(id, extra) {
+  const s = document.getElementById(id);
+  s.innerHTML = '<div class="pic"></div>' + patch(56, 47, 60, 17) + patch(56, 203, 60, 17) + '<div class="bar"><span>6:42 pm</span><span>81%</span></div>';
+  anglers.forEach((a, i) => {
+    const t = HALF[i];
+    s.append(el(`<div class="tag" style="top:${t + 6}px"><i style="background:${a.colour}"></i>${a.name}</div>`));
+    s.append(el(`<div class="digits d${i}" style="top:${t + 32}px">${a.count}</div>`));
+    s.append(el(`<div class="pts" style="top:${t + 108}px">${a.pts} pts</div>`));
+    a.awards.forEach((aw, j) => {
+      const c = [0, 3, 1, 2][j % 4], row = Math.floor(j / 4);
+      s.append(el(`<div class="coin" style="left:${cols[c]}px;top:${t + 112 - row * 19}px"><svg viewBox="0 0 16 16" width="10" height="10"><use href="#${aw}"/></svg></div>`));
+    });
+  });
+  if (extra) s.insertAdjacentHTML('beforeend', extra);
+}
+build('vA'); build('vB'); build('vD'); build('vF');
+build('vC', '<div class="burst">+25!</div><span class="spark" style="left:40px;top:60px">&#10022;</span><span class="spark" style="left:120px;top:110px">&#10022;</span><span class="spark" style="left:60px;top:230px">&#10022;</span><span class="spark" style="left:112px;top:258px">&#10022;</span>');
+build('vE', '<svg class="fish" viewBox="0 0 44 30" style="left:112px;top:70px"><use href="#cutefish"/></svg><span class="heart" style="left:104px;top:62px">&#9829;</span><span class="heart" style="left:50px;top:250px">&#9829;</span><span class="heart" style="left:118px;top:232px">&#9829;</span>');
+</script>
+</body>
+</html>
