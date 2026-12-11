@@ -159,7 +159,7 @@ function boot(R){
  function catchHit(c){const L=tally(c),el=$('n'+c.w);el.textContent=score[c.w];el.classList.add('pop');setTimeout(()=>el.classList.remove('pop'),180);
   const ban=$('ban');ban.style.background=col(c.w);ban.textContent=`${A[c.w]} +1  ·  ${score.join('–')}`;ban.classList.add('on');setTimeout(()=>ban.classList.remove('on'),1100);
   $('lead').textContent=L<0?'All square':A[L]+' leads';hold=1.2;if(navigator.vibrate)navigator.vibrate(30)}
- function ui(){const b=at(now);$('clock').textContent=fmt(now);$('spd').textContent=b.m==='d'&&b.d>=0?'Drifting':'Motoring ▸▸';
+ function ui(){const b=at(now);$('clock').textContent=fmt(now);$('spd').textContent=now>=T?'Finished':b.m==='d'&&b.d>=0?'Drifting':'Motoring ▸▸';
   if(b.d!==lastD&&b.d>=0){lastD=b.d;$('drift').textContent=`Drift ${b.d+1} of ${D.length}`;const ch=$('chap');ch.textContent=`Drift ${b.d+1}`;ch.style.opacity=1;clearTimeout(ui.t);ui.t=setTimeout(()=>ch.style.opacity=0,1800)}
   if(now>=T)$('drift').textContent='Back at the ramp'}
  function endCard(){const L=leadOf(),mx=Math.max(...score),tied=score.filter(s=>s===mx).length>1&&mx>0;
