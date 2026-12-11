@@ -89,6 +89,15 @@
 // so a logger left in Transfer doesn't miss a day's fishing.
 #define TRANSFER_IDLE_MS      600000
 
+// ---- Battery test (src/battest.h): how many days a charge lasts ----
+// Defaults for the console's 'battest start': each day, log this many hours
+// with this many simulated presses (screen brightened), then the daily sync,
+// then sleep until the cycle's end; stop at this gauge percentage.
+#define BATTEST_ON_HOURS      6.0f
+#define BATTEST_PRESSES       20
+#define BATTEST_CYCLE_HOURS   24.0f
+#define BATTEST_STOP_PERCENT  50
+
 // ---- Anglers: names and colours, set by the phone app, kept on the card ----
 #define MAX_ANGLERS           4
 #define ANGLER_NAME_MAX       12

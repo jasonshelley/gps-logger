@@ -5,6 +5,7 @@
 
 #include "anglers.h"
 #include "battery.h"
+#include "battest.h"
 #include "ble_transfer.h"
 #include "clock.h"
 #include "config.h"
@@ -76,6 +77,11 @@ static void noteActivity(uint32_t now) {
 
 static void checkAutoOff(uint32_t now) {
   if (AUTO_OFF_MS == 0) return;
+  // The battery test switches off and on by itself.
+  if (battest::active()) {
+    noteActivity(now);
+    return;
+  }
   // Only on battery: on a charger or USB there's no battery to save.
   if (battery::source() != battery::Source::Battery) {
     noteActivity(now);
@@ -237,6 +243,7 @@ void setup() {
   }
   wakeScreen(millis());
   noteActivity(millis());
+  battest::begin(millis());  // after the screen is up: it may show the test day
   Serial.printf("CPU %lu MHz. Ready. Type 'help' for console commands.\n", (unsigned long)getCpuFrequencyMhz());
 }
 
@@ -326,6 +333,18 @@ void loop() {
       ui::refreshTransfer(now);
       s_lastFastUi = now;
     }
+  }
+
+  // The battery test: simulated presses, the daily sync, then the night's sleep.
+  switch (battest::poll(now, s_mode == Mode::Transfer, bletx::status().connected)) {
+    case battest::Action::Press:
+      wakeScreen(now);
+      break;
+    case battest::Action::StartSync:
+      enterMode(Mode::Transfer, "battery test sync");
+      break;
+    case battest::Action::None:
+      break;
   }
 
   // Both modes: the clock event, power rows, and retrying rows after a card error.

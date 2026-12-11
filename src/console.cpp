@@ -5,6 +5,7 @@
 
 #include "anglers.h"
 #include "battery.h"
+#include "battest.h"
 #include "clock.h"
 #include "config.h"
 #include "datalog.h"
@@ -67,6 +68,26 @@ static void cmdHome(char* args) {
   printHome();
 }
 
+static void cmdBattest(int n, char** t) {
+  uint32_t now = millis();
+  if (n >= 2 && !strcmp(t[1], "start")) {
+    float onH = n >= 3 ? atof(t[2]) : BATTEST_ON_HOURS;
+    int presses = n >= 4 ? atoi(t[3]) : BATTEST_PRESSES;
+    float cycleH = n >= 5 ? atof(t[4]) : BATTEST_CYCLE_HOURS;
+    int stopPct = n >= 6 ? atoi(t[5]) : BATTEST_STOP_PERCENT;
+    if (battest::active()) Serial.println("A battery test is already running ('battest stop' first)");
+    else if (presses < 0 || stopPct < 0 || !battest::start(onH, (uint16_t)presses, cycleH, (uint8_t)stopPct, now))
+      Serial.println("Bad numbers: on_h > 0, cycle_h > on_h (at most 168), presses 0-1000, stop 0-95%");
+  } else if (n >= 2 && !strcmp(t[1], "stop")) {
+    if (!battest::active()) Serial.println("No battery test running");
+    else battest::stop("console", now);
+  } else if (n >= 2) {
+    Serial.println("Usage: battest | battest start [on_h] [presses] [cycle_h] [stop_pct] | battest stop");
+    return;
+  }
+  battest::printStatus(now);
+}
+
 static void printHelp() {
   Serial.println(
       "Commands:\n"
@@ -74,6 +95,10 @@ static void printHelp() {
       "  status               GPS, clock, card, battery and this trip's numbers\n"
       "  screenshot           send the screen as hex (tools/screenshot.py saves a PNG)\n"
       "  page                 the next logger page, as a press of BOOT does\n"
+      "  battest [start [on_h] [presses] [cycle_h] [stop_pct] | stop]\n"
+      "                       battery test: log on_h hours a day with simulated presses,\n"
+      "                       sync, sleep to the end of the cycle; ends at stop_pct.\n"
+      "                       Defaults 6 h, 20, 24 h, 50%. Results in /battest.csv\n"
       "  demo [on|off]        show or switch demo mode: a made-up trip on every page,\n"
       "                       presses play on it and nothing is logged (the app sets it too)\n"
       "  sign catch|undo|notsaved <n>  show angler n's catch, undo or not-saved sign\n"
@@ -337,9 +362,9 @@ static void runLine(char* line) {
     return;
   }
 
-  char* tokens[3] = {nullptr, nullptr, nullptr};
+  char* tokens[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
   int n = 0;
-  for (char* t = strtok(line, " \t"); t && n < 3; t = strtok(nullptr, " \t")) tokens[n++] = t;
+  for (char* t = strtok(line, " \t"); t && n < 6; t = strtok(nullptr, " \t")) tokens[n++] = t;
   if (n == 0) return;
   const char* cmd = tokens[0];
 
@@ -349,6 +374,7 @@ static void runLine(char* line) {
   else if (!strcmp(cmd, "df")) cmdDf();
   else if (!strcmp(cmd, "screenshot")) lvglScreenshot(Serial);
   else if (!strcmp(cmd, "page")) ui::nextPage(millis());
+  else if (!strcmp(cmd, "battest")) cmdBattest(n, tokens);
   else if (!strcmp(cmd, "demo")) {
     if (n >= 2 && (!strcmp(tokens[1], "on") || !strcmp(tokens[1], "off"))) {
       demo::set(!strcmp(tokens[1], "on"));

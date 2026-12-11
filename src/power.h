@@ -7,6 +7,8 @@
 // screen while it's held); plugging in the battery starts it as usual.
 // Waking from deep sleep is a full restart, so "on" is just setup() again.
 
+#include <stdint.h>
+
 namespace power {
 
 // Call first thing in setup(), before anything else is started. After a wake
@@ -18,9 +20,17 @@ void checkWake();
 // battery being plugged in, a reset or a crash).
 bool wokeByButton();
 
+// True when this start was the end of a sleepFor() (the battery test's night).
+bool wokeByTimer();
+
 // Switches off: logs a "power_off" event with 'why' (no commas), shows
 // "Switching off", powers down the GPS, Bluetooth and screen, waits for the
 // power button to be released, and sleeps. Never returns.
 [[noreturn]] void off(const char* why);
+
+// The same as off(), but wakes by itself after 'ms' (a full restart, with
+// wokeByTimer() true). A button still turns it on before then. For the
+// battery test (battest.h).
+[[noreturn]] void sleepFor(uint32_t ms, const char* why);
 
 }  // namespace power

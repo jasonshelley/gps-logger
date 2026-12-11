@@ -4,6 +4,7 @@
 #include <driver/gpio.h>
 #include <driver/rtc_io.h>
 #include <esp_sleep.h>
+#include <sys/time.h>
 
 #include "battery.h"
 #include "ble_transfer.h"
@@ -32,6 +33,25 @@ static_assert(allLp(), "deep-sleep wake needs LP GPIOs (0-7) on the ESP32-C6");
 static const uint64_t kStuckRecheckUs = 60ULL * 1000 * 1000;
 
 static bool s_wokeByButton = false;
+static bool s_wokeByTimer = false;
+// Set while asleep for sleepFor(), so its timer wake is told apart from the
+// stuck-button check's. Kept through deep sleep in RTC memory.
+static RTC_DATA_ATTR bool s_timedSleep = false;
+static RTC_DATA_ATTR int64_t s_timedWakeAtUs = 0;  // on the system clock, which runs through deep sleep
+
+static int64_t clockUs() {
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  return (int64_t)tv.tv_sec * 1000000LL + tv.tv_usec;
+}
+
+// What's left of a sleepFor() a button woke the chip from too soon (a knock,
+// or a stuck button), so going back to sleep keeps its wake time. 0: none.
+static uint64_t timedSleepLeftUs() {
+  if (!s_timedSleep) return 0;
+  int64_t left = s_timedWakeAtUs - clockUs();
+  return left > 1000 ? (uint64_t)left : 1000;
+}
 
 static void wakePinsAsInputs() {
   for (int i = 0; i < kWakeCount; i++) pinMode(wakePin(i), INPUT_PULLUP);
@@ -82,14 +102,20 @@ static void releaseHeldPins() {
   gpio_hold_dis((gpio_num_t)PIN_SD_CS);
 }
 
-// Deep sleep until the power button goes low, or, if it's down right now, for
-// a minute at a time until it's been let go.
-[[noreturn]] static void sleepNow() {
+// Deep sleep until a button goes low, or, if one is down right now, for a
+// minute at a time until it's been let go. With timerUs, also wakes after that
+// long (sleepFor()); then a button stuck down only stops the buttons waking it.
+[[noreturn]] static void sleepNow(uint64_t timerUs = 0) {
   wakePinsAsInputs();
   delay(2);
   holdPinsForSleep();
+  s_timedSleep = timerUs != 0;
+  if (timerUs) {
+    s_timedWakeAtUs = clockUs() + (int64_t)timerUs;
+    esp_sleep_enable_timer_wakeup(timerUs);
+  }
   if (anyWakeButtonDown()) {
-    esp_sleep_enable_timer_wakeup(kStuckRecheckUs);
+    if (!timerUs) esp_sleep_enable_timer_wakeup(kStuckRecheckUs);
   } else {
     // The buttons' pull-ups have to stay on in deep sleep, so they're set on the LP pins.
     uint64_t mask = 0;
@@ -114,7 +140,7 @@ static void releaseHeldPins() {
   clearScreen();
   ledcDetach(PIN_LCD_BL);  // so the pin can be held low through the sleep
   lcdSleep();
-  sleepNow();
+  sleepNow(timedSleepLeftUs());
 }
 
 void checkWake() {
@@ -122,12 +148,18 @@ void checkWake() {
   releaseHeldPins();
   esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
   if (cause != ESP_SLEEP_WAKEUP_EXT1 && cause != ESP_SLEEP_WAKEUP_TIMER) return;  // power-up or reset
+  if (cause == ESP_SLEEP_WAKEUP_TIMER && s_timedSleep) {  // sleepFor() is over: start as usual
+    s_timedSleep = false;
+    s_wokeByTimer = true;
+    for (int i = 0; i < kWakeCount; i++) rtc_gpio_deinit((gpio_num_t)wakePin(i));
+    return;
+  }
 
   for (int i = 0; i < kWakeCount; i++) rtc_gpio_deinit((gpio_num_t)wakePin(i));  // back to plain GPIOs
   wakePinsAsInputs();
   delay(2);
-  if (cause == ESP_SLEEP_WAKEUP_TIMER) sleepNow();  // the stuck-button check: still off
-  if (!anyWakeButtonDown()) sleepNow();             // a knock: don't even light the screen
+  if (cause == ESP_SLEEP_WAKEUP_TIMER) sleepNow(timedSleepLeftUs());  // the stuck-button check: still off
+  if (!anyWakeButtonDown()) sleepNow(timedSleepLeftUs());             // a knock: don't even light the screen
 
   // Woken by a button: light the screen with a bar that fills while it's held.
   // On only if it stays down POWER_ON_HOLD_MS.
@@ -142,11 +174,13 @@ void checkWake() {
   }
   drawBar(1000);  // stays up until the logger screen is drawn
   s_wokeByButton = true;
+  s_timedSleep = false;
 }
 
 bool wokeByButton() { return s_wokeByButton; }
+bool wokeByTimer() { return s_wokeByTimer; }
 
-void off(const char* why) {
+[[noreturn]] static void switchOff(const char* why, uint64_t timerUs) {
   Serial.printf("[power] switching off: %s\n", why);
   tracklog::logEvent("power_off", why, millis());  // written straight to the card
   battery::save();  // the gauge's learning about this pack
@@ -168,7 +202,11 @@ void off(const char* why) {
   clearScreen();  // so the next power-on doesn't flash this screen
   ledcDetach(PIN_LCD_BL);  // so the pin can be held low through the sleep
   lcdSleep();
-  sleepNow();
+  sleepNow(timerUs);
 }
+
+void off(const char* why) { switchOff(why, 0); }
+
+void sleepFor(uint32_t ms, const char* why) { switchOff(why, (uint64_t)(ms ? ms : 1) * 1000ULL); }
 
 }  // namespace power
