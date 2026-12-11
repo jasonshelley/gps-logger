@@ -281,7 +281,7 @@ void loop() {
   if (s_mode == Mode::Logging) {
     if (newLocation) {
       GoodFix fix;
-      if (gpsrx::currentGoodFix(fix, now)) tracklog::onLocation(fix, now);
+      if (gpsrx::currentFix(fix, now)) tracklog::onLocation(fix, now);
     }
     for (int i = 0; i < kButtons; i++) handleCatchButton(i, now);
     ui::animate(now, !screenDim());

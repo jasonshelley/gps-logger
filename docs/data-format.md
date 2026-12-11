@@ -41,7 +41,7 @@ The logger has a hard power switch, so power can go at any moment.
 
 ### track
 
-A point whenever the log rule says so (README, "Logging mode"): every 5 s while moving, every 60 s otherwise, only with HDOP ≤ 5. Track points always have a time.
+Every fix the GPS sends, about one a second, exactly as it came, whatever its HDOP ([metrics.md](metrics.md#logging)). Track points always have a time.
 
 | Column | Example | Notes |
 |---|---|---|
@@ -143,4 +143,4 @@ If power fails mid-migration, the file being copied stays put and is copied agai
 
 ## Size
 
-A track row is about 75 bytes. Logging every 5 s for a 6-hour day is roughly 0.4 MB; a logger left on and still all day writes about 0.1 MB. Power adds about 70 KB a day. Even an 8 GB card holds many thousands of days.
+A track row is about 75 bytes. Logging every second, a 6-hour day is roughly 1.6 MB; a logger left on all day writes about 6.5 MB. Power adds about 70 KB a day. Even an 8 GB card holds many thousands of days.

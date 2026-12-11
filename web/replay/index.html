@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fishing session replay</title>
+<meta name="description" content="Replay of a fishing session: the boat's track, drift by drift, and the race between the anglers.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<!--
+  Catch Log session replay. The app's "Send replay" button makes a link to this
+  page with the whole session packed after the '#' (app/lib/core/replay_link.dart,
+  docs/replay.md). Browsers never send the part after '#', so the host only
+  ever sees a request for this file.
+  Look: the logger's style guide (docs/art-direction.md): slate #1E262B cards,
+  white digits with a charcoal outline, button colours green and yellow, gold
+  borders. Agreed from the mock on 2026-12-11.
+-->
+<style>
+:root{color-scheme:dark;--bg:#12171a;--slate:#1E262B;--ink:#F8FAFC;--mute:#9fb0b8;--gold:#D4AF37;--char:#14191D}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:520px;margin:0 auto;padding:12px 12px 28px}
+h1{font:600 22px/1.15 Fredoka,sans-serif;margin:4px 2px 2px}
+.sub{color:var(--mute);font-size:13px;margin:0 2px 10px}
+.board{display:flex;align-items:center;justify-content:space-around;gap:8px;background:var(--slate);border:1.5px solid var(--gold);border-radius:14px;padding:10px 12px}
+.pl{display:flex;flex-direction:column;align-items:center;gap:2px;flex:1}
+.tag{font:600 15px Fredoka,sans-serif;color:var(--char);padding:2px 12px;border-radius:6px;clip-path:polygon(0 0,100% 0,94% 50%,100% 100%,0 100%,6% 50%);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.n{font:700 54px/1 Fredoka,sans-serif;color:var(--ink);-webkit-text-stroke:2px var(--char);paint-order:stroke;transition:transform .15s}
+.n.pop{transform:scale(1.35)}
+.mid{text-align:center;color:var(--mute);font-size:12px;line-height:1.3;flex:1.1}
+.mid b{display:block;font:600 18px Fredoka,sans-serif;color:var(--ink)}
+.fig{position:relative;height:min(108vw,560px);margin-top:10px;border-radius:14px;overflow:hidden;background:#2f3b28}
+#map,#ov{position:absolute;inset:0;width:100%;height:100%}
+#ov{pointer-events:none}
+.maplibregl-ctrl-attrib{font-size:10px}
+.chap{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(30,38,43,.9);border:1px solid var(--gold);border-radius:999px;padding:4px 14px;font:600 15px Fredoka,sans-serif;white-space:nowrap;opacity:0;transition:opacity .3s;pointer-events:none}
+.ban{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%) scale(.6);opacity:0;padding:8px 20px;border-radius:10px;font:700 26px Fredoka,sans-serif;color:var(--char);transition:transform .25s cubic-bezier(.3,1.6,.5,1),opacity .2s;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.45);pointer-events:none}
+.ban.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.clock{position:absolute;right:10px;top:10px;background:rgba(30,38,43,.88);border-radius:8px;padding:2px 8px;font:600 14px Fredoka,sans-serif;pointer-events:none}
+.spd{position:absolute;left:10px;top:10px;background:rgba(30,38,43,.88);border-radius:8px;padding:2px 8px;font-size:12px;color:var(--mute);pointer-events:none}
+.race{position:relative;height:84px;margin-top:10px;background:var(--slate);border-radius:12px}
+.race canvas{position:absolute;inset:0;width:100%;height:100%}
+.ctl{display:flex;gap:8px;margin-top:10px;align-items:center}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--gold);background:var(--slate);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid #F1C40F;outline-offset:2px}
+button.go{background:var(--gold);color:var(--char);flex:1}
+.end{position:absolute;inset:0;background:rgba(18,23,26,.93);display:none;flex-direction:column;align-items:center;justify-content:safe center;padding:12px 14px;text-align:center;overflow-y:auto}
+.end.on{display:flex}
+.end h2{font:700 26px/1.05 Fredoka,sans-serif;margin:0 0 4px}
+.end button{flex:none;padding:0 28px}
+.end .sc{font:700 38px/1.1 Fredoka,sans-serif;-webkit-text-stroke:2px var(--char);paint-order:stroke}
+.rows{width:100%;max-width:300px;margin:8px 0;font-size:13px;color:var(--mute)}
+.rows div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #2c363c;padding:1px 0}
+.rows span:last-child{color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.hot{color:var(--gold);font-size:11px;margin-left:6px}
+.aw{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:4px 0 10px}
+.aw span{border:1px solid var(--gold);border-radius:999px;padding:2px 10px;font-size:13px}
+.msg{padding:40px 8px;text-align:center;color:var(--mute)}
+.foot{color:var(--mute);font-size:12px;margin-top:10px}
+@media (prefers-reduced-motion:reduce){.n,.ban{transition:none}}
+</style></head><body>
+<div class="wrap" id="app"><p class="msg" id="msg">Loading the replay…</p></div>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+{
+const COLOURS=['#2ECC71','#F1C40F','#3B82F6','#E91E63','#FF5722','#009688'];// logger buttons first
+const DRIFT_KMH=6,MIN_DRIFT_S=180,GAP_S=300;
+const PACE={d:.16/60,m:.035/60,g:.002/60};// screen seconds per session second
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---- Reading the link (layout: app/lib/core/replay_link.dart) ----
+async function decode(hash){
+ let b=hash.replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';
+ const bin=Uint8Array.from(atob(b),c=>c.charCodeAt(0));
+ const st=new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+ const d=new Uint8Array(await new Response(st).arrayBuffer());let i=0;
+ const uint=()=>{let v=0,m=1;for(;;){const x=d[i++];if(x===undefined)throw Error('short');v+=(x&127)*m;if(x<128)return v;m*=128}};
+ const sint=()=>{const u=uint();return u%2?-(u+1)/2:u/2};
+ const ver=d[i++];if(ver!==1)throw Error('This replay was made by a newer app.');
+ const start=uint(),off=sint(),A=[];for(let n=uint();n>0;n--){const l=uint();A.push(new TextDecoder().decode(d.subarray(i,i+l)));i+=l}
+ const P=[];let t=start,la=0,lo=0;for(let n=uint();n>0;n--){t+=sint();la+=sint();lo+=sint();P.push({t:t-start,lat:la/1e5,lon:lo/1e5})}
+ const C=[];let ct=start;for(let n=uint();n>0;n--){const w=uint();ct+=sint();C.push({w,t:ct-start})}
+ return{start,off,A,P,C}}
+
+// ---- Working out drifts from speed ----
+function prepare(R){
+ const P=R.P,n=P.length;
+ const dist=(a,b)=>{const r=6371e3,f=Math.PI/180,dl=(b.lat-a.lat)*f,dn=(b.lon-a.lon)*f;const h=Math.sin(dl/2)**2+Math.cos(a.lat*f)*Math.cos(b.lat*f)*Math.sin(dn/2)**2;return 2*r*Math.asin(Math.sqrt(h))};
+ // speed over about a minute either side, so GPS wobble while drifting doesn't read as motoring
+ let lo=0,hi=0;for(let k=0;k<n;k++){while(P[lo].t<P[k].t-60)lo++;while(hi<n-1&&P[hi+1].t<=P[k].t+60)hi++;const dt=P[hi].t-P[lo].t;P[k].kmh=dt>0?dist(P[lo],P[hi])/dt*3.6:0;
+  P[k].m=k>0&&P[k].t-P[k-1].t>GAP_S?'g':P[k].kmh>DRIFT_KMH?'m':'d'}
+ // runs of slow points: long ones are drifts, short ones count as motoring
+ const D=[];for(let k=0;k<n;){if(P[k].m!=='d'){k++;continue}let j=k;while(j+1<n&&P[j+1].m==='d')j++;
+  if(P[j].t-P[k].t>=MIN_DRIFT_S){D.push({a:P[k].t,b:P[j].t});for(let q=k;q<=j;q++)P[q].d=D.length-1}else for(let q=k;q<=j;q++)P[q].m='m';k=j+1}
+ const T=Math.max(P.length?P[n-1].t:0,...R.C.map(c=>c.t),1);
+ R.C.forEach(c=>{let best=-1,bd=600;D.forEach((x,i)=>{const g=c.t<x.a?x.a-c.t:c.t>x.b?c.t-x.b:0;if(g<=bd){bd=g;best=i}});c.d=best});
+ // scale the pace so a long day still plays in about a minute and a short one isn't over in a blink
+ let raw=0;for(let k=1;k<n;k++)raw+=(P[k].t-P[k-1].t)*PACE[P[k].m];
+ const sc=raw>60?60/raw:raw<25&&raw>0?25/raw:1;
+ let km=0;for(let k=1;k<n;k++)if(P[k].m!=='g')km+=dist(P[k-1],P[k])/1000;
+ Object.assign(R,{D,T,sc,km})}
+
+function boot(R){
+ const A=R.A,N=A.length,col=w=>COLOURS[w%COLOURS.length];
+ const local=s=>new Date((R.start+s+R.off*60)*1000);
+ const fmt=s=>{const d=local(s);let h=d.getUTCHours(),m=d.getUTCMinutes();const ap=h>=12?'pm':'am';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap};
+ const day=local(0).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
+ $('app').innerHTML=`<h1>${esc(day)}</h1><p class="sub">${fmt(0)} to ${fmt(R.T)} · ${R.km.toFixed(1)} km on the water</p>
+ <div class="board">${A.map((a,w)=>`<div class="pl"><span class="tag" style="background:${col(w)}">${esc(a)}</span><span class="n" id="n${w}">0</span></div>${w===0&&N===2?'<div class="mid"><b id="lead">All square</b><span id="drift"></span></div>':''}`).join('')}</div>
+ ${N!==2?'<p class="sub" style="text-align:center;margin-top:6px"><b id="lead">All square</b> · <span id="drift"></span></p>':''}
+ <div class="fig"><div id="map"></div><canvas id="ov"></canvas><div class="chap" id="chap"></div><div class="ban" id="ban"></div>
+ <div class="spd" id="spd"></div><div class="clock" id="clock"></div><div class="end" id="end"></div></div>
+ <div class="race"><canvas id="race"></canvas></div>
+ <div class="ctl"><button class="go" id="play">Play replay</button><button id="skip">Skip to end</button></div>
+ <p class="foot">Motoring plays fast, drifts play slower, and each fish gets a moment. Where a fish shows is where the boat was when the button was pressed.</p>`;
+ const P=R.P,C=R.C,D=R.D,T=R.T;
+ // positions in screen pixels, from the map once it's there, else a plain Web Mercator fit
+ let XY=[],ov=$('ov'),og,map=null,rc=$('race'),rg;
+ const lats=P.map(p=>p.lat),lons=P.map(p=>p.lon);
+ const bb=P.length?[[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]]:[[150,-34],[151,-33]];
+ const merc=p=>[(p.lon+180)/360,(1-Math.log(Math.tan(Math.PI/4+p.lat*Math.PI/360))/Math.PI)/2];
+ function project(){const r=ov.getBoundingClientRect(),dp=devicePixelRatio||1;ov.width=r.width*dp;ov.height=r.height*dp;og=ov.getContext('2d');og.setTransform(dp,0,0,dp,0,0);
+  if(map){XY=P.map(p=>{const q=map.project([p.lon,p.lat]);return[q.x,q.y]})}
+  else{const m=P.map(merc),xs=m.map(q=>q[0]),ys=m.map(q=>q[1]);const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);const pad=40,s=Math.min((r.width-2*pad)/(x1-x0||1e-9),(r.height-2*pad)/(y1-y0||1e-9));
+   XY=m.map(q=>[r.width/2+(q[0]-(x0+x1)/2)*s,r.height/2+(q[1]-(y0+y1)/2)*s])}
+  const rr=rc.getBoundingClientRect();rc.width=rr.width*dp;rc.height=rr.height*dp;rg=rc.getContext('2d');rg.setTransform(dp,0,0,dp,0,0);draw()}
+ if(window.maplibregl&&P.length>1){try{map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/liberty',bounds:bb,fitBoundsOptions:{padding:50},interactive:false,attributionControl:{compact:true}});
+  map.on('load',project);map.on('resize',project);map.on('error',()=>{})}catch(e){map=null}}
+ const idx=t=>{let lo=0,hi=P.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(P[m].t<=t)lo=m;else hi=m-1}return lo};
+ function at(t){if(!P.length)return{x:0,y:0,m:'d',d:-1,h:0};const i=idx(t),j=Math.min(P.length-1,i+1),a=P[i],b=P[j],k=b.t>a.t?Math.min(1,Math.max(0,(t-a.t)/(b.t-a.t))):0;
+  const A1=XY[i]||[0,0],B1=XY[j]||[0,0],mode=b.m;
+  // heading from where the boat was to where it's going over a few minutes on a drift, seconds when motoring
+  const w=(b.d!==undefined&&mode==='d')?180:20,p0=XY[idx(Math.max(0,t-w))]||A1,p1=XY[idx(Math.min(T,t+w))]||B1;
+  return{x:A1[0]+(B1[0]-A1[0])*k,y:A1[1]+(B1[1]-A1[1])*k,m:mode,d:b.d===undefined?-1:b.d,h:Math.atan2(p1[1]-p0[1],p1[0]-p0[0]),still:Math.hypot(p1[0]-p0[0],p1[1]-p0[1])<3}}
+ let hd=null;function steer(b,dt){if(hd===null||dt<0){hd=b.h;return hd}if(b.still)return hd;let d=b.h-hd;d=Math.atan2(Math.sin(d),Math.cos(d));hd+=d*Math.min(1,dt*3);return hd}
+ let now=0,playing=false,hold=0,score=A.map(()=>0),ci=0,lastD=-2,last=0,leadCh=0,leader=-1,fdt=-1;
+ function draw(){if(!og)return;const g=og,W=ov.clientWidth,H=ov.clientHeight;g.clearRect(0,0,W,H);if(!map){g.fillStyle='#24424d';g.fillRect(0,0,W,H)}
+  // catch glows: a soft patch where the boat was, in the catcher's colour
+  C.forEach(c=>{if(c.t>now)return;const p=at(c.t);const r=g.createRadialGradient(p.x,p.y,0,p.x,p.y,34);r.addColorStop(0,col(c.w)+'aa');r.addColorStop(1,col(c.w)+'00');g.fillStyle=r;g.beginPath();g.arc(p.x,p.y,34,0,7);g.fill()});
+  g.lineCap=g.lineJoin='round';
+  g.beginPath();XY.forEach((q,i)=>i&&P[i].m!=='g'?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.strokeStyle='rgba(20,25,29,.18)';g.lineWidth=2;g.stroke();
+  // the route so far: one path for drifting, one for motoring, each stroked twice (outline, then white)
+  const pd=new Path2D(),pm=new Path2D();let prev='';for(let i=1;i<P.length&&P[i].t<=now;i++){const a=XY[i-1],b=XY[i],m=P[i].m;if(m==='g'){prev='';continue}const q=m==='m'?pm:pd;if(prev!==m)q.moveTo(a[0],a[1]);q.lineTo(b[0],b[1]);prev=m}
+  g.strokeStyle='rgba(20,25,29,.75)';g.lineWidth=4;g.stroke(pm);g.lineWidth=6;g.stroke(pd);
+  g.strokeStyle='rgba(248,250,252,.85)';g.lineWidth=2;g.setLineDash([6,6]);g.stroke(pm);g.setLineDash([]);g.strokeStyle='#F8FAFC';g.lineWidth=3.5;g.stroke(pd);
+  C.forEach(c=>{const age=now-c.t,life=T*.04;if(age<0||age>life)return;const p=at(c.t),k=age/life;g.strokeStyle=col(c.w);g.globalAlpha=1-k;g.lineWidth=3;for(const o of[0,.35]){g.beginPath();g.arc(p.x,p.y,8+k*60+o*40,0,7);g.stroke()}g.globalAlpha=1});
+  if(P.length){const b=at(now);g.save();g.translate(b.x,b.y);g.rotate(steer(b,fdt));fdt=-1;g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(2,3,17,7,0,0,7);g.fill();
+   g.fillStyle='#F8FAFC';g.strokeStyle='#14191D';g.lineWidth=2;g.beginPath();g.moveTo(18,0);g.quadraticCurveTo(7,-8,-14,-6.5);g.lineTo(-14,6.5);g.quadraticCurveTo(7,8,18,0);g.fill();g.stroke();
+   A.slice(0,3).forEach((a,w)=>{g.fillStyle=col(w);g.beginPath();g.arc(-2-w*6,w%2?2.5:-2.5,3,0,7);g.fill()});g.restore()}
+  drawRace()}
+ function drawRace(){if(!rg)return;const g=rg,W=rc.clientWidth,H=rc.clientHeight,pad=12,max=Math.max(3,...A.map((_,w)=>C.filter(c=>c.w===w).length));g.clearRect(0,0,W,H);
+  const X=t=>pad+(W-2*pad)*t/T,Y=n=>H-pad-(H-2*pad)*n/max;
+  D.forEach(x=>{g.fillStyle='rgba(127,211,230,.10)';g.fillRect(X(x.a),pad/2,Math.max(1,X(x.b)-X(x.a)),H-pad)});
+  A.forEach((_,w)=>{let n=0;g.beginPath();g.moveTo(X(0),Y(0));C.filter(c=>c.w===w&&c.t<=now).forEach(c=>{g.lineTo(X(c.t),Y(n));n++;g.lineTo(X(c.t),Y(n))});g.lineTo(X(now),Y(n));g.strokeStyle=col(w);g.lineWidth=3;g.stroke();g.fillStyle=col(w);g.beginPath();g.arc(X(now),Y(n),4,0,7);g.fill()});
+  g.fillStyle='rgba(248,250,252,.5)';g.fillRect(X(now)-.5,pad/2,1,H-pad);g.fillStyle='#9fb0b8';g.font='11px Inter';g.fillText('Race',pad,pad+4)}
+ const leadOf=()=>{const mx=Math.max(...score);const top=score.map((s,w)=>s===mx?w:-1).filter(w=>w>=0);return top.length>1||mx===0?-1:top[0]};
+ function tally(c){score[c.w]++;const L=leadOf();if(L!==-1&&leader!==-1&&L!==leader)leadCh++;if(L!==-1)leader=L;return L}
+ function catchHit(c){const L=tally(c),el=$('n'+c.w);el.textContent=score[c.w];el.classList.add('pop');setTimeout(()=>el.classList.remove('pop'),180);
+  const ban=$('ban');ban.style.background=col(c.w);ban.textContent=`${A[c.w]} +1  ·  ${score.join('–')}`;ban.classList.add('on');setTimeout(()=>ban.classList.remove('on'),1100);
+  $('lead').textContent=L<0?'All square':A[L]+' leads';hold=1.2;if(navigator.vibrate)navigator.vibrate(30)}
+ function ui(){const b=at(now);$('clock').textContent=fmt(now);$('spd').textContent=now>=T?'Finished':b.m==='d'&&b.d>=0?'Drifting':'Motoring ▸▸';
+  if(b.d!==lastD&&b.d>=0){lastD=b.d;$('drift').textContent=`Drift ${b.d+1} of ${D.length}`;const ch=$('chap');ch.textContent=`Drift ${b.d+1}`;ch.style.opacity=1;clearTimeout(ui.t);ui.t=setTimeout(()=>ch.style.opacity=0,1800)}
+  if(now>=T)$('drift').textContent='Back at the ramp'}
+ function endCard(){const L=leadOf(),mx=Math.max(...score),tied=score.filter(s=>s===mx).length>1&&mx>0;
+  const per=D.map((_,i)=>A.map((_,w)=>C.filter(c=>c.d===i&&c.w===w).length));
+  const tot=per.map(p=>p.reduce((a,b)=>a+b,0)),hot=tot.length?tot.indexOf(Math.max(...tot)):-1;
+  const aw=[];if(mx>0)score.forEach((s,w)=>{if(s===mx)aw.push(`Session winner · ${A[w]}`)});per.forEach(p=>p.forEach((n,w)=>{if(n>=3)aw.push(`Hot spot · ${A[w]}`)}));
+  const loose=C.filter(c=>c.d<0).length;
+  $('end').innerHTML=`<h2>${mx===0?'No fish today':tied?'A draw':esc(A[L])+' takes it'}</h2><div class="sc">${score.map((s,w)=>`<span style="color:${col(w)}">${s}</span>`).join(' – ')}</div>
+  <div class="rows">${per.map((p,i)=>`<div><span>Drift ${i+1}${i===hot&&tot[i]>0?'<b class="hot">hot drift</b>':''}</span><span>${p.join(' – ')}</span></div>`).join('')}${loose?`<div><span>Between drifts</span><span>${A.map((_,w)=>C.filter(c=>c.d<0&&c.w===w).length).join(' – ')}</span></div>`:''}<div><span>Lead changes</span><span>${leadCh}</span></div></div>
+  <div class="aw">${aw.map(a=>`<span>${esc(a)}</span>`).join('')}</div><button class="go" id="again">Watch again</button>`;
+  $('end').classList.add('on');$('again').onclick=()=>{reset();start()}}
+ function frame(ts){if(!playing)return;const dt=Math.min(.25,(ts-last)/1000);last=ts;
+  if(hold>0)hold-=dt;else{const b=at(now);now+=dt/(PACE[b.m==='d'&&b.d<0?'m':b.m]*R.sc);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci++])}}
+  if(now>=T){now=T;playing=false;draw();ui();endCard();const L=leadOf();$('lead').textContent=L<0?'All square':A[L]+' wins';$('play').textContent='Watch again';return}
+  fdt=dt;draw();ui();requestAnimationFrame(frame)}
+ function reset(){now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;hd=null;A.forEach((_,w)=>$('n'+w).textContent='0');$('lead').textContent='All square';$('drift').textContent='Leaving the ramp';$('end').classList.remove('on')}
+ function start(){playing=true;$('play').textContent='Pause';last=performance.now();requestAnimationFrame(frame)}
+ $('play').onclick=()=>{if(playing){playing=false;$('play').textContent='Play';return}if(now>=T)reset();start()};
+ $('skip').onclick=()=>{playing=false;reset();C.forEach(tally);ci=C.length;now=T;A.forEach((_,w)=>$('n'+w).textContent=score[w]);const L=leadOf();$('lead').textContent=L<0?'All square':A[L]+' wins';draw();ui();endCard();$('play').textContent='Watch again'};
+ reset();$('clock').textContent=fmt(0);$('spd').textContent='Ready';
+ new ResizeObserver(project).observe(ov);document.fonts&&document.fonts.ready.then(draw)}
+
+(async()=>{const h=location.hash.slice(1);
+ if(!h){$('msg').textContent='This page plays a fishing session from a link made in the Catch Log app. This link has no session in it.';return}
+ if(typeof DecompressionStream==='undefined'){$('msg').textContent='This browser is too old to play the replay. Try updating Safari or Chrome.';return}
+ try{const R=await decode(h);prepare(R);boot(R)}catch(e){$('msg').textContent='This replay link looks cut off or damaged. Ask for it to be sent again. ('+e.message+')'}})();
+}
+</script></body></html>

@@ -18,13 +18,11 @@
 
 namespace tracklog {
 
-static_assert(MAX_HDOP == movemeter::kMaxHdop, "the GPS filter and the movement rule must agree");
+static_assert(MAX_HDOP == movemeter::kMaxHdop, "\"good fix\" and the movement rule must agree");
 
-// The log rule runs the movement rule over every good fix (not just the logged
-// ones) to decide whether we're moving.
+// The movement rule over every fix, only for lastMoveMs() (auto-off at home).
+// It doesn't decide what gets logged: every fix is.
 static movemeter::Meter s_detector;
-static bool s_haveLogged = false;  // a point logged since boot
-static uint32_t s_lastLogMs = 0;
 static bool s_haveMove = false;
 static uint32_t s_lastMoveMs = 0;
 
@@ -127,23 +125,14 @@ void begin(const char* mode) {
   writeEvent(0, millis(), "boot", -1, nullptr, -1, detail);
 }
 
-// The log rule (docs/metrics.md, "Logging"). Called for every good fix.
-static bool shouldLog(const GoodFix& fix, uint32_t nowMs) {
-  bool moved = s_detector.add(fix.utc, fix.lat, fix.lng, fix.hdop) > 0;
-  if (moved) {
+// Every fix is logged exactly as the GPS sent it, whatever its HDOP
+// (docs/metrics.md, "Logging"). Noise is left to the rules that read the track.
+void onLocation(const GoodFix& fix, uint32_t nowMs) {
+  if (!fix.valid || fix.utc == 0) return;  // track points always have a time
+  if (s_detector.add(fix.utc, fix.lat, fix.lng, fix.hdop) > 0) {
     s_haveMove = true;
     s_lastMoveMs = nowMs;
   }
-  if (!s_haveLogged || moved) return true;  // first point since boot, or a move
-  uint32_t dt = nowMs - s_lastLogMs;
-  bool moving = s_haveMove && nowMs - s_lastMoveMs < LOG_MOVING_HOLD_MS;
-  if (moving && dt >= LOG_MIN_INTERVAL_MS) return true;
-  return dt >= LOG_STATIONARY_INTERVAL_MS;
-}
-
-void onLocation(const GoodFix& fix, uint32_t nowMs) {
-  if (!fix.valid || fix.utc == 0) return;  // track points always have a time
-  if (!shouldLog(fix, nowMs)) return;
 
   // time_utc,lat,lon,alt_m,speed_kmh,course_deg,hdop,sats_tracked,sats_visible,fix_quality,fix_mode
   char row[LOG_ROW_MAX];
@@ -194,8 +183,6 @@ void onLocation(const GoodFix& fix, uint32_t nowMs) {
     writeEvent(fix.utc, nowMs, "base", -1, nullptr, -1, detail);
     Serial.printf("[trip] base: %s\n", detail);
   }
-  s_haveLogged = true;
-  s_lastLogMs = nowMs;
 }
 
 bool logCatch(int button, uint32_t nowMs) {

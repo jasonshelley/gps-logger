@@ -10,6 +10,8 @@ import 'package:share_plus/share_plus.dart';
 
 import '../core/astro.dart';
 import '../core/gpx.dart';
+import '../core/replay_link.dart';
+import '../core/replay_share.dart';
 import '../data/repository.dart';
 import '../main.dart';
 import 'catch_card.dart';
@@ -226,6 +228,36 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     );
   }
 
+  /// Shares a link that plays this session in any phone's browser, so
+  /// anglers without the app (Matt, on an iPhone) can watch it
+  /// (web/replay/index.html, docs/replay.md).
+  Future<void> _sendReplay() async {
+    final d = _data!;
+    var link = replayLinkWithin(
+      points: d.points,
+      catches: [for (final c in d.catches) c.event],
+      anglers: tripAnglers(d.trip.stats.catchesByAngler),
+      maxLength: shortenerMaxLength,
+    );
+    final local = Fmt.local(d.trip.stats.startMs);
+    // A short is.gd link; if that fails (no signal, too long), the long link
+    // that carries the session itself still works.
+    try {
+      link = await shortenLink(link);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sending the long link instead. $e')));
+      }
+    }
+    if (!mounted) return;
+    await SharePlus.instance.share(
+      ShareParams(
+        text: 'Replay of ${Fmt.dayLong(local)}: $link',
+        subject: 'Fishing replay, ${Fmt.dayLong(local)}',
+      ),
+    );
+  }
+
   void _focusCatch(StoredCatch c) {
     HapticFeedback.selectionClick();
     if (_sheet.isAttached) {
@@ -301,6 +333,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                     tooltip: 'Fit route',
                     onTap: () => _mapKey.currentState?.fitRoute(),
                   ),
+                  const SizedBox(width: 8),
+                  _RoundButton(icon: Icons.send_rounded, tooltip: 'Send replay', onTap: _sendReplay),
                   const SizedBox(width: 8),
                   _RoundButton(icon: Icons.ios_share_rounded, tooltip: 'Share GPX', onTap: _shareGpx),
                 ],
@@ -669,6 +703,13 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       padding: EdgeInsets.fromLTRB(16, 24, 16, 24 + MediaQuery.paddingOf(context).bottom),
       child: Column(
         children: [
+          FilledButton.icon(
+            onPressed: _sendReplay,
+            icon: const Icon(Icons.send_rounded),
+            label: const Text('Send replay'),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          ),
+          const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: _shareGpx,
             icon: const Icon(Icons.ios_share_rounded),
