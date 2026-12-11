@@ -10,12 +10,11 @@ import 'log_csv.dart';
 /// nothing about the session reaches the host: browsers never send the part
 /// after '#'.
 ///
-/// Release builds set REPLAY_PAGE_URL to the page at the commit they were
-/// built from (.github/workflows/build.yml), so a link sent from a build keeps
-/// playing with the page that build knew, whatever changes later.
+/// Served by GitHub Pages from this repo (turned on 2026-12-11). A build can
+/// point elsewhere with --dart-define=REPLAY_PAGE_URL=...
 const String replayPageUrl = String.fromEnvironment(
   'REPLAY_PAGE_URL',
-  defaultValue: 'https://raw.githack.com/jasonshelley/gps-logger/main/web/replay/index.html',
+  defaultValue: 'https://jasonshelley.github.io/gps-logger/web/replay/',
 );
 
 /// Format version, the first byte before compression. web/replay/index.html

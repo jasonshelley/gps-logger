@@ -34,4 +34,4 @@ A made-up five-hour session at one fix a second (18,141 fixes) becomes 1,779 poi
 
 ## Hosting
 
-The page is served from this repo by githack. Release builds point at the page as it is at their own commit, at `rawcdn.githack.com/<repo>/<sha>/web/replay/index.html`, set with `--dart-define=REPLAY_PAGE_URL` in `.github/workflows/build.yml`. So a link keeps playing the page its build knew, whatever changes later. Local builds point at `main` through `raw.githack.com`. GitHub Pages would give a neater address, but it needs turning on in the repo's settings.
+GitHub Pages serves the repo, and links go to `https://jasonshelley.github.io/gps-logger/web/replay/`. Jason turned Pages on on 2026-12-11, from a branch at `/` (root). `.nojekyll` makes Pages serve files as they are. Pages was first set to this PR's branch, and should move to `main` once the work merges. Links stay the same, because the page reads everything from the link. githack was tried first, but it now puts a warning page in front, and tapping through that lost the replay. `--dart-define=REPLAY_PAGE_URL=...` points a build at another copy.

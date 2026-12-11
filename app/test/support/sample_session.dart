@@ -8,12 +8,13 @@ import 'package:catch_log/core/log_csv.dart';
 (List<TrackPoint>, List<CatchEvent>) sampleSession() {
   final rnd = math.Random(7);
   final start = DateTime.utc(2026, 12, 12, 19, 5); // 6:05 am AEDT
-  // Sydenham Inlet, metres east/north of a point near the boat ramp.
-  const lat0 = -37.7935, lon0 = 148.9105;
+  // Sydenham Inlet, metres east/north of the middle of the main basin. Every
+  // leg was checked to stay 70 m inside the OpenStreetMap shoreline.
+  const lat0 = -37.765, lon0 = 148.98;
   final mPerLon = 111320 * math.cos(lat0 * math.pi / 180);
   final pts = <TrackPoint>[];
   var t = start;
-  var x = 0.0, y = 0.0;
+  var x = -2400.0, y = -950.0; // the western end, where the river comes in
   void fix() {
     pts.add(TrackPoint(
       time: t,
@@ -49,22 +50,26 @@ import 'package:catch_log/core/log_csv.dart';
   void c(String who, int minutesIn) => catches.add(CatchEvent(angler: who, time: start.add(Duration(minutes: minutesIn))));
 
   const drifts = [
-    // east, north (m), drift (m), minutes
-    (900.0, 1800.0, 350.0, -300.0, 45),
-    (3600.0, 3900.0, 500.0, 120.0, 50),
-    (4100.0, 2000.0, -200.0, -400.0, 40),
-    (500.0, 3200.0, 450.0, -150.0, 55),
-    (2300.0, 4300.0, 300.0, -120.0, 35),
-    (1200.0, 1500.0, 250.0, -280.0, 40),
+    // east, north (m), drift (m), minutes, motor via (m) on the way there
+    (-1800.0, -500.0, 300.0, -150.0, 45, <(double, double)>[]),
+    (500.0, 1700.0, 250.0, -200.0, 50, <(double, double)>[]),
+    (1700.0, 500.0, -150.0, -350.0, 40, [(700.0, 450.0)]),
+    (-1900.0, 0.0, 400.0, -150.0, 55, <(double, double)>[]),
+    (200.0, 900.0, 250.0, -120.0, 35, <(double, double)>[]),
+    (-800.0, -700.0, 250.0, -200.0, 40, <(double, double)>[]),
   ];
   fix();
   final at = <int>[];
-  for (final (ex, ny, dx, dy, mins) in drifts) {
+  for (final (ex, ny, dx, dy, mins, via) in drifts) {
+    for (final (vx, vy) in via) {
+      motorTo(vx, vy);
+    }
     motorTo(ex, ny);
     at.add(t.difference(start).inMinutes);
     drift(dx, dy, mins);
   }
-  motorTo(0, 0);
+  motorTo(-1400, -500);
+  motorTo(-2400, -950);
   // Drift starts (minutes in) set where each fish lands.
   c('Matt', at[0] + 22);
   c('Jase', at[1] + 10);
