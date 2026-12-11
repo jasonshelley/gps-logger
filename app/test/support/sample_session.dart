@@ -49,14 +49,16 @@ import 'package:catch_log/core/log_csv.dart';
   final catches = <CatchEvent>[];
   void c(String who, int minutesIn) => catches.add(CatchEvent(angler: who, time: start.add(Duration(minutes: minutesIn))));
 
+  // A north-easterly all day: every drift runs the same way, south-west
+  // with the wind, and only its length changes.
   const drifts = [
     // east, north (m), drift (m), minutes, motor via (m) on the way there
-    (-1800.0, -500.0, 300.0, -150.0, 45, <(double, double)>[]),
-    (500.0, 1700.0, 250.0, -200.0, 50, <(double, double)>[]),
-    (1700.0, 500.0, -150.0, -350.0, 40, [(700.0, 450.0)]),
-    (-1900.0, 0.0, 400.0, -150.0, 55, <(double, double)>[]),
-    (200.0, 900.0, 250.0, -120.0, 35, <(double, double)>[]),
-    (-800.0, -700.0, 250.0, -200.0, 40, <(double, double)>[]),
+    (-1500.0, -350.0, -264.0, -198.0, 45, <(double, double)>[]),
+    (800.0, 1650.0, -296.0, -222.0, 50, [(-300.0, 300.0)]),
+    (1700.0, 500.0, -240.0, -180.0, 40, [(700.0, 450.0)]),
+    (-1500.0, 150.0, -320.0, -240.0, 55, <(double, double)>[]),
+    (500.0, 1000.0, -208.0, -156.0, 35, [(-400.0, 300.0)]),
+    (-500.0, -550.0, -240.0, -180.0, 40, <(double, double)>[]),
   ];
   fix();
   final at = <int>[];
