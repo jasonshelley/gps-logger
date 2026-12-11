@@ -181,7 +181,11 @@ jobs:
           [ -n "$CATCHLOG_KEY_PASSWORD" ] || unset CATCHLOG_KEY_PASSWORD
           # arm64 only: nearly every Android phone is 64-bit ARM, and it makes
           # the APK about 52 MB instead of 88 MB to download on the boat.
+          # The replay links the app sends open web/replay/index.html as it is
+          # at this commit, so a link keeps playing whatever changes later
+          # (docs/replay.md).
           flutter build apk --release --target-platform android-arm64 \
+            --dart-define=REPLAY_PAGE_URL="https://rawcdn.githack.com/${{ github.repository }}/${{ github.event.pull_request.head.sha || github.sha }}/web/replay/index.html" \
             --build-name="${{ steps.version.outputs.name }}" \
             --build-number="${{ steps.version.outputs.number }}"
           mkdir -p ../out

@@ -179,6 +179,8 @@ The top of the home screen works like a car's trip meter. It shows catches per a
 - **Catch pins:** circles in each angler's colour: Jase orange, Matt fuchsia. Tapping a pin scrolls the sheet to that catch.
 - **Replay:** a layer filter (`t <= now`) reveals the route and the pins as time passes, over a faded copy of the whole route. A boat marker moves along the route, interpolated between points. Each frame changes only filters and one point, so no route geometry is re-sent. Playback speed defaults to about 40 s for the whole trip and can be changed from 30× to 1200×. A banner and a haptic tap mark each catch.
 
+- **Send replay:** shares a link that plays the session in any browser, for anglers without the app. See [replay.md](replay.md).
+
 ### Photos
 
 Photos need `READ_MEDIA_IMAGES`, or the user-selected subset on Android 14+. The trip screen explains why before it asks. Photos stay on the phone, and only their timestamps are read.

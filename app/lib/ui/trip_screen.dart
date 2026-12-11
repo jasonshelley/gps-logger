@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../core/astro.dart';
 import '../core/gpx.dart';
+import '../core/replay_link.dart';
 import '../data/repository.dart';
 import '../main.dart';
 import 'catch_card.dart';
@@ -226,6 +227,25 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     );
   }
 
+  /// Shares a link that plays this session in any phone's browser, so
+  /// anglers without the app (Matt, on an iPhone) can watch it
+  /// (web/replay/index.html, docs/replay.md).
+  Future<void> _sendReplay() async {
+    final d = _data!;
+    final session = replaySessionFrom(
+      points: d.points,
+      catches: [for (final c in d.catches) c.event],
+      anglers: tripAnglers(d.trip.stats.catchesByAngler),
+    );
+    final local = Fmt.local(d.trip.stats.startMs);
+    await SharePlus.instance.share(
+      ShareParams(
+        text: 'Replay of ${Fmt.dayLong(local)}: ${replayLink(session)}',
+        subject: 'Fishing replay, ${Fmt.dayLong(local)}',
+      ),
+    );
+  }
+
   void _focusCatch(StoredCatch c) {
     HapticFeedback.selectionClick();
     if (_sheet.isAttached) {
@@ -301,6 +321,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                     tooltip: 'Fit route',
                     onTap: () => _mapKey.currentState?.fitRoute(),
                   ),
+                  const SizedBox(width: 8),
+                  _RoundButton(icon: Icons.send_rounded, tooltip: 'Send replay', onTap: _sendReplay),
                   const SizedBox(width: 8),
                   _RoundButton(icon: Icons.ios_share_rounded, tooltip: 'Share GPX', onTap: _shareGpx),
                 ],
@@ -669,6 +691,13 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       padding: EdgeInsets.fromLTRB(16, 24, 16, 24 + MediaQuery.paddingOf(context).bottom),
       child: Column(
         children: [
+          FilledButton.icon(
+            onPressed: _sendReplay,
+            icon: const Icon(Icons.send_rounded),
+            label: const Text('Send replay'),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          ),
+          const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: _shareGpx,
             icon: const Icon(Icons.ios_share_rounded),
