@@ -140,8 +140,10 @@ function boot(R){
   C.forEach(c=>{if(c.t>now)return;const p=at(c.t);const r=g.createRadialGradient(p.x,p.y,0,p.x,p.y,34);r.addColorStop(0,col(c.w)+'aa');r.addColorStop(1,col(c.w)+'00');g.fillStyle=r;g.beginPath();g.arc(p.x,p.y,34,0,7);g.fill()});
   g.lineCap=g.lineJoin='round';
   g.beginPath();XY.forEach((q,i)=>i&&P[i].m!=='g'?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.strokeStyle='rgba(20,25,29,.18)';g.lineWidth=2;g.stroke();
-  for(const pass of[0,1]){for(let i=1;i<P.length&&P[i].t<=now;i++){const a=XY[i-1],b=XY[i],m=P[i].m;if(m==='g')continue;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);
-   if(pass===0){g.strokeStyle='rgba(20,25,29,.75)';g.lineWidth=m==='m'?4:6;g.setLineDash([])}else{g.strokeStyle=m==='m'?'rgba(248,250,252,.85)':'#F8FAFC';g.lineWidth=m==='m'?2:3.5;g.setLineDash(m==='m'?[6,6]:[])}g.stroke()}}g.setLineDash([]);
+  // the route so far: one path for drifting, one for motoring, each stroked twice (outline, then white)
+  const pd=new Path2D(),pm=new Path2D();let prev='';for(let i=1;i<P.length&&P[i].t<=now;i++){const a=XY[i-1],b=XY[i],m=P[i].m;if(m==='g'){prev='';continue}const q=m==='m'?pm:pd;if(prev!==m)q.moveTo(a[0],a[1]);q.lineTo(b[0],b[1]);prev=m}
+  g.strokeStyle='rgba(20,25,29,.75)';g.lineWidth=4;g.stroke(pm);g.lineWidth=6;g.stroke(pd);
+  g.strokeStyle='rgba(248,250,252,.85)';g.lineWidth=2;g.setLineDash([6,6]);g.stroke(pm);g.setLineDash([]);g.strokeStyle='#F8FAFC';g.lineWidth=3.5;g.stroke(pd);
   C.forEach(c=>{const age=now-c.t,life=T*.04;if(age<0||age>life)return;const p=at(c.t),k=age/life;g.strokeStyle=col(c.w);g.globalAlpha=1-k;g.lineWidth=3;for(const o of[0,.35]){g.beginPath();g.arc(p.x,p.y,8+k*60+o*40,0,7);g.stroke()}g.globalAlpha=1});
   if(P.length){const b=at(now);g.save();g.translate(b.x,b.y);g.rotate(steer(b,fdt));fdt=-1;g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(2,3,17,7,0,0,7);g.fill();
    g.fillStyle='#F8FAFC';g.strokeStyle='#14191D';g.lineWidth=2;g.beginPath();g.moveTo(18,0);g.quadraticCurveTo(7,-8,-14,-6.5);g.lineTo(-14,6.5);g.quadraticCurveTo(7,8,18,0);g.fill();g.stroke();
@@ -169,7 +171,7 @@ function boot(R){
   <div class="rows">${per.map((p,i)=>`<div><span>Drift ${i+1}${i===hot&&tot[i]>0?'<b class="hot">hot drift</b>':''}</span><span>${p.join(' – ')}</span></div>`).join('')}${loose?`<div><span>Between drifts</span><span>${A.map((_,w)=>C.filter(c=>c.d<0&&c.w===w).length).join(' – ')}</span></div>`:''}<div><span>Lead changes</span><span>${leadCh}</span></div></div>
   <div class="aw">${aw.map(a=>`<span>${esc(a)}</span>`).join('')}</div><button class="go" id="again">Watch again</button>`;
   $('end').classList.add('on');$('again').onclick=()=>{reset();start()}}
- function frame(ts){if(!playing)return;const dt=Math.min(.05,(ts-last)/1000);last=ts;
+ function frame(ts){if(!playing)return;const dt=Math.min(.25,(ts-last)/1000);last=ts;
   if(hold>0)hold-=dt;else{const b=at(now);now+=dt/(PACE[b.m==='d'&&b.d<0?'m':b.m]*R.sc);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci++])}}
   if(now>=T){now=T;playing=false;draw();ui();endCard();const L=leadOf();$('lead').textContent=L<0?'All square':A[L]+' wins';$('play').textContent='Watch again';return}
   fdt=dt;draw();ui();requestAnimationFrame(frame)}
