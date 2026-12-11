@@ -233,23 +233,20 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   /// (web/replay/index.html, docs/replay.md).
   Future<void> _sendReplay() async {
     final d = _data!;
-    final session = replaySessionFrom(
+    var link = replayLinkWithin(
       points: d.points,
       catches: [for (final c in d.catches) c.event],
       anglers: tripAnglers(d.trip.stats.catchesByAngler),
+      maxLength: shortenerMaxLength,
     );
     final local = Fmt.local(d.trip.stats.startMs);
-    // A short link when a token is set (a secret gist), else the long link
-    // that carries the session itself.
-    var link = replayLink(session);
-    final token = await AppScope.of(context).repo.replayToken();
-    if (token != null) {
-      try {
-        link = await shortReplayLink(session, token, title: Fmt.dayLong(local));
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sending the long link instead. $e')));
-        }
+    // A short is.gd link; if that fails (no signal, too long), the long link
+    // that carries the session itself still works.
+    try {
+      link = await shortenLink(link);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sending the long link instead. $e')));
       }
     }
     if (!mounted) return;

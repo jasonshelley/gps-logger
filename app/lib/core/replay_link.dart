@@ -72,6 +72,8 @@ ReplaySession replaySessionFrom({
   required List<TrackPoint> points,
   required List<CatchEvent> catches,
   required List<String> anglers,
+  double minMetres = 10,
+  Duration maxGap = const Duration(seconds: 30),
 }) {
   final names = [...anglers];
   for (final c in catches) {
@@ -81,7 +83,7 @@ ReplaySession replaySessionFrom({
     for (final c in catches)
       if (c.time != null) ReplayCatch(names.indexOf(c.angler), c.time!.toUtc()),
   ]..sort((a, b) => a.time.compareTo(b.time));
-  final thin = thinTrack(points);
+  final thin = thinTrack(points, minMetres: minMetres, maxGap: maxGap);
   final start = thin.isNotEmpty ? thin.first.time : (timed.isNotEmpty ? timed.first.time : DateTime.now().toUtc());
   return ReplaySession(
     start: start.toUtc(),
@@ -214,4 +216,24 @@ class _Reader {
     _i += n;
     return s;
   }
+}
+
+/// The link for this trip, thinned harder (10 m/30 s, doubling up to
+/// 160 m/8 min) until it's no longer than [maxLength], so a long day still
+/// fits the shortener. Returns the coarsest try if none fits.
+String replayLinkWithin({
+  required List<TrackPoint> points,
+  required List<CatchEvent> catches,
+  required List<String> anglers,
+  required int maxLength,
+  String base = replayPageUrl,
+}) {
+  var link = '';
+  for (final k in const [1, 2, 4, 8, 16]) {
+    final s = replaySessionFrom(
+        points: points, catches: catches, anglers: anglers, minMetres: 10.0 * k, maxGap: Duration(seconds: 30 * k));
+    link = replayLink(s, base: base);
+    if (link.length <= maxLength) break;
+  }
+  return link;
 }

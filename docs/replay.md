@@ -34,9 +34,7 @@ A made-up five-hour session at one fix a second (18,141 fixes) becomes 1,779 poi
 
 ## Short links
 
-The long link is about 4,000 characters, which looks like gibberish in a message (Jason, 2026-12-11). With a GitHub token in Settings > Short replay links, Send replay stores the packed session as a **secret gist** on Jason's account and sends `https://jasonshelley.github.io/gps-logger/r/#g.<gist id>` instead (`app/lib/core/replay_share.dart`). The token is a fine-grained one with only Gists set to read and write, and it's kept in the app's settings table (Start fresh keeps it). `r/index.html` forwards to the player with the same `#`. The player fetches `api.github.com/gists/<id>` and reads `replay.txt`, which holds the same text as the long link's `#` part.
-
-A secret gist isn't listed or searchable, but anyone with its id can open it, the same as with the long link. Deleting the gist on GitHub kills that link. GitHub allows 60 unauthenticated gist reads an hour per viewer's IP address, which is plenty for watching a replay. If there's no token, or GitHub refuses, the app sends the long link and says why.
+The long link is about 3,600 characters, which looks like gibberish in a message. So Send replay runs it through the [is.gd](https://is.gd) shortener and sends something like `https://is.gd/i18KBy` (`app/lib/core/replay_share.dart`). That needs no account or setup. Jason chose it on 2026-12-11 and doesn't mind is.gd holding a copy of the session. A secret gist was also built, but it needed a GitHub token, and it was dropped. is.gd takes links up to 5,000 characters, so a longer day is thinned harder (20 m/60 s, doubling up to 160 m/8 min) until it fits. With no signal, a longer session or an is.gd error, the app sends the long link and says why. On 2026-12-11 a 3,641-character sample link went through is.gd and opened the replay with the `#` intact.
 
 ## Hosting
 

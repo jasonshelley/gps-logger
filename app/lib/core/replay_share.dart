@@ -2,16 +2,12 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import 'replay_link.dart';
-
-/// Short replay links (docs/replay.md): the packed session goes into a secret
-/// gist on Jason's GitHub account, and the link carries only the gist's id
-/// after '#g.'. Secret gists aren't listed or searchable; anyone with the id
-/// can open one, the same as anyone with the long link.
-const String shortReplayBase = 'https://jasonshelley.github.io/gps-logger/r/';
-
-/// The file name inside the gist; web/replay/index.html reads the same one.
-const String replayGistFile = 'replay.txt';
+/// Short replay links (docs/replay.md): the long link, which carries the
+/// whole session after '#', goes through the is.gd shortener, so Matt gets
+/// something like is.gd/i18KBy. Jason chose this on 2026-12-11 over a gist
+/// (which needed a GitHub token): he doesn't mind is.gd holding a copy.
+/// is.gd takes links up to 5,000 characters, and a five-hour day is about 3,600.
+const int shortenerMaxLength = 5000;
 
 class ReplayShareException implements Exception {
   ReplayShareException(this.message);
@@ -20,39 +16,21 @@ class ReplayShareException implements Exception {
   String toString() => message;
 }
 
-/// Stores [session] as a secret gist and returns the short link.
-Future<String> shortReplayLink(ReplaySession session, String token, {http.Client? client, String title = 'Fishing replay'}) async {
+/// The short form of [longLink] from is.gd.
+Future<String> shortenLink(String longLink, {http.Client? client}) async {
+  if (longLink.length > shortenerMaxLength) {
+    throw ReplayShareException('This session is too long to shorten.');
+  }
   final c = client ?? http.Client();
   try {
     final res = await c
-        .post(
-          Uri.parse('https://api.github.com/gists'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Accept': 'application/vnd.github+json',
-            'X-GitHub-Api-Version': '2022-11-28',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({
-            'description': 'Catch Log: $title',
-            'public': false,
-            'files': {
-              replayGistFile: {'content': encodeReplay(session)},
-            },
-          }),
-        )
-        .timeout(const Duration(seconds: 20));
-    if (res.statusCode == 401 || res.statusCode == 403) {
-      throw ReplayShareException("GitHub didn't accept the token for short links. Check it in Settings.");
-    }
-    if (res.statusCode != 201) {
-      throw ReplayShareException("GitHub couldn't store the replay (${res.statusCode}).");
-    }
-    final id = (jsonDecode(res.body) as Map<String, dynamic>)['id'] as String?;
-    if (id == null || !RegExp(r'^[0-9a-f]+$').hasMatch(id)) {
-      throw ReplayShareException('GitHub gave back an unexpected answer.');
-    }
-    return '$shortReplayBase#g.$id';
+        .get(Uri.https('is.gd', '/create.php', {'format': 'json', 'url': longLink}))
+        .timeout(const Duration(seconds: 15));
+    final body = res.statusCode == 200 ? jsonDecode(res.body) : null;
+    final short = body is Map ? body['shorturl'] : null;
+    if (short is String && short.startsWith('https://is.gd/')) return short;
+    final why = body is Map ? body['errormessage'] : null;
+    throw ReplayShareException(why is String ? "is.gd couldn't shorten it: $why" : "is.gd couldn't shorten it (${res.statusCode}).");
   } finally {
     if (client == null) c.close();
   }
