@@ -1,6 +1,6 @@
 # Movement and trip metrics
 
-This is the definition of **distance moved** and **time on the water**. The logger uses it for the trip meter, today's distance and the log rule. The phone app must use it too, so that both show the same numbers for the same log rows.
+This is the definition of **distance moved** and **time on the water**. The logger uses it for the trip meter, today's distance, leaving home and the auto-off at home. It doesn't decide what gets logged: every fix is (see [Logging](#logging)). The phone app must use it too, so that both show the same numbers for the same log rows.
 
 - Firmware: [`src/move_meter.cpp`](../src/move_meter.cpp) (plain C++, shared by everything on the logger).
 - Reference implementation: [`tools/metrics.py`](../tools/metrics.py). When in doubt, it's the spec. Run it on a log file to see what the logger would show.
@@ -93,7 +93,7 @@ Keeping a running total needs only: the closed segments' total, and the current 
 | Trip meter (logger screen) | Logged track rows of the trip under way (see [Trips](#trips)) | Kept in NVS across switch-offs: the figures so far plus a fresh meter over this boot's rows. |
 | Home geofence (`src/geofence.cpp`) | Every logged track row | A separate meter that only says whether a point completed a real move, for leaving home. |
 | Today's distance (console `status`) | Today's logged track rows | A fresh meter each local day, so a move across midnight starts again in the new day. |
-| Log rule | Every good fix, about once a second | A separate meter, used only to decide what to log (below). It isn't shown anywhere. |
+| Auto-off at home | Every fix, about once a second | A separate meter that only says when the logger last moved. It isn't shown anywhere. |
 
 The app should compute its figures from the logged rows, the same way as the trip meter: one meter over the rows in time order, starting a new segment at the first row it uses.
 
@@ -116,16 +116,11 @@ What the logger's screen calls a trip, and how the app splits trips, so the two 
 
 ## Logging
 
-The logger writes a track point for a good fix (HDOP ≤ 5) when:
+The logger writes every fix the GPS sends, about one a second, exactly as it came: whatever its HDOP, moving or not. Nothing is thinned, smoothed or moved (decided 2026-12-09; before that a log rule wrote a point every 5 s while moving and one a minute otherwise, and only with HDOP ≤ 5).
 
-1. it's the first since boot, or
-2. the log rule's meter (above, fed every good fix) confirms a move on this fix, or
-3. we're **moving**, meaning the log rule's meter confirmed a move in the last 120 s, and 5 s have passed since the last logged point, or
-4. 60 s have passed since the last logged point.
+Noise, such as a logger under a roof, is left to the rules that read the track: the movement rule above, which ignores HDOP over 5 and needs a position held at least 25 m out for 30 s, and the home fence and base below. The app draws the map from the points as logged too.
 
-GPS speed isn't used. A logger sitting still, however much its position wanders, writes one point a minute, and those points don't add distance. While motoring there's a point every 5 s. A slow drift logs a point every 5 s for 2 minutes after each move, and one a minute otherwise.
-
-`config.h` has the times: `LOG_MIN_INTERVAL_MS`, `LOG_STATIONARY_INTERVAL_MS` and `LOG_MOVING_HOLD_MS`.
+The fixtures below were made with the old log rule (`tools/make_fixtures.py`), so they are thinner than a log written now.
 
 ## Results on the fixtures
 

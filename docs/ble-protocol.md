@@ -214,7 +214,7 @@ Anything else during an update gets ERROR 4 (busy), except ABORT, FW_INFO and a 
 
 The logger sends DATA notifications as fast as NimBLE has buffers, up to 16 each time through the main loop. When NimBLE runs out, `notify()` returns false and the logger tries the same chunk again on the next pass. A notification NimBLE has accepted reaches the phone in order unless the link drops, in which case the piece is sent again at the next SYNC. Nothing is acknowledged per chunk; the CRC at the end covers the piece.
 
-Expect roughly 5 to 20 KB/s, depending on the phone's connection interval. A 6-hour day on the water is about 0.4 MB of track.
+Expect roughly 5 to 20 KB/s, depending on the phone's connection interval. A 6-hour day on the water is about 1.6 MB of track (every fix, once a second), so 1.5 to 5 minutes.
 
 ## Home
 

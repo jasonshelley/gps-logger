@@ -205,11 +205,10 @@ TripStats computeTripStats(List<TrackPoint> points, List<CatchEvent> catches) {
   for (final p in points) {
     meter.addPoint(p);
   }
-  // Max speed and bounds from the route as drawn: no poor fixes, and no
-  // jitter (its speed readings are pinned to 0).
-  final track = displayTrack(points);
+  // Max speed and bounds from the points as logged. Only readings over
+  // maxPlausibleKmh are skipped, as they can't be a boat.
   double? maxSpeed;
-  for (final p in track) {
+  for (final p in points) {
     final s = p.speedKmh;
     if (s != null && s > 0 && s <= maxPlausibleKmh) maxSpeed = math.max(maxSpeed ?? 0, s);
   }
@@ -227,7 +226,7 @@ TripStats computeTripStats(List<TrackPoint> points, List<CatchEvent> catches) {
   final end = times.isEmpty ? 0 : times.reduce(math.max);
 
   final bounds = GeoBounds.of([
-    ...track.map((p) => (p.lat, p.lon)),
+    ...points.map((p) => (p.lat, p.lon)),
     ...catches.where((c) => c.hasPosition).map((c) => (c.lat!, c.lon!)),
   ]);
 
