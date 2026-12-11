@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import '../core/astro.dart';
 import '../core/gpx.dart';
 import '../core/replay_link.dart';
+import '../core/replay_share.dart';
 import '../data/repository.dart';
 import '../main.dart';
 import 'catch_card.dart';
@@ -238,9 +239,23 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       anglers: tripAnglers(d.trip.stats.catchesByAngler),
     );
     final local = Fmt.local(d.trip.stats.startMs);
+    // A short link when a token is set (a secret gist), else the long link
+    // that carries the session itself.
+    var link = replayLink(session);
+    final token = await AppScope.of(context).repo.replayToken();
+    if (token != null) {
+      try {
+        link = await shortReplayLink(session, token, title: Fmt.dayLong(local));
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sending the long link instead. $e')));
+        }
+      }
+    }
+    if (!mounted) return;
     await SharePlus.instance.share(
       ShareParams(
-        text: 'Replay of ${Fmt.dayLong(local)}: ${replayLink(session)}',
+        text: 'Replay of ${Fmt.dayLong(local)}: $link',
         subject: 'Fishing replay, ${Fmt.dayLong(local)}',
       ),
     );

@@ -29,12 +29,14 @@ class _SettingsState {
     required this.freshPending,
     required this.trips,
     required this.catches,
+    required this.replayToken,
   });
   final bool demo;
   final bool demoPending;
   final bool freshPending;
   final int trips;
   final int catches;
+  final bool replayToken;
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
@@ -60,6 +62,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       freshPending: await _repo.freshPending(),
       trips: trips.length,
       catches: (await _repo.totals()).catches,
+      replayToken: await _repo.replayToken() != null,
     );
   }
 
@@ -119,6 +122,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 enabled: !_busy,
                 onTap: () => _startFresh(s),
               ),
+              ListTile(
+                leading: const Icon(Icons.link_rounded),
+                title: const Text('Short replay links'),
+                subtitle: Text(s.replayToken ? 'On: replays go to a secret gist on GitHub' : 'Off: links carry the whole session'),
+                onTap: _editReplayToken,
+              ),
               const _Group('App'),
               if (_updater != null)
                 ListTile(
@@ -165,6 +174,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) await offerSync(context, 'This phone is clear',
         'The logger moves its old logs into an archive folder on its card at the next sync. Until then, '
         'nothing old can come back: that sync clears the logger before it sends anything.');
+  }
+
+  /// The GitHub token for short replay links (docs/replay.md).
+  Future<void> _editReplayToken() async {
+    final ctl = TextEditingController(text: await _repo.replayToken() ?? '');
+    if (!mounted) return;
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Short replay links'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('With a GitHub token, Send replay stores the session as a secret gist and sends a short link. '
+                  'Make a fine-grained token on github.com (Settings, Developer settings, Personal access tokens) '
+                  'with only the Gists permission set to Read and write, then paste it here. Leave it empty for long links.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctl,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(labelText: 'GitHub token', border: OutlineInputBorder()),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (save == true) {
+      await _repo.setReplayToken(ctl.text);
+      _reload();
+    }
   }
 
   void _showAbout() {

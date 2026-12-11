@@ -70,7 +70,16 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // ---- Reading the link (layout: app/lib/core/replay_link.dart) ----
+// A short link (#g.<id>) names a secret gist that holds the packed session.
+async function fromGist(id){
+ if(!/^[0-9a-f]{20,40}$/.test(id))throw Error('bad link');
+ const r=await fetch('https://api.github.com/gists/'+id,{headers:{Accept:'application/vnd.github+json'}});
+ if(r.status===404)throw Error('This replay has been deleted.');
+ if(!r.ok)throw Error('GitHub is busy ('+r.status+'). Try again in a minute.');
+ const f=(await r.json()).files['replay.txt'];if(!f)throw Error('no replay in it');
+ return f.truncated?await (await fetch(f.raw_url)).text():f.content}
 async function decode(hash){
+ if(hash.startsWith('g.'))hash=(await fromGist(hash.slice(2))).trim();
  let b=hash.replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';
  const bin=Uint8Array.from(atob(b),c=>c.charCodeAt(0));
  const st=new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw'));

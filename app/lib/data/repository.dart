@@ -492,6 +492,17 @@ class Repository {
     }
   }
 
+  // ---- Short replay links (docs/replay.md) ----
+
+  static const _replayTokenKey = 'replay_gist_token';
+
+  /// The GitHub token the app uses to store replays as secret gists, so the
+  /// link it sends is short. Null when none is set (links carry the session).
+  Future<String?> replayToken() => _setting(_replayTokenKey);
+
+  Future<void> setReplayToken(String? token) =>
+      _setSetting(db, _replayTokenKey, (token == null || token.trim().isEmpty) ? null : token.trim());
+
   // --- Home geofence (docs/metrics.md, "Trips") ----------------------------
   //
   // The phone owns the home; the logger gets it at the next sync and works out

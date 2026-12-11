@@ -32,6 +32,12 @@ Everything after the `#` is the session. Browsers never send that part to the se
 
 A made-up five-hour session at one fix a second (18,141 fixes) becomes 1,779 points and a 4 KB link (`app/test/replay_link_test.dart`, `test/support/sample_session.dart`).
 
+## Short links
+
+The long link is about 4,000 characters, which looks like gibberish in a message (Jason, 2026-12-11). With a GitHub token in Settings > Short replay links, Send replay stores the packed session as a **secret gist** on Jason's account and sends `https://jasonshelley.github.io/gps-logger/r/#g.<gist id>` instead (`app/lib/core/replay_share.dart`). The token is a fine-grained one with only Gists set to read and write, and it's kept in the app's settings table (Start fresh keeps it). `r/index.html` forwards to the player with the same `#`. The player fetches `api.github.com/gists/<id>` and reads `replay.txt`, which holds the same text as the long link's `#` part.
+
+A secret gist isn't listed or searchable, but anyone with its id can open it, the same as with the long link. Deleting the gist on GitHub kills that link. GitHub allows 60 unauthenticated gist reads an hour per viewer's IP address, which is plenty for watching a replay. If there's no token, or GitHub refuses, the app sends the long link and says why.
+
 ## Hosting
 
 GitHub Pages serves the repo, and links go to `https://jasonshelley.github.io/gps-logger/web/replay/`. Jason turned Pages on on 2026-12-11, from a branch at `/` (root). `.nojekyll` makes Pages serve files as they are. Pages was first set to this PR's branch, and should move to `main` once the work merges. Links stay the same, because the page reads everything from the link. githack was tried first, but it now puts a warning page in front, and tapping through that lost the replay. `--dart-define=REPLAY_PAGE_URL=...` points a build at another copy.
