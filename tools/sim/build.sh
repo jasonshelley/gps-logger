@@ -1,10 +1,10 @@
 #!/bin/sh
 # Desktop simulator of the logger screen (src/ui.cpp with stubbed modules).
 # Renders a few states of the Catches page to s1.ppm ... s6.ppm in the work dir.
-#   tools/sim/build.sh [workdir]      (needs git, gcc, g++; fetches LVGL 8.3.11)
+#   tools/sim/build.sh [workdir] [pulse]   (pulse: frames of a catch, p000.ppm ...)
 set -e
 G=$(cd "$(dirname "$0")/../.." && pwd)
-W=${1:-/tmp/logger-sim}
+W=${1:-/tmp/logger-sim}; [ $# -gt 0 ] && shift
 mkdir -p "$W/obj" "$W/inc"
 cd "$W"
 [ -d lvgl ] || git clone -q --depth 1 -b v8.3.11 https://github.com/lvgl/lvgl.git
@@ -20,4 +20,4 @@ if [ ! -f liblvgl.a ]; then
 fi
 for c in "$G"/src/*.c "$G"/src/fonts/*.c; do gcc -c -O1 $F "$c" -o "a_$(basename "$c").o"; done
 g++ -O0 -std=gnu++17 $F "$G/tools/sim/sim.cpp" "$G/tools/sim/stubs.cpp" "$G/src/ui.cpp" a_*.o liblvgl.a -o sim
-./sim
+./sim "$@"

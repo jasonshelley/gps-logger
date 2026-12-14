@@ -784,6 +784,12 @@ static const lv_color_t kLampOk = lv_color_hex(0x3CD264), kLampWait = lv_color_h
 static const int kBadge = 116, kStripH = 32;
 static const int kBadgeY[2] = {86, 213};  // badge centres, page rows (89 and 216 on the screen)
 
+// Each badge's parts, so a catch can grow and pulse it (pulseBadge).
+static lv_obj_t* s_badgePart[2][3];  // ink edge, gold ring, face
+static lv_obj_t* s_plate[2];
+static int s_pulseAngler = -1;       // the badge pulsing after a catch, or -1
+static uint32_t s_pulseStart = 0;
+static const uint32_t kPulseMs = 4000, kPulseFrameMs = 50;
 static lv_obj_t* s_stripLine;  // the GPS's colour
 static lv_obj_t* s_stripLamp;  // green on a trip, grey at home
 static lv_obj_t* s_stripTime;  // "2:14", or "AT HOME"
@@ -808,6 +814,7 @@ static lv_obj_t* makeDisc(lv_obj_t* parent, int cx, int cy, int d, lv_color_t c)
 
 static void buildScenes(int cardW, int cardH) {
   s_scene = true;
+  s_pulseAngler = -1;
   lv_obj_t* ground = makeRect(s_catchesCard, 0, 0, cardW, cardH, kGround);
   (void)ground;
   const int cx = cardW / 2;
@@ -815,9 +822,9 @@ static void buildScenes(int cardW, int cardH) {
     int cy = kBadgeY[i];
     s_halfTop[i] = i == 0 ? kHudH : (kBadgeY[0] + kBadgeY[1]) / 2;
     s_halfBottom[i] = i == 0 ? (kBadgeY[0] + kBadgeY[1]) / 2 : cardH - kStripH;
-    makeDisc(s_catchesCard, cx, cy, kBadge, kBadgeInk);
-    makeDisc(s_catchesCard, cx, cy, kBadge - 8, kBadgeGold);
-    makeDisc(s_catchesCard, cx, cy, kBadge - 24, kBadgeFace[i]);
+    s_badgePart[i][0] = makeDisc(s_catchesCard, cx, cy, kBadge, kBadgeInk);
+    s_badgePart[i][1] = makeDisc(s_catchesCard, cx, cy, kBadge - 8, kBadgeGold);
+    s_badgePart[i][2] = makeDisc(s_catchesCard, cx, cy, kBadge - 24, kBadgeFace[i]);
 
     // The count, centred on the face.
     lv_obj_t* row = lv_obj_create(s_catchesCard);
@@ -826,6 +833,7 @@ static void buildScenes(int cardW, int cardH) {
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_set_style_pad_column(row, 0, 0);
+    lv_obj_add_flag(row, LV_OBJ_FLAG_OVERFLOW_VISIBLE);  // the digits grow past it in a pulse
     int digitH = digit_big[0]->header.h;
     lv_obj_align(row, LV_ALIGN_TOP_MID, 1, cy - digitH / 2 - 4);
     s_digitRow[i] = row;
@@ -858,6 +866,7 @@ static void buildScenes(int cardW, int cardH) {
     lv_obj_set_style_max_width(l, cardW - 40, 0);
     lv_obj_center(l);
     lv_obj_align(plate, LV_ALIGN_TOP_MID, 0, cy + 37);
+    s_plate[i] = plate;
   }
 
   // The trip strip.
@@ -912,6 +921,59 @@ static void setSceneCount(int i, const char* text) {
   // Smaller digits sit a little lower, so they stay centred on the face.
   int h = set[0]->header.h;
   lv_obj_align(s_digitRow[i], LV_ALIGN_TOP_MID, 1, kBadgeY[i] - h / 2 - 4);
+}
+
+// Badge 'i' at diameter 'd' (kBadge at rest): the rings, the digits (zoomed, with
+// the gaps between them widened to match) and the name plate, all about its centre.
+static void sizeBadge(int i, int d) {
+  if (!s_scene) return;
+  const int cx = (LCD_WIDTH - 6) / 2, cy = kBadgeY[i];
+  const int inset[3] = {0, 8, 24};
+  for (int k = 0; k < 3; k++) {
+    int dk = d - inset[k] * d / kBadge;
+    lv_obj_set_size(s_badgePart[i][k], dk, dk);
+    lv_obj_set_pos(s_badgePart[i][k], cx - dk / 2, cy - dk / 2);
+  }
+  uint16_t zoom = (uint16_t)(256 * d / kBadge);
+  int digitW = lv_obj_get_self_width(s_digit[i][0]);
+  if (digitW <= 0) digitW = digit_big[0]->header.w;
+  for (int k = 0; k < kMaxDigits; k++) lv_img_set_zoom(s_digit[i][k], zoom);
+  lv_obj_set_style_pad_column(s_digitRow[i], digitW * (zoom - 256) / 256, 0);
+  lv_obj_align(s_plate[i], LV_ALIGN_TOP_MID, 0, cy + 37 * d / kBadge);
+}
+
+// The pulse after a catch: the catcher's badge swells in a quarter second, beats
+// a few times, then settles back, kPulseMs in all. Drawn while the screen is bright.
+static void pulseBadge(uint32_t nowMs) {
+  if (s_pulseAngler < 0) return;
+  uint32_t t = nowMs - s_pulseStart;
+  int i = s_pulseAngler;
+  if (t >= kPulseMs) {
+    sizeBadge(i, kBadge);
+    s_pulseAngler = -1;
+    return;
+  }
+  const int big = 146;  // nearly the page's width
+  int d;
+  if (t < 250) d = kBadge + (big - kBadge) * (int)t / 250;
+  else if (t > kPulseMs - 300) d = kBadge + (big - kBadge) * (int)(kPulseMs - t) / 300;
+  else {
+    // Beats: a quick swell and a slow ease back, every 700 ms.
+    uint32_t ph = (t - 250) % 700;
+    int beat = ph < 150 ? (int)ph * 10 / 150 : 10 - (int)(ph - 150) * 10 / 550;
+    d = big - 10 + beat;
+  }
+  sizeBadge(i, d & ~1);
+}
+
+static void startPulse(int i, uint32_t nowMs) {
+  if (s_pulseAngler >= 0 && s_pulseAngler != i) sizeBadge(s_pulseAngler, kBadge);
+  s_pulseAngler = i;
+  s_pulseStart = nowMs;
+  // In front of the other badge and the strip, under the top bar.
+  for (int k = 0; k < 3; k++) lv_obj_move_foreground(s_badgePart[i][k]);
+  lv_obj_move_foreground(s_digitRow[i]);
+  lv_obj_move_foreground(s_plate[i]);
 }
 // The catches card: one to MAX_ANGLERS anglers, each a tile filled edge to edge
 // with its button's colour and the name and count in black or white on top
@@ -2159,11 +2221,22 @@ void showCatch(int angler, bool savedOk, uint32_t nowMs) {
     if (sign) return showCatchSign(angler, false, "NOT SAVED", "That catch didn't count.\nCheck the SD card.", nowMs);
     return showBanner(angler, "CATCH!", "NOT SAVED", "", palette(LV_PALETTE_RED), nowMs);
   }
+  const int kMax = sizeof(s_bannerAwards) / sizeof(s_bannerAwards[0]);
+  int awards = demo::on() ? demo::latestCatchAwards(s_bannerAwards, kMax) : play::latestCatchAwards(s_bannerAwards, kMax);
+  if (sign && !awards) {
+    // A plain catch: no sign, the catcher's badge grows and pulses with the new count.
+    setHidden(s_signOuter, true);
+    setHidden(s_undoOuter, true);
+    s_bannerUntil = 0;
+    showPage(Page::Catches, nowMs);
+    refreshLogger(nowMs, true);
+    startPulse(angler, nowMs);
+    return;
+  }
   if (sign) showCatchSign(angler, true, "CATCH!", "SAVED - HOLD TO UNDO", nowMs);
   else showBanner(angler, "CATCH!", "SAVED", "HOLD 2S TO UNDO", anglerColour(angler), nowMs, textOn(anglerRgb(angler)));
   // Any awards the catch earned take over the note, one at a time (ui::animate).
-  const int kMax = sizeof(s_bannerAwards) / sizeof(s_bannerAwards[0]);
-  s_bannerAwardCount = demo::on() ? demo::latestCatchAwards(s_bannerAwards, kMax) : play::latestCatchAwards(s_bannerAwards, kMax);
+  s_bannerAwardCount = awards;
   s_bannerShownMs = nowMs;
   if (s_bannerAwardCount) showBannerAward(0);
 }
@@ -2207,6 +2280,15 @@ void demoChanged() {
 }
 
 void animate(uint32_t nowMs, bool bright) {
+  static uint32_t s_lastPulse = 0;
+  if (s_pulseAngler >= 0 && (!bright || s_page != Page::Catches || s_bannerUntil)) {
+    sizeBadge(s_pulseAngler, kBadge);  // dimmed, another page or a sign: stop where it rests
+    s_pulseAngler = -1;
+  }
+  if (s_pulseAngler >= 0 && nowMs - s_lastPulse >= kPulseFrameMs) {
+    s_lastPulse = nowMs;
+    pulseBadge(nowMs);
+  }
   if (s_bannerUntil && s_bannerAwardCount && (int32_t)(nowMs - s_bannerShownMs) >= 0 &&
       (s_bannerAwardCount > 1 || s_bannerAwardShown < 0))
     showBannerAward((int)(((nowMs - s_bannerShownMs) / kAwardStepMs) % (uint32_t)s_bannerAwardCount));
