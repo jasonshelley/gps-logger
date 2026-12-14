@@ -752,43 +752,42 @@ static void setRaisedText(lv_obj_t* front, lv_obj_t* back, const char* text) {
 static lv_obj_t* makeWindow(lv_obj_t* parent, int x, int y, int w, int h) { return makeBoard(parent, x, y, w, h); }
 
 // ---- Scenes (two anglers) ----
-// With two anglers the page is a lake picture for the part of the day (morning,
-// daytime, evening or night, from the sun at the last known position; see
-// daypart.h): the first angler above a jetty, the second below it, each with the
-// same amount of water (tools/convert_backgrounds.py centres the jetty; ~95 KB
-// each in flash, drawn straight from there). The pictures' own name pills are
-// painted out. Each half, top to bottom: a cream name tag over where the pill
-// was, the count in big white outlined digits (Fredoka, as images, so they keep
-// their outline and shadow), the points on a wooden plank, and every award the
-// angler has earned this trip as a coin, stacking up both sides of the count from
-// the bottom (docs/art-direction.md). While the screen is bright a few light
-// streaks drift across the top water and ripple rings spread on the bottom
-// water; only those small objects are redrawn.
+// With two anglers the page is two tackle badges on plain dark green, one per
+// angler: an ink edge, a gold ring and a red or blue face with the count in the
+// big white outlined digits, and the angler's name on a cream plate over the
+// bottom of the badge. Along the bottom, the trip strip: a light (green on a trip,
+// grey at home), the trip's time and distance or AT HOME, and along its top a thin
+// line in the GPS's health colour, which stands in for the border on this page.
+// Built to be read at a glance in the sun (Jason, 2026-12-14; docs/art-direction.md).
 extern "C" {
 extern const lv_img_dsc_t* const digit_big[10];
 extern const lv_img_dsc_t* const digit_small[10];
 extern const lv_img_dsc_t fish_banner;
 }
 static const int kMaxDigits = 4;
-static bool s_scene = false;  // the page is the two-angler scene, not tiles
-static const Background* s_bg = nullptr;
+static bool s_scene = false;  // the page is the two-angler badges, not tiles
 static daypart::Part s_part = daypart::Part::Daytime;
 static uint32_t s_partCheckedMs = 0;
 static double s_sunLat = SUN_DEFAULT_LAT, s_sunLon = SUN_DEFAULT_LON;  // updated from the GPS
 static lv_obj_t* s_digitRow[2];
 static lv_obj_t* s_digit[2][kMaxDigits];
-static const int kStreaks = 6, kRipples = 2;
-static lv_obj_t* s_streak[kStreaks];
-static lv_obj_t* s_ripple[kRipples];
-// Each half's water, as page rows: from the top bar or the jetty to the jetty or the bottom.
+// Each angler's part of the page, as page rows (the catch and undo signs cover it).
 static int s_halfTop[2], s_halfBottom[2];
-// The coins: two columns each side of the count, filling from the bottom up. A
-// count of 10 or more is too wide for the inner columns, so then only the outer
-// two are used.
-static const int kCoin = 15, kCoinStep = 19, kCoinRows = 5, kCoinSlots = 4 * kCoinRows;
-static lv_obj_t* s_coin[2][kCoinSlots];
-static int s_coinCols[2] = {0, 0};  // columns in use (4 or 2), 0 before the first refresh
 
+static const lv_color_t kGround = lv_color_hex(0x162822);
+static const lv_color_t kBadgeInk = lv_color_hex(0x101824);
+static const lv_color_t kBadgeGold = lv_color_hex(0xE6AA32);
+static const lv_color_t kPlate = lv_color_hex(0xFFF4DE);
+static const lv_color_t kBadgeFace[2] = {lv_color_hex(0xC4402C), lv_color_hex(0x286EA0)};
+static const lv_color_t kLampOk = lv_color_hex(0x3CD264), kLampWait = lv_color_hex(0xFF9628),
+                        kLampBad = lv_color_hex(0xE63C32), kLampOff = lv_color_hex(0x78827E);
+static const int kBadge = 116, kStripH = 32;
+static const int kBadgeY[2] = {86, 213};  // badge centres, page rows (89 and 216 on the screen)
+
+static lv_obj_t* s_stripLine;  // the GPS's colour
+static lv_obj_t* s_stripLamp;  // green on a trip, grey at home
+static lv_obj_t* s_stripTime;  // "2:14", or "AT HOME"
+static lv_obj_t* s_stripDist;  // "8.4 KM", hidden at home
 
 // The screen reads the catches and the game through these: the real trip, or the
 // made-up one while demo mode is on (demo.h).
@@ -801,113 +800,102 @@ static daypart::Part partNow() {
   return daypart::at(clk::now(), s_sunLat, s_sunLon);
 }
 
-static void placeSceneFx(uint32_t t);
-
-// The bottom of the picture is kept clear for its rowboat and reeds (Jason's
-// style guide, 2026-12-11).
-static const int kSceneryBottom = 42;
+static lv_obj_t* makeDisc(lv_obj_t* parent, int cx, int cy, int d, lv_color_t c) {
+  lv_obj_t* o = makeRect(parent, cx - d / 2, cy - d / 2, d, d, c);
+  lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
+  return o;
+}
 
 static void buildScenes(int cardW, int cardH) {
   s_scene = true;
-  s_part = partNow();
-  s_bg = &kBackgrounds[(int)s_part];
-  lv_obj_t* bg = lv_img_create(s_catchesCard);
-  lv_img_set_src(bg, s_bg->img);
-  lv_obj_set_pos(bg, 0, kHudH);
-
-  // The moving bits, behind the names and counts.
-  for (int i = 0; i < kStreaks; i++) {
-    s_streak[i] = makeRect(s_catchesCard, 0, 0, 8 + 4 * (i % 3), 2, kWhite);
-    lv_obj_set_style_bg_opa(s_streak[i], LV_OPA_40, 0);
-  }
-  for (int i = 0; i < kRipples; i++) {
-    lv_obj_t* r = lv_obj_create(s_catchesCard);
-    lv_obj_remove_style_all(r);
-    lv_obj_set_style_radius(r, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(r, 2, 0);
-    lv_obj_set_style_border_color(r, kWhite, 0);
-    s_ripple[i] = r;
-  }
-
-  const int kTagH = 24 + 2, kPlankH = 18 + 2;
+  lv_obj_t* ground = makeRect(s_catchesCard, 0, 0, cardW, cardH, kGround);
+  (void)ground;
+  const int cx = cardW / 2;
   for (int i = 0; i < 2; i++) {
-    s_halfTop[i] = i == 0 ? kHudH : s_bg->jettyBottom;
-    s_halfBottom[i] = i == 0 ? s_bg->jettyTop : cardH - kSceneryBottom;
-    // The tag covers where the picture's own pill was (painted out), near the top
-    // of the half, and grows for a long name.
-    const auto& box = s_bg->pill[i];
-    int tagTop = box.y + box.h / 2 - kTagH / 2;
-    if (tagTop < s_halfTop[i] + 4) tagTop = s_halfTop[i] + 4;
-    char name[ANGLER_NAME_MAX + 1];
-    upper(anglers::get(i).name, name, sizeof(name));
-    lv_obj_t *l, *dot;
-    lv_obj_t* tag = makeTag(s_catchesCard, &font_fredoka_16, name, &l, &dot);
-    colourTag(tag, dot, anglerColour(i));
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_max_width(l, cardW - 60, 0);
-    lv_obj_set_style_min_width(lv_obj_get_child(tag, 0), box.w + 8, 0);
-    lv_obj_align(tag, LV_ALIGN_TOP_MID, 0, tagTop);
+    int cy = kBadgeY[i];
+    s_halfTop[i] = i == 0 ? kHudH : (kBadgeY[0] + kBadgeY[1]) / 2;
+    s_halfBottom[i] = i == 0 ? (kBadgeY[0] + kBadgeY[1]) / 2 : cardH - kStripH;
+    makeDisc(s_catchesCard, cx, cy, kBadge, kBadgeInk);
+    makeDisc(s_catchesCard, cx, cy, kBadge - 8, kBadgeGold);
+    makeDisc(s_catchesCard, cx, cy, kBadge - 24, kBadgeFace[i]);
 
-    // The bottom of the half is kept for the coins' row.
-    int plankTop = s_halfBottom[i] - 4 - kPlankH;
-
-    // The coins, hidden until there are awards (refreshCoins places them).
-    for (int k = 0; k < kCoinSlots; k++) {
-      s_coin[i][k] = lv_img_create(s_catchesCard);
-      lv_img_set_src(s_coin[i][k], coin_small[0]);
-      lv_obj_add_flag(s_coin[i][k], LV_OBJ_FLAG_HIDDEN);
-    }
-    s_coinCols[i] = 0;
-
-    // The count in the middle of the water between the tag and the plank.
+    // The count, centred on the face.
     lv_obj_t* row = lv_obj_create(s_catchesCard);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_set_style_pad_column(row, 0, 0);
-    int below = tagTop + kTagH + 10, digitH = digit_big[0]->header.h;  // clear of the ribbon's tails
-    int y = below + (plankTop - below - digitH) / 2;
-    if (y < below - 4) y = below - 4;
-    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
+    int digitH = digit_big[0]->header.h;
+    lv_obj_align(row, LV_ALIGN_TOP_MID, 1, cy - digitH / 2 - 4);
     s_digitRow[i] = row;
     for (int d = 0; d < kMaxDigits; d++) {
       s_digit[i][d] = lv_img_create(row);
       lv_img_set_src(s_digit[i][d], digit_big[0]);
       if (d) lv_obj_add_flag(s_digit[i][d], LV_OBJ_FLAG_HIDDEN);
     }
+
+    // The name plate over the bottom of the badge.
+    lv_obj_t* plate = lv_obj_create(s_catchesCard);
+    lv_obj_remove_style_all(plate);
+    lv_obj_set_size(plate, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(plate, kPlate, 0);
+    lv_obj_set_style_bg_opa(plate, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(plate, kBadgeInk, 0);
+    lv_obj_set_style_border_width(plate, 2, 0);
+    lv_obj_set_style_radius(plate, 8, 0);
+    lv_obj_set_style_pad_hor(plate, 12, 0);
+    lv_obj_set_style_pad_ver(plate, 1, 0);
+    lv_obj_set_style_min_width(plate, 84, 0);
+    lv_obj_clear_flag(plate, LV_OBJ_FLAG_SCROLLABLE);
+    char name[ANGLER_NAME_MAX + 1];
+    upper(anglers::get(i).name, name, sizeof(name));
+    lv_obj_t* l = lv_label_create(plate);
+    lv_obj_set_style_text_font(l, &font_fredoka_20, 0);
+    lv_obj_set_style_text_color(l, kBadgeInk, 0);
+    lv_label_set_text(l, name);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_max_width(l, cardW - 40, 0);
+    lv_obj_center(l);
+    lv_obj_align(plate, LV_ALIGN_TOP_MID, 0, cy + 37);
   }
-  // Put the streaks and ripples in place now: until the first frame of motion
-  // they'd sit at their default size, and a dimmed screen has no motion, so a
-  // ripple showed as a big white ring over the top half.
-  placeSceneFx(s_animMs);
+
+  // The trip strip.
+  lv_obj_t* strip = makeRect(s_catchesCard, 0, cardH - kStripH, cardW, kStripH, kBadgeInk);
+  s_stripLine = makeRect(strip, 0, 0, cardW, 3, kLampOk);
+  s_stripLamp = makeDisc(strip, 14, 3 + (kStripH - 3) / 2, 12, kLampOff);
+  s_stripTime = makeLabel(strip, &font_fredoka_20, LV_ALIGN_LEFT_MID, 26, 2, "", kWhite);
+  s_stripDist = makeLabel(strip, &font_fredoka_20, LV_ALIGN_RIGHT_MID, -14, 2, "", kWhite);
 }
 
-// Shows angler 'i''s awards as coins: the latest that fit, oldest at the bottom
-// left, going outer-left, outer-right, inner-left, inner-right, then up a row.
-static void refreshCoins(int i, unsigned long count) {
-  const play::Standing& st = standingNow();
-  int cols = count >= 10 ? 2 : 4;
-  const int w = LCD_WIDTH - 6;
-  const int colX[4] = {6, w - 6 - kCoin, 6 + kCoinStep, w - 6 - kCoin - kCoinStep};
-  int rows = (s_halfBottom[i] - 4 - kCoin - 1 - (s_halfTop[i] + 34)) / kCoinStep + 1;
-  if (rows > kCoinRows) rows = kCoinRows;
-  int slots = cols * rows, n = st.coinCount[i], first = n > slots ? n - slots : 0;
-  for (int k = 0; k < kCoinSlots; k++) {
-    lv_obj_t* c = s_coin[i][k];
-    int idx = first + k;
-    bool show = k < slots && idx < n;
-    setHidden(c, !show);
-    if (!show) continue;
-    const lv_img_dsc_t* src = coin_small[st.coins[i][idx]];
-    if (lv_img_get_src(c) != src) lv_img_set_src(c, src);
-    if (s_coinCols[i] != cols || lv_obj_get_x(c) == 0)
-      lv_obj_set_pos(c, colX[k % cols], s_halfBottom[i] - 4 - kCoin - 1 - (k / cols) * kCoinStep);
+static void formatDistance(double m, char* out, size_t len);
+
+// The trip strip and the GPS line: 'health' is the border's colour on other pages.
+static void refreshStrip(lv_color_t health, uint32_t nowMs) {
+  if (!s_scene) return;
+  setBgColour(s_stripLine, health);
+  bool onTrip = demo::on() || !trip::atHome();
+  setBgColour(s_stripLamp, onTrip ? kLampOk : kLampOff);
+  setHidden(s_stripDist, !onTrip);
+  setTextColour(s_stripTime, onTrip ? kWhite : kLampOff);
+  if (!onTrip) {
+    setText(s_stripTime, "AT HOME");
+    return;
   }
-  s_coinCols[i] = cols;
+  const trip::Meter& tm = trip::meter();
+  uint32_t secs;
+  if (demo::on()) secs = demo::waterS();
+  else if (clk::isSet() && tm.startUtc) secs = (uint32_t)(clk::now() - tm.startUtc);
+  else secs = (nowMs - tm.startMs) / 1000;
+  char buf[24];
+  snprintf(buf, sizeof(buf), "%lu:%02lu", (unsigned long)(secs / 3600), (unsigned long)(secs / 60 % 60));
+  setText(s_stripTime, buf);
+  formatDistance(demo::on() ? demo::distanceM() : tm.distanceM, buf, sizeof(buf));
+  upper(buf, buf, sizeof(buf));
+  setText(s_stripDist, buf);
 }
 
-// A count in the scene: big digits, or the smaller ones from three digits up.
+// A count in a badge: big digits, or the smaller ones from three digits up.
 static void setSceneCount(int i, const char* text) {
   int n = strlen(text);
   if (n > kMaxDigits) n = kMaxDigits;
@@ -921,32 +909,10 @@ static void setSceneCount(int i, const char* text) {
       if (lv_img_get_src(img) != src) lv_img_set_src(img, src);
     }
   }
+  // Smaller digits sit a little lower, so they stay centred on the face.
+  int h = set[0]->header.h;
+  lv_obj_align(s_digitRow[i], LV_ALIGN_TOP_MID, 1, kBadgeY[i] - h / 2 - 4);
 }
-
-// Where the top water's streaks and the bottom water's ripples are at time 't' (ms).
-static void placeSceneFx(uint32_t t) {
-  const int w = LCD_WIDTH - 6, h = LCD_HEIGHT - 6;
-  for (int i = 0; i < kStreaks; i++) {
-    int speed = 6 + 3 * (i % 3);  // px per second, drifting right
-    int y = s_bg->jettyTop - 8 - i * 7;
-    int x = (int)((t * speed / 1000 + i * 47) % (w + 30)) - 20;
-    lv_obj_set_pos(s_streak[i], x & ~1, y);
-  }
-  // Each ripple grows from a point over 3 s, fading, then starts again elsewhere,
-  // in the lower part of the bottom water.
-  int top = s_bg->pill[1].y + s_bg->pill[1].h + 60, span = h - 30 - top;
-  if (span < 10) span = 10;
-  for (int i = 0; i < kRipples; i++) {
-    uint32_t cycle = 3000, phase = (t + i * cycle / 2) % cycle;
-    uint32_t n = (t + i * cycle / 2) / cycle;  // which ripple this is
-    int cx = 40 + (int)((n * 53 + i * 31) % 86), cy = top + (int)((n * 29 + i * 17) % span);
-    int rw = 8 + (int)(phase * 48 / cycle), rh = rw / 3 + 2;
-    lv_obj_set_size(s_ripple[i], rw & ~1, rh & ~1);
-    lv_obj_set_pos(s_ripple[i], (cx - rw / 2) & ~1, (cy - rh / 2) & ~1);
-    lv_obj_set_style_border_opa(s_ripple[i], (lv_opa_t)(160 - phase * 150 / cycle), 0);
-  }
-}
-
 // The catches card: one to MAX_ANGLERS anglers, each a tile filled edge to edge
 // with its button's colour and the name and count in black or white on top
 // (textOn). One angler fills the page, two get a half each (top and bottom), three
@@ -1909,7 +1875,10 @@ void refreshLogger(uint32_t nowMs, bool) {
 
   // Health: the border. Details names the problem.
   lv_palette_t health = !cardOk || !comms ? LV_PALETTE_RED : !lock ? LV_PALETTE_ORANGE : LV_PALETTE_GREEN;
-  setBorder(s_loggerBox, palette(health));
+  // On the two-angler Catches page the trip strip's line carries it instead.
+  bool badges = s_scene && s_page == Page::Catches;
+  setBorder(s_loggerBox, badges ? kGround : palette(health));
+  refreshStrip(!cardOk || !comms ? kLampBad : !lock ? kLampWait : kLampOk, nowMs);
 
   // The HUD bar: the time, or "SD ERROR" in red while the card isn't working.
   if (demo::on()) {
@@ -1977,7 +1946,6 @@ void refreshLogger(uint32_t nowMs, bool) {
   if (!s_partCheckedMs || nowMs - s_partCheckedMs >= 60000) {
     s_partCheckedMs = nowMs;
     daypart::Part part = partNow();
-    if (s_scene && part != s_part) buildCatches();
     applyPart(part);
   }
 
@@ -1988,7 +1956,6 @@ void refreshLogger(uint32_t nowMs, bool) {
     if (i >= s_shown) continue;
     snprintf(buf, sizeof(buf), "%lu", (unsigned long)catchesNow(i));
     setCount(i, buf);
-    if (s_scene && i < 2) refreshCoins(i, catchesNow(i));
   }
   setText(s_tripTitle, !demo::on() && trip::atHome() ? "LAST SESSION" : "SESSION");
   char dist[20];
@@ -2254,7 +2221,6 @@ void animate(uint32_t nowMs, bool bright) {
   uint32_t step = s_lastFrame ? nowMs - s_lastFrame : kFrameMs;
   s_animMs += step > 4 * kFrameMs ? kFrameMs : step;
   s_lastFrame = nowMs;
-  if (s_scene) placeSceneFx(s_animMs);
   for (TileFx& fx : s_fx) {
     if (fx.canvas) drawFx(fx, s_animMs);
     if (fx.w) placeBubbles(fx, s_animMs);
