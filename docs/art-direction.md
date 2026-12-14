@@ -49,6 +49,18 @@ Decided 2026-12-09 (cosy cabin), and built on the logger the same day (`src/ui.c
 | Battery when healthy | Green `#4CAF50` (orange or red when low: see Open questions) |
 | Anglers | One of six: blue `#2196F3`, orange `#FF5722`, green `#4CAF50`, purple `#9C27B0`, teal `#009688`, pink `#E91E63` (`src/anglers.cpp`). Shown as the dot on the angler's cream name tag |
 
+## Catches page: badges and a trip strip (2026-12-14, decided)
+
+On the real screen the eucalypt picture looked washed out and nothing could be read without looking closely. Jason asked for "a total rethink": tying colours to the buttons was too hard, and the picture plus ribbons was "too crowded or too much detail that I can't actually see"; a plain scoreboard was "far too plain". He picked round 3's D (tackle badges) "but less like a game", then Da (no stripes behind), then B (status along the bottom), then: "the information I'd like to see is the trip. The GPS ... should be green all of the time when we're outdoors. It's just a check." Last, the edge line for the GPS and a trip light that is green on a trip. Rounds 1 to 9 are in `design/explorations/2026-12-14-glance/` (round9.png, T2 is the pick).
+
+This replaces the picture, ribbons, coins and points on the two-angler Catches page. The other pages are unchanged for now.
+
+- **Ground:** flat dark green `#162822`, no picture, no texture.
+- **Top bar:** ink `#101824`, 26 px: the time at the left and the battery at the right, white.
+- **Badges, one per angler:** a circle 116 px across, centres 89 px and 216 px from the top of the screen. Ink `#101824` edge 4 px, gold `#E6AA32` ring, face inset 12 px. The faces are fixed: red `#C4402C` for the first angler, blue `#286EA0` for the second (not the button colours). The count in the outlined white digits, centred on the face.
+- **Name plates:** cream `#FFF4DE`, 2 px ink edge, 8 px corners, ink Fredoka name, centred on the bottom of the badge.
+- **Trip strip along the bottom:** ink, 32 px tall, with a 3 px line along its top in the GPS colour: green `#3CD264` with a fix, orange `#FF9628` while finding one, red `#E63C32` when the GPS isn't answering or the card fails. This line replaces the coloured border on this page. In the strip: a 12 px trip light, green `#3CD264` on a trip and grey `#78827E` at home; then on a trip the time since it started (`2:14`) on the left and the distance (`8.4 KM`) on the right, white Fredoka 20; at home `AT HOME` in grey.
+
 ## Ribbons and slate cards (2026-12-11, decided)
 
 On the real screen the cream canvas boards were "far too bright and the writing fades into the background". Jason then supplied a new background, two ribbon banners and a style guide (all from Gemini), and picked **A, his ribbons** over the guide's slate pills (`design/explorations/2026-12-11-ribbons/`). This replaces the painted look below for the background, boards, tags and digits; the painted gold medals stay.
@@ -163,3 +175,4 @@ Built 2026-12-09 for the light theme (`app/lib/ui/cabin.dart` for the shared pie
 | 2026-12-10 | Oil-painting theme: A's numbers (cream, umber outline) with C's name badges (ink edge, softened angler colours) | `design/explorations/2026-12-10-oil/` |
 | 2026-12-10 | Flat painterly panels rejected; boards and signs become primed canvas with brush-end edges, medals painted gold (B). Replaces the wooden boards with line and nails | `design/explorations/2026-12-10-oil/` (painted2, B) |
 | 2026-12-11 | Cream canvas boards too bright on the real screen; dark options shown, then Jason's own eucalypt background, ribbon name tags (A) and style guide's slate cards with gold edges and white digits replace the painted look (medals kept) | `design/explorations/2026-12-11-dark-boards/`, `design/explorations/2026-12-11-ribbons/` (A) |
+| 2026-12-14 | Catches page rethought for reading at a glance: two tackle badges on plain dark green, a trip strip along the bottom (trip time and distance, green trip light), GPS as a thin line on the strip | `design/explorations/2026-12-14-glance/` (round 9, T2) |
