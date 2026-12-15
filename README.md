@@ -244,10 +244,10 @@ USB serial at 115200 baud. Type a command and press Enter. Lines over 96 charact
 
 File names without a leading `/` are in the root folder, for example `cat data/track/2026/20261130.csv`.
 
-[tools/console.py](tools/console.py) runs commands from PowerShell without a serial monitor. It finds the logger by its USB ID (or takes `--port`). Opening the port resets the board, so it waits for the boot banner first:
+The estate's bench tool `console.py` runs commands from PowerShell without a serial monitor. It lives in the R2 estate (jasonshelley/rsquared, `estate/bench/`), with `screenshot.py`, which saves the screen as a PNG. It finds the logger by its USB ID (or takes `--port`). Opening the port resets the board, so it waits for the boot banner first:
 
 ```powershell
-C:\pioenv\Scripts\python.exe tools\console.py status "tail anglers.txt 5"
+C:\pio\venv\Scripts\python.exe <rsquared>\estate\bench\console.py status "tail anglers.txt 5"
 ```
 
 `--watch 120 --every 30` keeps printing for 2 minutes and sends `status` every 30 s; `--watch 15` on its own just shows the boot log. It doesn't answer `yes` for you: add `yes` as the next command if you mean it.
@@ -286,7 +286,6 @@ tools/metrics.py        reference implementation of docs/metrics.md
 tools/make_fixtures.py  makes the fixtures in test-data/
 tools/pio.ps1           runs PlatformIO with this PC's settings
 tools/fw_version.py     build step: puts the git commit in include/fw_version.h
-tools/console.py        runs serial console commands from the command line
 ```
 
 ## Tests
