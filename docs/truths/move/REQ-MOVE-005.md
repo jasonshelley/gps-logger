@@ -38,4 +38,5 @@ Going back in time:
 | 0 s | 500 | 0 (earlier than the last point: new anchor) |
 
 **Never:** a segment's first point adds distance.
+
 **Never:** the time between two segments counts as time on the water.

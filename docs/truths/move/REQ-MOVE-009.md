@@ -32,6 +32,7 @@ REQ-MOVE-007 and REQ-MOVE-008.
 
 **Always:** every implementation's distance, rounded to the metre, equals the
 reference's.
+
 **Always:** every implementation's time on the water equals the reference's.
 
 **Accepted limits:** a point almost exactly on a threshold could in theory fall

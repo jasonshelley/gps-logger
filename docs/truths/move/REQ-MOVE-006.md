@@ -29,6 +29,7 @@ desk) doesn't.
 
 **Always:** time on the water is no longer than the total time from the first
 to the last counted point.
+
 **Never:** time before a segment's first move counts.
 **Never:** time after a segment's last move counts.
 

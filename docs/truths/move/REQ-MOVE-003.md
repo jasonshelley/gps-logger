@@ -39,6 +39,7 @@ An excursion that comes back inside:
 
 **Always:** the distance added by a move equals the distance from the anchor to
 the point that completes it.
+
 **Never:** a move is counted while any point in the 30 s was inside the
 threshold.
 **Never:** a point inside the threshold adds distance.

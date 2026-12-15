@@ -28,4 +28,5 @@ moves on the water.
 | 5.0 | 150 m |
 
 **Always:** the threshold is at least 25 m.
+
 **Always:** a higher HDOP gives a threshold at least as large as a lower HDOP.

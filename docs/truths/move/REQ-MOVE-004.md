@@ -29,4 +29,5 @@ Starting from a counted point at 0 s, 0 m:
 
 **Never:** a point with HDOP over 5 changes the distance, the time on the
 water, the anchor or the time of the last counted point.
+
 **Never:** a point with no HDOP changes the distance.

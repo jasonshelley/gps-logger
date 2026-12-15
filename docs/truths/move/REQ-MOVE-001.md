@@ -24,4 +24,5 @@ implementation must use the same one, or REQ-MOVE-009 can't hold.
 | -37.0, 158.0 | -37.0, 158.0 | 0 m |
 
 **Always:** the distance from A to B is within 1 mm of the distance from B to A.
+
 **Never:** the distance is negative.
