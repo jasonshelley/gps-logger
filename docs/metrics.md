@@ -114,9 +114,9 @@ GPS speed isn't used. A logger sitting still, however much its position wanders,
 | Fixture | What it is | Distance | Time on the water |
 |---|---|---|---|
 | `stationary-desk.csv` | The real desk log from 2026-11-11 (313 points over 1.6 h, indoors, HDOP 2.2–5.0), moved to open water | **0 m** (the first rule: 3231 m) | **0 s** (the first rule: 3939 s) |
-| `moving-noisy.csv` | Synthetic, ±8 m noise: 30 min at 5 km/h, 1 h at anchor, 1 h drifting at 1 km/h, 30 min at 5 km/h, a 20 min gap, 10 min at 5 km/h | **6826 m** of a true 6831 m (−0.1%) | **11 255 s** (3:07:35). The true figure is 11 400 s (3:10), including the hour stopped |
+| `moving-noisy.csv` | Synthetic, ±3 m noise: 30 min at 5 km/h, 1 h stopped, 1 h drifting at 1 km/h, 30 min at 5 km/h, a 20 min gap, 10 min at 5 km/h | **6774 m** of a true 6831 m (−0.8%) | **11 283 s** (3:08:03). The true figure is 11 400 s (3:10), including the hour stopped |
 
-Under the earlier threshold, `max(25 m, 30 m × HDOP)`, the moving fixture gave 6667 m and 11 205 s.
+Under the earlier threshold, `max(25 m, 30 m × HDOP)`, the moving fixture (then with ±8 m noise) gave 6667 m and 11 205 s.
 
 The desk log still gives 0 m with the threshold at `max(5 m, 10 m × HDOP²)` too. A fixed threshold, without the HDOP scaling, needed 80 m to reach 0 with the same 30 s, because the indoor wander is that large. The steep curve trades that for sensitivity at a good HDOP: position wander of more than about ±5 m at HDOP 1 that lasts 30 s counts as movement. There is no real log of a boat sitting still on the water at HDOP 1 to check this against yet.
 

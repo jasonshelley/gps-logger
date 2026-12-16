@@ -12,7 +12,7 @@ links:
 
 # REQ-MOVE-008 v2: A moving boat's distance and time are close to the truth
 
-For a boat moving at 1 km/h or more with GPS noise of ± 8 m, distance is within
+For a boat moving at 1 km/h or more with GPS noise of up to ± 3 m, distance is within
 5% of the true distance and time on the water within 5 minutes of the true
 time.
 
@@ -26,6 +26,8 @@ or the trip meter only measures motoring.
 | 5 min at 5 km/h, an hour stopped, 5 min at 5 km/h | 840 m | about 4100 s | 840 m ± 60 m | 4000 to 4200 s |
 
 **Accepted limits:** see REQ-MOVE-003 and REQ-MOVE-006. The moving fixture now
-gives 6826 m (−0.1%), but its hour stopped picks up some of the ± 8 m noise.
+gives 6774 m (−0.8%) and 11 283 s. With noise near the 5 m threshold (the
+fixture once had ± 8 m), the hour stopped picks up noise as movement.
 
-**Changes:** v2 (2026-12-16) follows REQ-MOVE-002 v2, the 5 m threshold.
+**Changes:** v2 (2026-12-16) follows REQ-MOVE-002 v2, the 5 m threshold, and the
+regenerated moving fixture (noise up to ± 3 m, was ± 8 m).

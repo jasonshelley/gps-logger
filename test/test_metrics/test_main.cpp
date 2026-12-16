@@ -235,8 +235,8 @@ void test_moving_track_is_within_5_percent() {
   // little late, so allow 5 minutes.
   TEST_ASSERT_UINT32_WITHIN(300, 11400, r.waterS);
   // The same numbers as the reference implementation, tools/metrics.py.
-  TEST_ASSERT_DOUBLE_WITHIN(0.5, 6826.5, r.distanceM);
-  TEST_ASSERT_EQUAL_UINT32(11255, r.waterS);
+  TEST_ASSERT_DOUBLE_WITHIN(0.5, 6773.6, r.distanceM);
+  TEST_ASSERT_EQUAL_UINT32(11283, r.waterS);
 }
 
 int main(int, char**) {

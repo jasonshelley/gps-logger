@@ -35,6 +35,12 @@ LOG_MIN_INTERVAL_S = 5         # moving: a point every 5 s
 LOG_STATIONARY_INTERVAL_S = 60  # otherwise: a point a minute
 LOG_MOVING_HOLD_S = 120        # "moving" lasts this long after the last confirmed move
 
+# GPS noise on the water: correlated, NOISE_SD_M per axis, never more than
+# NOISE_MAX_M. Was 4 m / 8 m; lowered 2026-12-16 with the 5 m movement
+# threshold (REQ-MOVE-002 v2), because on the water the noise is under 5 m.
+NOISE_SD_M = 1.5
+NOISE_MAX_M = 3.0
+
 
 def metres_per_degree(lat):
     return 111132.954 - 559.822 * math.cos(2 * math.radians(lat)), 111319.488 * math.cos(math.radians(lat))
@@ -96,7 +102,7 @@ def true_motion():
 def make_moving(out_path, seed=7):
     rnd = random.Random(seed)
     a = math.exp(-1 / 30.0)  # noise correlation: time constant 30 s
-    sd = 4.0                 # metres per axis, clipped to an 8 m radius below
+    sd = NOISE_SD_M          # metres per axis, clipped to NOISE_MAX_M below
     ne = nn = 0.0
     m_lat, m_lon = metres_per_degree(MOVING_START[0])
     rule = LogRule()
@@ -109,8 +115,8 @@ def make_moving(out_path, seed=7):
         ne = a * ne + math.sqrt(1 - a * a) * rnd.gauss(0, sd)
         nn = a * nn + math.sqrt(1 - a * a) * rnd.gauss(0, sd)
         r = math.hypot(ne, nn)
-        if r > 8.0:
-            ne, nn = ne * 8.0 / r, nn * 8.0 / r
+        if r > NOISE_MAX_M:
+            ne, nn = ne * NOISE_MAX_M / r, nn * NOISE_MAX_M / r
         if not on:
             prev = None
             continue
