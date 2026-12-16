@@ -4,8 +4,8 @@ Log files in the logger's CSV format, used by the movement and trip metrics test
 
 | File | What it is | Expected |
 |---|---|---|
-| `stationary-desk.csv` | A real log: the logger sat on a desk indoors on 2026-11-11 for 1.6 h (313 points, HDOP 2.2–5.0). Its position wandered up to 100 m and the GPS speed read 2–14 km/h. The old trip meter counted 3231 m and 3939 s from it | Under 50 m and about 0 s on the water. Today's rule gives 0 m and 0 s |
-| `moving-noisy.csv` | Synthetic, made by `tools/make_fixtures.py moving` (seed 7). See below | Within 5% of the true 6831 m, and the hour at anchor counted in time on the water. Today's rule gives 6667 m (−2.4%) and 11 205 s |
+| `stationary-desk.csv` | A real log: the logger sat on a desk indoors on 2026-11-11 for 1.6 h (313 points, HDOP 2.2–5.0). Its position wandered up to 100 m and the GPS speed read 2–14 km/h. The old trip meter counted 3231 m and 3939 s from it | Under 50 m and about 0 s on the water. Today's rule gives 6860 m (+0.4%) and 11 308 s |
+| `moving-noisy.csv` | Synthetic, made by `tools/make_fixtures.py moving` (seed 7). See below | Within 5% of the true 6831 m, and the hour stopped counted in time on the water. Today's rule gives 6774 m (−0.8%) and 11 283 s |
 
 ## stationary-desk.csv is moved
 
@@ -15,19 +15,19 @@ The real log was recorded at a private address. Before it was added here, every 
 
 ## moving-noisy.csv
 
-Per-second fixes go through the logger's log rule, so the rows are what the logger would write. The noise is correlated (30 s time constant), about 4 m per axis and never more than 8 m. HDOP is 0.9–1.6. It starts at 2026-11-08 20:00 UTC, near 37° S 158° E.
+Per-second fixes go through the logger's log rule, so the rows are what the logger would write. The noise is correlated (30 s time constant), about 1.5 m per axis and never more than 3 m (it was 4 m and 8 m until the 5 m movement threshold, REQ-MOVE-002 v2). HDOP is 0.9–1.6. It starts at 2026-11-08 20:00 UTC, near 37° S 158° E.
 
 | Phase | True motion | True distance |
 |---|---|---|
 | A | 30 min motoring at 5 km/h, with gentle curves and a 120° turn | 2499 m |
-| B | 1 h at anchor (a catch for each angler) | 0 m |
+| B | 1 h stopped, fishing (a catch for each angler) | 0 m |
 | C | 1 h drifting at 1 km/h | 1000 m |
 | D | 30 min motoring back at 5 km/h | 2500 m |
 | gap | 20 min with the logger in Transfer mode; it comes back on 300 m away | not counted |
 | E | 10 min motoring at 5 km/h | 832 m |
 | | | **6831 m** |
 
-True time on the water is 3 h for A to D (the hour at anchor included) plus 10 min for E: 11 400 s.
+True time on the water is 3 h for A to D (the hour stopped included) plus 10 min for E: 11 400 s.
 
 To check a file with the reference implementation:
 

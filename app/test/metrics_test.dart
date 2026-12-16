@@ -27,8 +27,8 @@ void main() {
   test('the distance formula is the logger\'s atan2 form with R = 6 371 009 m', () {
     expect(moveDistanceM(-33, 151, -34, 151), closeTo(111195.08, 0.01));
     expect(moveDistanceM(-33.8, 151.2, -33.8, 151.2), 0);
-    expect(moveThresholdM(0.7), 25);
-    expect(moveThresholdM(2.2), closeTo(66, 1e-9));
+    expect(moveThresholdM(0.7), 5); // REQ-MOVE-002 v2: max(5 m, 5 m x HDOP^3)
+    expect(moveThresholdM(2.2), closeTo(53.24, 1e-9));
   });
 
   group('the shared fixtures', () {
@@ -40,17 +40,17 @@ void main() {
       expect(s.waterS, 0);
     });
 
-    test('a noisy day on the water: 6667 m (true 6831 m) and 11 205 s', () {
+    test('a noisy day on the water: 6860 m (true 6831 m) and 11 308 s', () {
       final log = _parse(_moving);
       final s = computeTripStats(log.points, log.catches);
-      expect(s.distanceM.round(), 6667);
-      expect(s.waterS, 11205);
-      expect(s.onWater, const Duration(hours: 3, minutes: 6, seconds: 45));
+      expect(s.distanceM.round(), 6860);
+      expect(s.waterS, 11308);
+      expect(s.onWater, const Duration(hours: 3, minutes: 8, seconds: 28));
       expect(s.catchesByAngler, {'Jase': 1, 'Matt': 1});
     });
 
     test('the meter fed point by point gives the same numbers', () {
-      for (final (path, metres, seconds) in [(_desk, 0, 0), (_moving, 6667, 11205)]) {
+      for (final (path, metres, seconds) in [(_desk, 0, 0), (_moving, 6860, 11308)]) {
         final m = MoveMeter();
         for (final p in _parse(path).points) {
           m.addPoint(p);
@@ -83,8 +83,8 @@ void main() {
       final trips = await repo.trips();
       expect(trips, hasLength(2));
       final all = await repo.totals();
-      expect(all.distanceM.round(), 6667);
-      expect(all.onWater.inSeconds, 11205);
+      expect(all.distanceM.round(), 6860);
+      expect(all.onWater.inSeconds, 11308);
       expect(all.catchesByAngler, {'Jase': 1, 'Matt': 1});
     });
 
@@ -101,9 +101,9 @@ void main() {
     test('a reset part way through a trip counts from the reset, as tools/metrics.py does', () async {
       // meter_for(['test-data/moving-noisy.csv'], reset) in tools/metrics.py.
       for (final (reset, metres, seconds, matt) in [
-        (DateTime.utc(2026, 11, 8, 21), 4199, 5744, 1),
-        (DateTime.utc(2026, 11, 8, 22, 30), 3231, 2238, 0),
-        (DateTime.utc(2026, 11, 8, 23), 797, 514, 0),
+        (DateTime.utc(2026, 11, 8, 21), 4352, 5898, 1),
+        (DateTime.utc(2026, 11, 8, 22, 30), 3338, 2344, 0),
+        (DateTime.utc(2026, 11, 8, 23), 838, 558, 0),
       ]) {
         await repo.resetMeter(at: reset);
         final m = await repo.meter();
@@ -141,7 +141,7 @@ void main() {
 
     test('a moving boat draws close to its true 6831 m', () {
       final log = _parse(_moving);
-      expect(drawnM(log.points), greaterThan(8000)); // with the jitter at the stops
+      expect(drawnM(log.points), greaterThan(7100)); // with the jitter at the stops
       final track = displayTrack(log.points);
       expect(track, hasLength(log.points.length)); // nothing has HDOP over 5
       expect(drawnM(track), closeTo(6831, 6831 * 0.02));

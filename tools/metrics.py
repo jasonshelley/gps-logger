@@ -16,9 +16,9 @@ import sys
 from datetime import datetime, timezone
 
 MAX_HDOP = 5.0          # points with a higher (or missing) HDOP are ignored
-MOVE_MIN_M = 25.0       # the movement threshold is never less than this
-MOVE_PER_HDOP_M = 30.0  # ... and grows with HDOP: max(25, 30 x HDOP) metres
-CONFIRM_S = 30          # a move counts once the position has stayed out that long
+MOVE_MIN_M = 5.0         # the movement threshold is never less than this
+MOVE_PER_HDOP3_M = 5.0   # ... and grows with HDOP cubed: max(5, 5 x HDOP^3) metres
+CONFIRM_S = 30          # from rest, a move counts once the position has stayed out that long
 SEGMENT_GAP_S = 900     # a longer gap between counted points starts a new segment
 
 EARTH_RADIUS_M = 6371009.0  # mean Earth radius, as TinyGPSPlusPlus uses
@@ -40,7 +40,7 @@ def distance_m(lat1, lon1, lat2, lon2):
 
 
 def threshold_m(hdop):
-    return max(MOVE_MIN_M, MOVE_PER_HDOP_M * hdop)
+    return max(MOVE_MIN_M, MOVE_PER_HDOP3_M * hdop * hdop * hdop)
 
 
 class MoveMeter:
@@ -80,7 +80,10 @@ class MoveMeter:
             return 0.0
         if self._out_since is None:
             self._out_since = t
-        if t - self._out_since < CONFIRM_S:
+        # From rest, the position has to stay out for CONFIRM_S. Once moving
+        # (a move within the last CONFIRM_S), every point outside counts at once.
+        moving = self._seg_last is not None and t - self._seg_last <= CONFIRM_S
+        if not moving and t - self._out_since < CONFIRM_S:
             return 0.0
         # Confirmed move.
         self.distance_m += d

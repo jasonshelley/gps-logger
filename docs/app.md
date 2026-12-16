@@ -73,7 +73,7 @@ The tests use the sample CSVs in `app/test/fixtures`. To regenerate those, run `
 
 `test/streams_test.dart` covers the check column, reading each stream's rows (including firmware a0e22d2's short event rows), working out catches (dating undated ones from the clock event, undos by key, by time and migrated ones), and whole syncs through `SyncController.runSession` against the fake logger: only new data the second time, pieces cut mid-row, a dropped link, a refused ACK, anglers sent and refused, renames, and Erase all data.
 
-`test/metrics_test.dart` reads the shared fixtures in `test-data/` and checks the app gives the same figures as `tools/metrics.py` and the logger: 0 m and 0 s for `stationary-desk.csv`, and 6667 m and 11 205 s for `moving-noisy.csv`. It also checks the trip meter with a reset part way through a trip. The figures match exactly. The logger reports whole metres, so distances are compared rounded to the metre.
+`test/metrics_test.dart` reads the shared fixtures in `test-data/` and checks the app gives the same figures as `tools/metrics.py` and the logger: 0 m and 0 s for `stationary-desk.csv`, and 6860 m and 11 308 s for `moving-noisy.csv`. It also checks the trip meter with a reset part way through a trip. The figures match exactly. The logger reports whole metres, so distances are compared rounded to the metre.
 
 `test/layout_test.dart` renders the home screen, every sync screen state, the erase flow, the anglers screen, the trip stats, the catch cards and the replay banner at the S21's size (360 × 800 dp). It does this at font scales 1.0, 1.1 (the S21's setting), 1.3, 1.5 and 2.0, and fails on any overflow. The test font is wider than Roboto, so it's stricter than the phone. The trip screen as a whole isn't covered, because its map is a platform view.
 
@@ -149,7 +149,7 @@ How trip stats are worked out:
 
 - **Distance** and **time on the water** follow the movement rule in [metrics.md](metrics.md), the same rule as the logger and `tools/metrics.py`. [move_meter.dart](../app/lib/core/move_meter.dart) is a straight port. In short:
   - Points with HDOP over 5 are ignored.
-  - The position must leave a circle of max(25 m, 30 m × HDOP) around the last counted position and stay out for 30 s before the move counts.
+  - The position must leave a circle of max(5 m, 5 m × HDOP³) around the last counted position and stay out for 30 s before the first move counts; once moving, every point outside the circle counts.
   - A gap of more than 900 s starts a new stretch.
   - Time on the water runs from the first move to the last in each stretch.
   - So GPS jitter while the boat sits still adds nothing. A logger on a desk reads 0 m, where the old leg-by-leg sum read about 3.2 km.
@@ -177,7 +177,7 @@ The top of the home screen works like a car's trip meter. It shows catches per a
   - Points the movement rule ignores (HDOP over 5) are left out.
   - Points that never became a confirmed move are pinned to where the boat sat, with a speed of 0.
   - So a stop is drawn as a dot in the slowest colour, not a scribble, and the boat marker sits still.
-  - Points that turn out to be part of a move keep their own positions, so the line still follows the boat. On `moving-noisy.csv` the drawn line is 6885 m (true 6831 m), where the raw points make 8178 m.
+  - Points that turn out to be part of a move keep their own positions, so the line still follows the boat. On `moving-noisy.csv` the drawn line is 6891 m (true 6831 m), where the raw points make 7222 m.
   - The trip list thumbnails draw the same track. A trip that never moved is a dot.
   - The GPX export keeps every point as logged.
 - **Catch pins:** circles in each angler's colour: Jase orange, Matt fuchsia. Tapping a pin scrolls the sheet to that catch.

@@ -26,7 +26,7 @@ double distanceM(double lat1, double lon1, double lat2, double lon2) {
 }
 
 double thresholdM(double hdop) {
-  double t = kMovePerHdopM * hdop;
+  double t = kMovePerHdop3M * hdop * hdop * hdop;
   return t > kMoveMinM ? t : kMoveMinM;
 }
 
@@ -61,7 +61,10 @@ double Meter::add(int64_t utc, double lat, double lon, double hdop) {
     out_ = true;
     outSince_ = utc;
   }
-  if (utc - outSince_ < kConfirmS) return 0;
+  // From rest, the position has to stay out for kConfirmS. Once moving (a
+  // move within the last kConfirmS), every point outside counts at once.
+  bool moving = segMoved_ && utc - segLast_ <= kConfirmS;
+  if (!moving && utc - outSince_ < kConfirmS) return 0;
 
   // A move: count it and re-anchor here.
   distanceM_ += d;

@@ -104,14 +104,18 @@ void test_distance_formula() {
 }
 
 void test_threshold_grows_with_hdop() {
-  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 25.0, movemeter::thresholdM(0.5));
-  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 30.0, movemeter::thresholdM(1.0));
-  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 105.0, movemeter::thresholdM(3.5));
+  // REQ-MOVE-002 v2: max(5 m, 5 m x HDOP^3).
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 5.0, movemeter::thresholdM(0.5));
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 5.0, movemeter::thresholdM(1.0));
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 40.0, movemeter::thresholdM(2.0));
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 214.375, movemeter::thresholdM(3.5));
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 625.0, movemeter::thresholdM(5.0));
 }
 
 void test_jitter_inside_threshold_adds_nothing() {
   Meter m;
-  for (int i = 0; i < 600; i++) addAt(m, i * 5, 20.0 * sin(i * 0.7), 20.0 * cos(i * 1.3));
+  // REQ-MOVE-007: jitter of up to 5 m each way at HDOP 1 (threshold 5 m).
+  for (int i = 0; i < 600; i++) addAt(m, i * 5, 5.0 * sin(i * 0.7), 5.0 * cos(i * 1.3));
   TEST_ASSERT_EQUAL_DOUBLE(0.0, m.distanceM());
   TEST_ASSERT_EQUAL_UINT32(0, m.waterS());
 }
@@ -125,11 +129,24 @@ void test_move_needs_30_s_outside() {
   TEST_ASSERT_EQUAL_UINT32(30, m.waterS());             // from t=10 to t=40
 }
 
+void test_once_moving_each_point_counts() {
+  // REQ-MOVE-003: from rest the position must stay out 30 s; after that, a
+  // point outside the threshold within 30 s of the last move counts at once.
+  Meter m;
+  addAt(m, 0, 0, 0);
+  for (int t = 5; t <= 30; t += 5) TEST_ASSERT_EQUAL_DOUBLE(0.0, addAt(m, t, t * 7.0 / 5, 0));
+  TEST_ASSERT_DOUBLE_WITHIN(0.01, 49.0, addAt(m, 35, 49, 0));  // out since t=5: the first move
+  TEST_ASSERT_DOUBLE_WITHIN(0.01, 7.0, addAt(m, 40, 56, 0));   // moving: counts at once
+  TEST_ASSERT_EQUAL_UINT32(35, m.waterS());
+  TEST_ASSERT_EQUAL_DOUBLE(0.0, addAt(m, 45, 56, 0));  // stopped
+  TEST_ASSERT_EQUAL_DOUBLE(0.0, addAt(m, 85, 63, 0));  // 45 s after the last move: from rest again
+}
+
 void test_coming_back_inside_cancels() {
   Meter m;
   addAt(m, 0, 0, 0);
   addAt(m, 10, 60, 0);
-  addAt(m, 20, 10, 0);  // back inside: the excursion is forgotten
+  addAt(m, 20, 3, 0);   // back inside: the excursion is forgotten
   TEST_ASSERT_EQUAL_DOUBLE(0.0, addAt(m, 40, 60, 0));  // out again from t=40
   TEST_ASSERT_EQUAL_DOUBLE(0.0, m.distanceM());
 }
@@ -137,12 +154,12 @@ void test_coming_back_inside_cancels() {
 void test_hdop_sets_the_threshold() {
   Meter a, b;
   addAt(a, 0, 0, 0, 1.0);
-  addAt(a, 10, 40, 0, 1.0);
-  addAt(a, 40, 40, 0, 1.0);  // 40 m >= 30 m: a move
-  TEST_ASSERT_DOUBLE_WITHIN(0.01, 40.0, a.distanceM());
+  addAt(a, 10, 30, 0, 1.0);
+  addAt(a, 40, 30, 0, 1.0);  // 30 m >= 5 m: a move
+  TEST_ASSERT_DOUBLE_WITHIN(0.01, 30.0, a.distanceM());
   addAt(b, 0, 0, 0, 2.0);
-  addAt(b, 10, 40, 0, 2.0);
-  addAt(b, 40, 40, 0, 2.0);  // 40 m < 60 m: not a move
+  addAt(b, 10, 30, 0, 2.0);
+  addAt(b, 40, 30, 0, 2.0);  // 30 m < 40 m: not a move
   TEST_ASSERT_EQUAL_DOUBLE(0.0, b.distanceM());
 }
 
@@ -165,7 +182,7 @@ void test_gap_starts_a_new_segment() {
   addAt(m, 120, 200, 0);  // moves at t=120 (out since t=60)
   TEST_ASSERT_DOUBLE_WITHIN(0.01, 200.0, m.distanceM());
   TEST_ASSERT_EQUAL_UINT32(60, m.waterS());
-  // 16 minutes later, 1 km away: re-anchors without adding the jump.
+  // 16 minutes later, 1 km away: a new reference point, without adding the jump.
   TEST_ASSERT_EQUAL_DOUBLE(0.0, addAt(m, 120 + 960, 1200, 0));
   addAt(m, 1140, 1300, 0);
   addAt(m, 1200, 1400, 0);  // a move of 200 m, out since t=1140
@@ -188,14 +205,14 @@ void test_slow_drift_counts() {
   TEST_ASSERT_TRUE(m.waterS() >= 3300);
 }
 
-void test_time_at_anchor_between_moves_counts() {
+void test_time_stopped_between_moves_counts() {
   Meter m;
   for (int i = 0; i <= 60; i++) addAt(m, i * 5, i * 7.0, 0);  // 5 min at 5 km/h
   double x = 60 * 7.0;
-  for (int i = 1; i <= 60; i++) addAt(m, 300 + i * 60, x, 0);  // an hour at anchor
+  for (int i = 1; i <= 60; i++) addAt(m, 300 + i * 60, x, 0);  // an hour stopped
   for (int i = 1; i <= 60; i++) addAt(m, 3900 + i * 5, x + i * 7.0, 0);  // 5 min more
   TEST_ASSERT_DOUBLE_WITHIN(60.0, 840.0, m.distanceM());
-  TEST_ASSERT_TRUE(m.waterS() >= 4000);  // the hour at anchor is in
+  TEST_ASSERT_TRUE(m.waterS() >= 4000);  // the hour stopped is in
   TEST_ASSERT_TRUE(m.waterS() <= 4200);
 }
 
@@ -227,12 +244,12 @@ void test_moving_track_is_within_5_percent() {
   const double trueM = 6831.0;    // from tools/make_fixtures.py
   TEST_ASSERT_DOUBLE_WITHIN(trueM * 0.05, trueM, r.distanceM);
   // Time on the water: 3 h from leaving to the end of motoring back (the hour
-  // at anchor included), plus 10 min after the gap. Moves start and end a
+  // stopped included), plus 10 min after the gap. Moves start and end a
   // little late, so allow 5 minutes.
   TEST_ASSERT_UINT32_WITHIN(300, 11400, r.waterS);
   // The same numbers as the reference implementation, tools/metrics.py.
-  TEST_ASSERT_DOUBLE_WITHIN(0.5, 6666.6, r.distanceM);
-  TEST_ASSERT_EQUAL_UINT32(11205, r.waterS);
+  TEST_ASSERT_DOUBLE_WITHIN(0.5, 6860.1, r.distanceM);
+  TEST_ASSERT_EQUAL_UINT32(11308, r.waterS);
 }
 
 int main(int, char**) {
@@ -241,13 +258,14 @@ int main(int, char**) {
   RUN_TEST(test_threshold_grows_with_hdop);
   RUN_TEST(test_jitter_inside_threshold_adds_nothing);
   RUN_TEST(test_move_needs_30_s_outside);
+  RUN_TEST(test_once_moving_each_point_counts);
   RUN_TEST(test_coming_back_inside_cancels);
   RUN_TEST(test_hdop_sets_the_threshold);
   RUN_TEST(test_points_over_hdop_5_are_ignored);
   RUN_TEST(test_gap_starts_a_new_segment);
   RUN_TEST(test_going_back_in_time_starts_a_new_segment);
   RUN_TEST(test_slow_drift_counts);
-  RUN_TEST(test_time_at_anchor_between_moves_counts);
+  RUN_TEST(test_time_stopped_between_moves_counts);
   RUN_TEST(test_clear_starts_again);
   RUN_TEST(test_desk_log_is_stationary);
   RUN_TEST(test_moving_track_is_within_5_percent);

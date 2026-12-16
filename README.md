@@ -134,7 +134,7 @@ The logger reads the GPS and writes a track point:
 - every 60 s otherwise
 - only when HDOP is 5 or less
 
-"Moving" means the movement rule in [docs/metrics.md](docs/metrics.md) confirmed a move in the last 2 minutes: the position stayed at least max(25 m, 30 m × HDOP) from where it was for 30 s. The point that completes a move is always logged. GPS speed isn't used, because it reads several km/h when the logger is sitting still indoors. So a logger left on a desk writes one point a minute, however much its position wanders.
+"Moving" means the movement rule in [docs/metrics.md](docs/metrics.md) confirmed a move in the last 2 minutes: the position stayed at least max(5 m, 5 m × HDOP³) from where it was for 30 s. The point that completes a move is always logged. GPS speed isn't used, because it reads several km/h when the logger is sitting still indoors. So a logger left on a desk writes one point a minute, however much its position wanders.
 
 Each catch button belongs to an angler: button 1 (green) is the first angler, button 2 (yellow) the second (see [Anglers](#anglers)). On the screen each angler's name and catch banner are in their button's colour, so they match the membrane switch whatever colour the app gives that person (`ANGLER_BUTTON_COLOURS` in `config.h`).
 
@@ -171,7 +171,7 @@ The screen's trip **starts when the logger is switched on and ends when it enter
 | distance | metres moved |
 | time (h:mm) | time on the water |
 
-Both follow the movement rule in [docs/metrics.md](docs/metrics.md), which the phone app uses too. A move only counts once the position has gone at least 25 m from where it was (more at a worse HDOP) and stayed out for 30 s, so GPS jitter while the logger sits still adds nothing. Time on the water runs from the first move to the last in each stretch of logging, so time at anchor between moves counts, but time on a desk, or waiting at the ramp before setting off, doesn't. A gap of over 15 minutes (logger off, in Transfer mode or without a fix) starts a new stretch, and neither the time nor the straight line across the gap counts.
+Both follow the movement rule in [docs/metrics.md](docs/metrics.md), which the phone app uses too. A move only counts once the position has gone at least 5 m from where it was (much more at a worse HDOP: 40 m at HDOP 2) and stayed out for 30 s, so GPS jitter while the logger sits still adds nothing. Once it's moving, every point that's moved on by the threshold counts straight away. Time on the water runs from the first move to the last in each stretch of logging, so time stopped between moves counts, but time on a desk, or waiting at the ramp before setting off, doesn't. A gap of over 15 minutes (logger off, in Transfer mode or without a fix) starts a new stretch, and neither the time nor the straight line across the gap counts.
 
 The trip lives in RAM only: nothing is saved or rebuilt from the card.
 
@@ -244,10 +244,10 @@ USB serial at 115200 baud. Type a command and press Enter. Lines over 96 charact
 
 File names without a leading `/` are in the root folder, for example `cat data/track/2026/20261130.csv`.
 
-[tools/console.py](tools/console.py) runs commands from PowerShell without a serial monitor. It finds the logger by its USB ID (or takes `--port`). Opening the port resets the board, so it waits for the boot banner first:
+The estate's bench tool `console.py` runs commands from PowerShell without a serial monitor. It lives in the R2 estate (jasonshelley/rsquared, `estate/bench/`), with `screenshot.py`, which saves the screen as a PNG. It finds the logger by its USB ID (or takes `--port`). Opening the port resets the board, so it waits for the boot banner first:
 
 ```powershell
-C:\pioenv\Scripts\python.exe tools\console.py status "tail anglers.txt 5"
+C:\pio\venv\Scripts\python.exe <rsquared>\estate\bench\console.py status "tail anglers.txt 5"
 ```
 
 `--watch 120 --every 30` keeps printing for 2 minutes and sends `status` every 30 s; `--watch 15` on its own just shows the boot log. It doesn't answer `yes` for you: add `yes` as the next command if you mean it.
@@ -286,7 +286,6 @@ tools/metrics.py        reference implementation of docs/metrics.md
 tools/make_fixtures.py  makes the fixtures in test-data/
 tools/pio.ps1           runs PlatformIO with this PC's settings
 tools/fw_version.py     build step: puts the git commit in include/fw_version.h
-tools/console.py        runs serial console commands from the command line
 ```
 
 ## Tests

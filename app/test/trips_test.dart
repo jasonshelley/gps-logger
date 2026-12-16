@@ -41,7 +41,7 @@ void main() {
       CatchEvent(angler: 'Jase', time: DateTime.utc(2026, 11, 8, 0, 20)),
     ];
     final s = computeTripStats(points, catches);
-    // Out of the 30 m circle at 200 s, confirmed at 400 s: one move of
+    // Out of the 5 m circle at 200 s, confirmed at 400 s: one move of
     // 2224 m. The rest sits inside the new circle, so the drift adds nothing.
     expect(s.distanceM, closeTo(2224, 1));
     expect(s.waterS, 200); // from when the move started to when it was counted
@@ -59,7 +59,7 @@ void main() {
       pt(10, -33.80, 151.2),
       pt(60, -33.70, 151.2, 90, 9.9), // HDOP 9.9: ignored, speed and all
       pt(100, -33.70, 151.2, 90, 9.9),
-      pt(10 + 20 * 60, -33.81, 151.2), // after a 20-minute gap: a new anchor
+      pt(10 + 20 * 60, -33.81, 151.2), // after a 20-minute gap: a new reference point
       pt(20 + 20 * 60, -33.8101, 151.2),
     ], const []);
     expect(s.distanceM, 0);
