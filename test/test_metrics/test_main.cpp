@@ -169,7 +169,7 @@ void test_gap_starts_a_new_segment() {
   addAt(m, 120, 200, 0);  // moves at t=120 (out since t=60)
   TEST_ASSERT_DOUBLE_WITHIN(0.01, 200.0, m.distanceM());
   TEST_ASSERT_EQUAL_UINT32(60, m.waterS());
-  // 16 minutes later, 1 km away: re-anchors without adding the jump.
+  // 16 minutes later, 1 km away: a new reference point, without adding the jump.
   TEST_ASSERT_EQUAL_DOUBLE(0.0, addAt(m, 120 + 960, 1200, 0));
   addAt(m, 1140, 1300, 0);
   addAt(m, 1200, 1400, 0);  // a move of 200 m, out since t=1140
@@ -192,14 +192,14 @@ void test_slow_drift_counts() {
   TEST_ASSERT_TRUE(m.waterS() >= 3300);
 }
 
-void test_time_at_anchor_between_moves_counts() {
+void test_time_stopped_between_moves_counts() {
   Meter m;
   for (int i = 0; i <= 60; i++) addAt(m, i * 5, i * 7.0, 0);  // 5 min at 5 km/h
   double x = 60 * 7.0;
-  for (int i = 1; i <= 60; i++) addAt(m, 300 + i * 60, x, 0);  // an hour at anchor
+  for (int i = 1; i <= 60; i++) addAt(m, 300 + i * 60, x, 0);  // an hour stopped
   for (int i = 1; i <= 60; i++) addAt(m, 3900 + i * 5, x + i * 7.0, 0);  // 5 min more
   TEST_ASSERT_DOUBLE_WITHIN(60.0, 840.0, m.distanceM());
-  TEST_ASSERT_TRUE(m.waterS() >= 4000);  // the hour at anchor is in
+  TEST_ASSERT_TRUE(m.waterS() >= 4000);  // the hour stopped is in
   TEST_ASSERT_TRUE(m.waterS() <= 4200);
 }
 
@@ -231,7 +231,7 @@ void test_moving_track_is_within_5_percent() {
   const double trueM = 6831.0;    // from tools/make_fixtures.py
   TEST_ASSERT_DOUBLE_WITHIN(trueM * 0.05, trueM, r.distanceM);
   // Time on the water: 3 h from leaving to the end of motoring back (the hour
-  // at anchor included), plus 10 min after the gap. Moves start and end a
+  // stopped included), plus 10 min after the gap. Moves start and end a
   // little late, so allow 5 minutes.
   TEST_ASSERT_UINT32_WITHIN(300, 11400, r.waterS);
   // The same numbers as the reference implementation, tools/metrics.py.
@@ -251,7 +251,7 @@ int main(int, char**) {
   RUN_TEST(test_gap_starts_a_new_segment);
   RUN_TEST(test_going_back_in_time_starts_a_new_segment);
   RUN_TEST(test_slow_drift_counts);
-  RUN_TEST(test_time_at_anchor_between_moves_counts);
+  RUN_TEST(test_time_stopped_between_moves_counts);
   RUN_TEST(test_clear_starts_again);
   RUN_TEST(test_desk_log_is_stationary);
   RUN_TEST(test_moving_track_is_within_5_percent);

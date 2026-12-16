@@ -18,11 +18,11 @@ Implemented by three units:
   written to the card (6 decimals for position, 1 for HDOP).
 - **Counted point:** a track point with HDOP of 5 or less (REQ-MOVE-004).
 - **Threshold:** max(5 m, 5 m × the point's HDOP³) (REQ-MOVE-002).
-- **Anchor:** the last position a move ended at, or the first counted point of
+- **Reference point:** the position the last move ended at, or the first counted point of
   a segment.
 - **Segment:** a run of counted points with no gap over 15 minutes
   (REQ-MOVE-005).
-- **Move:** the position stays at least the threshold from the anchor for
+- **Move:** the position stays at least the threshold from the reference point for
   30 s (REQ-MOVE-003).
 
 ## Truths

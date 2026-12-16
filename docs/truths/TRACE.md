@@ -30,14 +30,14 @@ Test names:
 | | back in time table | C: test_going_back_in_time_starts_a_new_segment | **none** |
 | REQ-MOVE-006 | one move: 30 s | C: test_move_needs_30_s_outside | **none** |
 | | two segments: 120 s | C: test_gap_starts_a_new_segment | **none** |
-| | hour stopped: 4000 to 4200 s | C: test_time_at_anchor_between_moves_counts | **none** |
+| | hour stopped: 4000 to 4200 s | C: test_time_stopped_between_moves_counts | **none** |
 | | no move: 0 s | C: test_jitter_inside_threshold_adds_nothing | **none** |
 | | Always / Never lines | **none** | **none** |
 | REQ-MOVE-007 | desk log | C: test_desk_log_is_stationary | covered by REQ-MOVE-009's exact 0 |
 | | synthetic jitter | C: test_jitter_inside_threshold_adds_nothing | **none** |
 | REQ-MOVE-008 | moving-noisy, within 5% / 300 s | C: test_moving_track_is_within_5_percent | covered by REQ-MOVE-009's exact numbers |
 | | drift 1 km/h | C: test_slow_drift_counts | **none** |
-| | motor, anchor, motor | C: test_time_at_anchor_between_moves_counts | **none** |
+| | motor, stop, motor | C: test_time_stopped_between_moves_counts | **none** |
 | REQ-MOVE-009 | desk, moving-noisy | C: the exact asserts in the two fixture tests | D: the shared fixtures (3 tests) |
 | | gps20261108.csv, and from a reset time | **none** | D: meter_test.dart (two tests) |
 | | moving-noisy from a reset time (3 rows) | n/a: the logger's trip has no reset | D: a reset part way through a trip |

@@ -35,8 +35,7 @@ curve is steep: small at a good HDOP, large at a poor one.
 **Always:** a higher HDOP gives a threshold at least as large as a lower HDOP.
 
 **Accepted limits:** position wander of more than about ±5 m at HDOP 1 that lasts
-30 s counts as movement. The boat doesn't anchor, so swinging on a rope isn't a
-concern, but there's no real log of the boat sitting still at HDOP 1 to check
-this against yet.
+30 s counts as movement. There's no real log of the boat sitting still at HDOP 1 to
+check this against yet.
 
 **Changes:** v2 (2026-12-16): was max(25 m, 30 m × HDOP).

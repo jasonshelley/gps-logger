@@ -45,7 +45,7 @@ Haversine with the same radius agrees to well under a millimetre at these distan
 
 ## The rule
 
-The meter keeps an **anchor**, the last counted position. It processes points one at a time:
+The meter keeps a **reference point**, the position the last move ended at (or the first point of a segment). It processes points one at a time:
 
 ```
 for each track point p (time t, lat, lon, hdop), in file order:
@@ -53,10 +53,10 @@ for each track point p (time t, lat, lon, hdop), in file order:
     if no previous counted point, or t < last_t, or t − last_t > 900:
         # a new segment
         close the current segment's time on the water (see below)
-        anchor = p;  out_since = none;  last_t = t
+        ref = p;  out_since = none;  last_t = t
         continue                          # no distance for the jump
     last_t = t
-    d = distance(anchor, p)
+    d = distance(ref, p)
     if d < max(5, 5 × hdop³):
         out_since = none                  # back inside: forget the excursion
         continue
@@ -68,19 +68,19 @@ for each track point p (time t, lat, lon, hdop), in file order:
     distance += d
     if the segment has no move yet: seg_first = out_since
     seg_last = t
-    anchor = p;  out_since = none
+    ref = p;  out_since = none
 ```
 
 Some details:
 
 - "Last counted point" means the last point with HDOP ≤ 5. Ignored points don't count towards the gap.
-- A move adds the straight-line distance from the anchor to the confirming point. The points in between aren't added. The anchor then jumps to that point, and the next move is measured from there.
+- A move adds the straight-line distance from the reference point to the confirming point. The points in between aren't added. The reference point then jumps to that point, and the next move is measured from there.
 - Every point must stay outside the circle for the 30 seconds. One point back inside resets `out_since`, even if the next point is outside again.
 - Each point is tested against its own HDOP's threshold.
 
 ## Time on the water
 
-For each segment: **from when its first move started (`seg_first`, the time the position first left the anchor's circle for that move) to its last move (`seg_last`)**. A segment with no move counts 0. Time on the water is the sum over all segments.
+For each segment: **from when its first move started (`seg_first`, the time the position first left the reference point's circle for that move) to its last move (`seg_last`)**. A segment with no move counts 0. Time on the water is the sum over all segments.
 
 So time spent stopped between moves counts, because it's between the segment's first and last move. A logger that sits still all day counts nothing, and so does time before the first move or after the last one, such as waiting at the ramp. Time across a gap of over 15 min (logger off, in Transfer mode, or no good fix) doesn't count.
 

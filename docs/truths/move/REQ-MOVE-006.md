@@ -13,11 +13,11 @@ links:
 # REQ-MOVE-006 v2: Time on the water runs from first move to last in each segment
 
 Time on the water is the sum, over segments, of the time from when the
-segment's first move left the anchor's circle to the point that completed its
+segment's first move left the reference point's circle to the point that completed its
 last move.
 
-**Rationale:** Time stopped between moves (the boat doesn't anchor, but it
-sits still while fishing) is fishing time and counts. Time
+**Rationale:** Time stopped between moves, sitting still while fishing, is
+fishing time and counts. Time
 before the first move (waiting at the ramp) and after the last one (on the
 desk) doesn't.
 

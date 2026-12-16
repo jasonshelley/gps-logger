@@ -89,7 +89,7 @@ def true_motion():
     yield from run(1500, 5.0, lambda s: 60 + 25 * math.sin(s / 200.0), "A motor out")
     yield from run(60, 5.0, lambda s: 60 + bend + 2.0 * s, "A motor out")  # a 120-degree turn
     yield from run(240, 5.0, lambda s: 180 + bend + 10 * math.sin(s / 60.0), "A motor out")
-    yield from run(3600, 0.0, lambda s: 0.0, "B at anchor")
+    yield from run(3600, 0.0, lambda s: 0.0, "B stopped")
     yield from run(3600, 1.0, lambda s: 135 + 15 * math.sin(s / 900.0), "C drift 1 km/h")
     yield from run(1800, 5.0, lambda s: 270 + 20 * math.sin(s / 300.0), "D motor back")
     for _ in range(1200):  # logger switched to Transfer for 20 minutes
