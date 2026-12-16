@@ -62,8 +62,9 @@ for each track point p (time t, lat, lon, hdop), in file order:
         continue
     if out_since is none:
         out_since = t                     # just left the circle
-    if t − out_since < 30:
-        continue                          # not out long enough yet
+    moving = the segment has a move and t − seg_last ≤ 30
+    if not moving and t − out_since < 30:
+        continue                          # from rest: not out long enough yet
     # a move
     distance += d
     if the segment has no move yet: seg_first = out_since
@@ -75,7 +76,7 @@ Some details:
 
 - "Last counted point" means the last point with HDOP ≤ 5. Ignored points don't count towards the gap.
 - A move adds the straight-line distance from the reference point to the confirming point. The points in between aren't added. The reference point then jumps to that point, and the next move is measured from there.
-- Every point must stay outside the circle for the 30 seconds. One point back inside resets `out_since`, even if the next point is outside again.
+- From rest, every point must stay outside the circle for the 30 seconds. Once moving (a move in the last 30 s), each point outside the circle is a move straight away, so the route is measured point by point (REQ-MOVE-003 v3, 2026-12-16). One point back inside resets `out_since`, even if the next point is outside again.
 - Each point is tested against its own HDOP's threshold.
 
 ## Time on the water
@@ -114,7 +115,7 @@ GPS speed isn't used. A logger sitting still, however much its position wanders,
 | Fixture | What it is | Distance | Time on the water |
 |---|---|---|---|
 | `stationary-desk.csv` | The real desk log from 2026-11-11 (313 points over 1.6 h, indoors, HDOP 2.2–5.0), moved to open water | **0 m** (the first rule: 3231 m) | **0 s** (the first rule: 3939 s) |
-| `moving-noisy.csv` | Synthetic, ±3 m noise: 30 min at 5 km/h, 1 h stopped, 1 h drifting at 1 km/h, 30 min at 5 km/h, a 20 min gap, 10 min at 5 km/h | **6774 m** of a true 6831 m (−0.8%) | **11 283 s** (3:08:03). The true figure is 11 400 s (3:10), including the hour stopped |
+| `moving-noisy.csv` | Synthetic, ±3 m noise: 30 min at 5 km/h, 1 h stopped, 1 h drifting at 1 km/h, 30 min at 5 km/h, a 20 min gap, 10 min at 5 km/h | **6860 m** of a true 6831 m (+0.4%) | **11 308 s** (3:08:28). The true figure is 11 400 s (3:10), including the hour stopped |
 
 Under the earlier threshold, `max(25 m, 30 m × HDOP)`, the moving fixture (then with ±8 m noise) gave 6667 m and 11 205 s.
 
@@ -123,8 +124,8 @@ The desk log still gives 0 m with the threshold at `max(5 m, 10 m × HDOP²)` to
 ## Known limits
 
 - **The end of each run is lost.** When the boat stops, the last partial step, less than the threshold (5 m at HDOP 1), isn't counted. That's up to about 5 m per stop on the water.
-- **Tight turns are cut.** Moves are straight lines between points 50–80 m apart at 5 km/h, so a zigzag smaller than that is shortened. Gentle trolling curves lose very little.
-- **Moves start a little late.** A move is counted 30 s after it starts, and time on the water starts when the position left the circle. On the fixture, time on the water comes out about 3 minutes short over 3 hours.
+- **Noise adds a little while moving.** Each logged point is a move, so GPS noise across each 5 s step is counted: +0.4% on the moving fixture.
+- **Moves start a little late.** From rest, a move is counted 30 s after it starts, and time on the water starts when the position left the circle. On the fixture, time on the water comes out about 3 minutes short over 3 hours.
 - **Rounding.** The firmware uses double precision, like Python and Kotlin/Java. A point almost exactly on a threshold could in theory fall on different sides in different languages. With these fixtures the C++ tests expect the reference's numbers exactly.
 - A logger left somewhere with worse jitter than the desk (for example deeper indoors with HDOP under 2.2 but big multipath errors) could still count a little.
 

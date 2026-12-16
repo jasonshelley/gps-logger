@@ -40,17 +40,17 @@ void main() {
       expect(s.waterS, 0);
     });
 
-    test('a noisy day on the water: 6774 m (true 6831 m) and 11 283 s', () {
+    test('a noisy day on the water: 6860 m (true 6831 m) and 11 308 s', () {
       final log = _parse(_moving);
       final s = computeTripStats(log.points, log.catches);
-      expect(s.distanceM.round(), 6774);
-      expect(s.waterS, 11283);
-      expect(s.onWater, const Duration(hours: 3, minutes: 8, seconds: 3));
+      expect(s.distanceM.round(), 6860);
+      expect(s.waterS, 11308);
+      expect(s.onWater, const Duration(hours: 3, minutes: 8, seconds: 28));
       expect(s.catchesByAngler, {'Jase': 1, 'Matt': 1});
     });
 
     test('the meter fed point by point gives the same numbers', () {
-      for (final (path, metres, seconds) in [(_desk, 0, 0), (_moving, 6774, 11283)]) {
+      for (final (path, metres, seconds) in [(_desk, 0, 0), (_moving, 6860, 11308)]) {
         final m = MoveMeter();
         for (final p in _parse(path).points) {
           m.addPoint(p);
@@ -83,8 +83,8 @@ void main() {
       final trips = await repo.trips();
       expect(trips, hasLength(2));
       final all = await repo.totals();
-      expect(all.distanceM.round(), 6774);
-      expect(all.onWater.inSeconds, 11283);
+      expect(all.distanceM.round(), 6860);
+      expect(all.onWater.inSeconds, 11308);
       expect(all.catchesByAngler, {'Jase': 1, 'Matt': 1});
     });
 
@@ -101,9 +101,9 @@ void main() {
     test('a reset part way through a trip counts from the reset, as tools/metrics.py does', () async {
       // meter_for(['test-data/moving-noisy.csv'], reset) in tools/metrics.py.
       for (final (reset, metres, seconds, matt) in [
-        (DateTime.utc(2026, 11, 8, 21), 4287, 5854, 1),
-        (DateTime.utc(2026, 11, 8, 22, 30), 3287, 2316, 0),
-        (DateTime.utc(2026, 11, 8, 23), 807, 540, 0),
+        (DateTime.utc(2026, 11, 8, 21), 4352, 5898, 1),
+        (DateTime.utc(2026, 11, 8, 22, 30), 3338, 2344, 0),
+        (DateTime.utc(2026, 11, 8, 23), 838, 558, 0),
       ]) {
         await repo.resetMeter(at: reset);
         final m = await repo.meter();

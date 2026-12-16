@@ -23,7 +23,8 @@ namespace movemeter {
 constexpr double kMaxHdop = 5.0;        // points with a higher HDOP are ignored
 constexpr double kMoveMinM = 5.0;       // the movement threshold is at least this ...
 constexpr double kMovePerHdop3M = 5.0;  // ... and grows with HDOP cubed: max(5, 5 x HDOP^3)
-constexpr int64_t kConfirmS = 30;       // a move counts once the position has stayed out this long
+constexpr int64_t kConfirmS = 30;       // from rest, a move counts once the position has stayed out this long;
+                                        // within this long of the last move, a point outside counts at once
 constexpr int64_t kSegmentGapS = 900;   // a longer gap between counted points starts a new segment
 
 // Great-circle distance in metres. The same formula and Earth radius

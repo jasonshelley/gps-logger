@@ -171,7 +171,7 @@ The screen's trip **starts when the logger is switched on and ends when it enter
 | distance | metres moved |
 | time (h:mm) | time on the water |
 
-Both follow the movement rule in [docs/metrics.md](docs/metrics.md), which the phone app uses too. A move only counts once the position has gone at least 5 m from where it was (much more at a worse HDOP: 40 m at HDOP 2) and stayed out for 30 s, so GPS jitter while the logger sits still adds nothing. Time on the water runs from the first move to the last in each stretch of logging, so time stopped between moves counts, but time on a desk, or waiting at the ramp before setting off, doesn't. A gap of over 15 minutes (logger off, in Transfer mode or without a fix) starts a new stretch, and neither the time nor the straight line across the gap counts.
+Both follow the movement rule in [docs/metrics.md](docs/metrics.md), which the phone app uses too. A move only counts once the position has gone at least 5 m from where it was (much more at a worse HDOP: 40 m at HDOP 2) and stayed out for 30 s, so GPS jitter while the logger sits still adds nothing. Once it's moving, every point that's moved on by the threshold counts straight away. Time on the water runs from the first move to the last in each stretch of logging, so time stopped between moves counts, but time on a desk, or waiting at the ramp before setting off, doesn't. A gap of over 15 minutes (logger off, in Transfer mode or without a fix) starts a new stretch, and neither the time nor the straight line across the gap counts.
 
 The trip lives in RAM only: nothing is saved or rebuilt from the card.
 

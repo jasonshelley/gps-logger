@@ -24,12 +24,12 @@ REQ-MOVE-007 and REQ-MOVE-008.
 | Track | Distance | Time on the water |
 |---|---|---|
 | `test-data/stationary-desk.csv` | 0 m | 0 s |
-| `test-data/moving-noisy.csv` | 6774 m | 11 283 s |
-| `app/test/fixtures/gps20261108.csv` | 8497 m | 11 755 s |
-| `app/test/fixtures/gps20261108.csv` from 2026-11-07T20:00Z | 4566 m | 6225 s |
-| `test-data/moving-noisy.csv` from 2026-11-08T21:00Z | 4287 m | 5854 s |
-| `test-data/moving-noisy.csv` from 2026-11-08T22:30Z | 3287 m | 2316 s |
-| `test-data/moving-noisy.csv` from 2026-11-08T23:00Z | 807 m | 540 s |
+| `test-data/moving-noisy.csv` | 6860 m | 11 308 s |
+| `app/test/fixtures/gps20261108.csv` | 8507 m | 11 395 s |
+| `app/test/fixtures/gps20261108.csv` from 2026-11-07T20:00Z | 4568 m | 5865 s |
+| `test-data/moving-noisy.csv` from 2026-11-08T21:00Z | 4352 m | 5898 s |
+| `test-data/moving-noisy.csv` from 2026-11-08T22:30Z | 3338 m | 2344 s |
+| `test-data/moving-noisy.csv` from 2026-11-08T23:00Z | 838 m | 558 s |
 
 **Always:** every implementation's distance, rounded to the metre, equals the
 reference's.
@@ -40,4 +40,4 @@ reference's.
 on different sides in different languages. None of the fixtures does.
 
 **Changes:** v2 (2026-12-16) follows REQ-MOVE-002 v2, the 5 m threshold, and the
-regenerated moving fixture (noise up to ± 3 m).
+regenerated moving fixture (noise up to ± 3 m), and REQ-MOVE-003 v3.

@@ -102,7 +102,10 @@ class MoveMeter {
       return MoveStep.inside;
     }
     final out = _outSince ??= t;
-    if (t - out < confirmS) return MoveStep.pending;
+    // From rest, the position has to stay out for [confirmS]. Once moving (a
+    // move within the last [confirmS]), every point outside counts at once.
+    final moving = _segLast != null && t - _segLast! <= confirmS;
+    if (!moving && t - out < confirmS) return MoveStep.pending;
     distanceM += d;
     _segFirst ??= out;
     _segLast = t;

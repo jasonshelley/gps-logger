@@ -22,6 +22,7 @@ Test names:
 | | HDOP 1.3 | **none** | **none** |
 | | Always: at least 5 m; grows with HDOP | **none** | **none** |
 | REQ-MOVE-003 | 30 s out table | C: test_move_needs_30_s_outside | **none** |
+| | moving at 5 km/h table | C: test_once_moving_each_point_counts | **none** |
 | | back inside table | C: test_coming_back_inside_cancels | **none** |
 | | Always / Never lines | partly, through the tables | **none** |
 | REQ-MOVE-004 | HDOP over 5 table | C: test_points_over_hdop_5_are_ignored | **none** |

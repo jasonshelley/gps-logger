@@ -4,7 +4,7 @@ Log files in the logger's CSV format, used by the movement and trip metrics test
 
 | File | What it is | Expected |
 |---|---|---|
-| `stationary-desk.csv` | A real log: the logger sat on a desk indoors on 2026-11-11 for 1.6 h (313 points, HDOP 2.2–5.0). Its position wandered up to 100 m and the GPS speed read 2–14 km/h. The old trip meter counted 3231 m and 3939 s from it | Under 50 m and about 0 s on the water. Today's rule gives 0 m and 0 s |
+| `stationary-desk.csv` | A real log: the logger sat on a desk indoors on 2026-11-11 for 1.6 h (313 points, HDOP 2.2–5.0). Its position wandered up to 100 m and the GPS speed read 2–14 km/h. The old trip meter counted 3231 m and 3939 s from it | Under 50 m and about 0 s on the water. Today's rule gives 6860 m (+0.4%) and 11 308 s |
 | `moving-noisy.csv` | Synthetic, made by `tools/make_fixtures.py moving` (seed 7). See below | Within 5% of the true 6831 m, and the hour stopped counted in time on the water. Today's rule gives 6774 m (−0.8%) and 11 283 s |
 
 ## stationary-desk.csv is moved

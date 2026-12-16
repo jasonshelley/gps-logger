@@ -129,6 +129,19 @@ void test_move_needs_30_s_outside() {
   TEST_ASSERT_EQUAL_UINT32(30, m.waterS());             // from t=10 to t=40
 }
 
+void test_once_moving_each_point_counts() {
+  // REQ-MOVE-003: from rest the position must stay out 30 s; after that, a
+  // point outside the threshold within 30 s of the last move counts at once.
+  Meter m;
+  addAt(m, 0, 0, 0);
+  for (int t = 5; t <= 30; t += 5) TEST_ASSERT_EQUAL_DOUBLE(0.0, addAt(m, t, t * 7.0 / 5, 0));
+  TEST_ASSERT_DOUBLE_WITHIN(0.01, 49.0, addAt(m, 35, 49, 0));  // out since t=5: the first move
+  TEST_ASSERT_DOUBLE_WITHIN(0.01, 7.0, addAt(m, 40, 56, 0));   // moving: counts at once
+  TEST_ASSERT_EQUAL_UINT32(35, m.waterS());
+  TEST_ASSERT_EQUAL_DOUBLE(0.0, addAt(m, 45, 56, 0));  // stopped
+  TEST_ASSERT_EQUAL_DOUBLE(0.0, addAt(m, 85, 63, 0));  // 45 s after the last move: from rest again
+}
+
 void test_coming_back_inside_cancels() {
   Meter m;
   addAt(m, 0, 0, 0);
@@ -235,8 +248,8 @@ void test_moving_track_is_within_5_percent() {
   // little late, so allow 5 minutes.
   TEST_ASSERT_UINT32_WITHIN(300, 11400, r.waterS);
   // The same numbers as the reference implementation, tools/metrics.py.
-  TEST_ASSERT_DOUBLE_WITHIN(0.5, 6773.6, r.distanceM);
-  TEST_ASSERT_EQUAL_UINT32(11283, r.waterS);
+  TEST_ASSERT_DOUBLE_WITHIN(0.5, 6860.1, r.distanceM);
+  TEST_ASSERT_EQUAL_UINT32(11308, r.waterS);
 }
 
 int main(int, char**) {
@@ -245,6 +258,7 @@ int main(int, char**) {
   RUN_TEST(test_threshold_grows_with_hdop);
   RUN_TEST(test_jitter_inside_threshold_adds_nothing);
   RUN_TEST(test_move_needs_30_s_outside);
+  RUN_TEST(test_once_moving_each_point_counts);
   RUN_TEST(test_coming_back_inside_cancels);
   RUN_TEST(test_hdop_sets_the_threshold);
   RUN_TEST(test_points_over_hdop_5_are_ignored);
