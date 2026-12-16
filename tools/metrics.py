@@ -16,8 +16,8 @@ import sys
 from datetime import datetime, timezone
 
 MAX_HDOP = 5.0          # points with a higher (or missing) HDOP are ignored
-MOVE_MIN_M = 25.0       # the movement threshold is never less than this
-MOVE_PER_HDOP_M = 30.0  # ... and grows with HDOP: max(25, 30 x HDOP) metres
+MOVE_MIN_M = 5.0         # the movement threshold is never less than this
+MOVE_PER_HDOP3_M = 5.0   # ... and grows with HDOP cubed: max(5, 5 x HDOP^3) metres
 CONFIRM_S = 30          # a move counts once the position has stayed out that long
 SEGMENT_GAP_S = 900     # a longer gap between counted points starts a new segment
 
@@ -40,7 +40,7 @@ def distance_m(lat1, lon1, lat2, lon2):
 
 
 def threshold_m(hdop):
-    return max(MOVE_MIN_M, MOVE_PER_HDOP_M * hdop)
+    return max(MOVE_MIN_M, MOVE_PER_HDOP3_M * hdop * hdop * hdop)
 
 
 class MoveMeter:

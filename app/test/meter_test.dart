@@ -45,8 +45,8 @@ void main() {
       final trip = (await repo.trips()).single;
       final m = await repo.meter();
       // python tools/metrics.py app/test/fixtures/gps20261108.csv
-      expect(m.distanceM.round(), 8406);
-      expect(m.onWater.inSeconds, 8555);
+      expect(m.distanceM.round(), 8497);
+      expect(m.onWater.inSeconds, 11755);
       // The span includes a 20-minute gap with the logger off, and the stops
       // before the first move and after the last.
       expect(m.onWater, lessThan(trip.stats.duration - const Duration(minutes: 20)));
@@ -84,8 +84,8 @@ void main() {
       expect(m.catchesByAngler, {'Jase': 3, 'Matt': 2});
       expect(m.distanceM, lessThan(trip.stats.distanceM));
       // meter_for([...gps20261108.csv], 2026-11-07T20:00:00Z) in tools/metrics.py.
-      expect(m.distanceM.round(), 4519);
-      expect(m.onWater.inSeconds, 2850);
+      expect(m.distanceM.round(), 4566);
+      expect(m.onWater.inSeconds, 6225);
     });
 
     test('totals include catches with no time; the meter can\'t place them', () async {

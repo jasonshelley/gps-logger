@@ -41,7 +41,7 @@ void main() {
       CatchEvent(angler: 'Jase', time: DateTime.utc(2026, 11, 8, 0, 20)),
     ];
     final s = computeTripStats(points, catches);
-    // Out of the 30 m circle at 200 s, confirmed at 400 s: one move of
+    // Out of the 5 m circle at 200 s, confirmed at 400 s: one move of
     // 2224 m. The rest sits inside the new circle, so the drift adds nothing.
     expect(s.distanceM, closeTo(2224, 1));
     expect(s.waterS, 200); // from when the move started to when it was counted

@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
-const int schemaVersion = 4;
+const int schemaVersion = 5;
 
 /// Opens (and creates or upgrades) the app's SQLite database.
 /// [factory] lets tests pass the in-memory FFI factory.
@@ -32,6 +32,12 @@ Future<Database> openAppDatabase({DatabaseFactory? factory, String? path}) async
           await db.execute('ALTER TABLE trips ADD COLUMN water_s INTEGER');
         }
         if (from < 4) await _createStreams(db);
+        if (from < 5) {
+          // The movement threshold changed (REQ-MOVE-002 v2). Clearing
+          // water_s makes Repository.upgradeTrips() recompute every trip's
+          // distance and time on the water at the next start.
+          await db.execute('UPDATE trips SET water_s = NULL');
+        }
       },
     ),
   );

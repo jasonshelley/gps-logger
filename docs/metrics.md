@@ -21,13 +21,13 @@ Rows with an empty `time_utc`, `lat`, `lon` or `hdop` are skipped. Catch rows do
 | Name | Value | Meaning |
 |---|---|---|
 | `MAX_HDOP` | 5.0 | Points with HDOP over this are ignored completely |
-| `MOVE_MIN_M` | 25 m | The movement threshold is never smaller than this |
-| `MOVE_PER_HDOP_M` | 30 m | The threshold for a point is `max(25, 30 × hdop)` metres |
+| `MOVE_MIN_M` | 5 m | The movement threshold is never smaller than this |
+| `MOVE_PER_HDOP3_M` | 5 m | The threshold for a point is `max(5, 5 × hdop³)` metres |
 | `CONFIRM_S` | 30 s | The position has to stay outside the threshold this long |
 | `SEGMENT_GAP_S` | 900 s | A gap over 15 min between counted points starts a new segment |
 | Earth radius | 6 371 009 m | For the distance formula below |
 
-**D_MOVE**, the movement threshold, is `max(25 m, 30 m × HDOP)` of the point being tested. That's 25 m up to HDOP 0.8, 30 m at HDOP 1.0, 60 m at HDOP 2.0 and 150 m at HDOP 5.0. GPS error grows with HDOP, and the desk log's HDOP was 2.2 to 5.0 while out on the water it's usually near 1.
+**D_MOVE**, the movement threshold, is `max(5 m, 5 m × HDOP³)` of the point being tested (REQ-MOVE-002 v2, 2026-12-16; it was `max(25 m, 30 m × HDOP)`). That's 5 m up to HDOP 1.0, 11 m at 1.3, 40 m at 2.0, 53 m at 2.2, 135 m at 3.0 and 625 m at 5.0. GPS error grows with HDOP, and the desk log's HDOP was 2.2 to 5.0 while out on the water it's usually near 1, where 5 m is plenty. Compute HDOP³ as `hdop × hdop × hdop` in every language, so the implementations agree to the bit.
 
 ## Distance formula
 
@@ -57,7 +57,7 @@ for each track point p (time t, lat, lon, hdop), in file order:
         continue                          # no distance for the jump
     last_t = t
     d = distance(anchor, p)
-    if d < max(25, 30 × hdop):
+    if d < max(5, 5 × hdop³):
         out_since = none                  # back inside: forget the excursion
         continue
     if out_since is none:
@@ -82,7 +82,7 @@ Some details:
 
 For each segment: **from when its first move started (`seg_first`, the time the position first left the anchor's circle for that move) to its last move (`seg_last`)**. A segment with no move counts 0. Time on the water is the sum over all segments.
 
-So time spent at anchor between moves counts, because it's between the segment's first and last move. A logger that sits still all day counts nothing, and so does time before the first move or after the last one, such as waiting at the ramp. Time across a gap of over 15 min (logger off, in Transfer mode, or no good fix) doesn't count.
+So time spent stopped between moves counts, because it's between the segment's first and last move. A logger that sits still all day counts nothing, and so does time before the first move or after the last one, such as waiting at the ramp. Time across a gap of over 15 min (logger off, in Transfer mode, or no good fix) doesn't count.
 
 Keeping a running total needs only: the closed segments' total, and the current segment's `seg_first` and `seg_last`.
 
@@ -113,16 +113,16 @@ GPS speed isn't used. A logger sitting still, however much its position wanders,
 
 | Fixture | What it is | Distance | Time on the water |
 |---|---|---|---|
-| `stationary-desk.csv` | The real desk log from 2026-11-11 (313 points over 1.6 h, indoors, HDOP 2.2–5.0), moved to open water | **0 m** (the old rule: 3231 m) | **0 s** (the old rule: 3939 s) |
-| `moving-noisy.csv` | Synthetic, ±8 m noise: 30 min at 5 km/h, 1 h at anchor, 1 h drifting at 1 km/h, 30 min at 5 km/h, a 20 min gap, 10 min at 5 km/h | **6667 m** of a true 6831 m (−2.4%) | **11 205 s** (3:06:45). The true figure is 11 400 s (3:10), including the hour at anchor |
+| `stationary-desk.csv` | The real desk log from 2026-11-11 (313 points over 1.6 h, indoors, HDOP 2.2–5.0), moved to open water | **0 m** (the first rule: 3231 m) | **0 s** (the first rule: 3939 s) |
+| `moving-noisy.csv` | Synthetic, ±8 m noise: 30 min at 5 km/h, 1 h at anchor, 1 h drifting at 1 km/h, 30 min at 5 km/h, a 20 min gap, 10 min at 5 km/h | **6826 m** of a true 6831 m (−0.1%) | **11 255 s** (3:07:35). The true figure is 11 400 s (3:10), including the hour stopped |
 
-The drift hour on its own gives 978 m of a true 1000 m. Twelve different noise seeds give −2.5% to −1.3% on distance.
+Under the earlier threshold, `max(25 m, 30 m × HDOP)`, the moving fixture gave 6667 m and 11 205 s.
 
-How much margin is left on the desk log: it still gives 0 m with 25 m × HDOP instead of 30, or with 15 s instead of 30. 20 m × HDOP gives 284 m. A fixed threshold, without the HDOP scaling, needed 80 m to reach 0 with the same 30 s, because the indoor wander is that large.
+The desk log still gives 0 m with the threshold at `max(5 m, 10 m × HDOP²)` too. A fixed threshold, without the HDOP scaling, needed 80 m to reach 0 with the same 30 s, because the indoor wander is that large. The steep curve trades that for sensitivity at a good HDOP: position wander of more than about ±5 m at HDOP 1 that lasts 30 s counts as movement. There is no real log of a boat sitting still on the water at HDOP 1 to check this against yet.
 
 ## Known limits
 
-- **The end of each run is lost.** When the boat stops, the last partial step, less than the threshold (30 m at HDOP 1), isn't counted. That's up to about 30 m per stop on the water.
+- **The end of each run is lost.** When the boat stops, the last partial step, less than the threshold (5 m at HDOP 1), isn't counted. That's up to about 5 m per stop on the water.
 - **Tight turns are cut.** Moves are straight lines between points 50–80 m apart at 5 km/h, so a zigzag smaller than that is shortened. Gentle trolling curves lose very little.
 - **Moves start a little late.** A move is counted 30 s after it starts, and time on the water starts when the position left the circle. On the fixture, time on the water comes out about 3 minutes short over 3 hours.
 - **Rounding.** The firmware uses double precision, like Python and Kotlin/Java. A point almost exactly on a threshold could in theory fall on different sides in different languages. With these fixtures the C++ tests expect the reference's numbers exactly.

@@ -149,7 +149,7 @@ How trip stats are worked out:
 
 - **Distance** and **time on the water** follow the movement rule in [metrics.md](metrics.md), the same rule as the logger and `tools/metrics.py`. [move_meter.dart](../app/lib/core/move_meter.dart) is a straight port. In short:
   - Points with HDOP over 5 are ignored.
-  - The position must leave a circle of max(25 m, 30 m × HDOP) around the last counted position and stay out for 30 s before the move counts.
+  - The position must leave a circle of max(5 m, 5 m × HDOP³) around the last counted position and stay out for 30 s before the move counts.
   - A gap of more than 900 s starts a new stretch.
   - Time on the water runs from the first move to the last in each stretch.
   - So GPS jitter while the boat sits still adds nothing. A logger on a desk reads 0 m, where the old leg-by-leg sum read about 3.2 km.

@@ -1,6 +1,6 @@
 ---
 id: REQ-MOVE-009
-version: 1
+version: 2
 status: draft
 owner: Jason (project owner)
 units: [firmware move_meter, app move_meter, reference metrics.py]
@@ -10,7 +10,7 @@ links:
   source: docs/metrics.md#inputs
 ---
 
-# REQ-MOVE-009 v1: The logger and the app give identical numbers
+# REQ-MOVE-009 v2: The logger and the app give identical numbers
 
 For the same track rows, the firmware, the app and the reference implementation
 give the same distance to the metre and the same time on the water to the
@@ -24,11 +24,12 @@ REQ-MOVE-007 and REQ-MOVE-008.
 | Track | Distance | Time on the water |
 |---|---|---|
 | `test-data/stationary-desk.csv` | 0 m | 0 s |
-| `test-data/moving-noisy.csv` | 6667 m | 11 205 s |
-| `app/test/fixtures/gps20261108.csv` | 8406 m | 8555 s |
-| `test-data/moving-noisy.csv` from 2026-11-08T21:00Z | 4199 m | 5744 s |
-| `test-data/moving-noisy.csv` from 2026-11-08T22:30Z | 3231 m | 2238 s |
-| `test-data/moving-noisy.csv` from 2026-11-08T23:00Z | 797 m | 514 s |
+| `test-data/moving-noisy.csv` | 6826 m | 11 255 s |
+| `app/test/fixtures/gps20261108.csv` | 8497 m | 11 755 s |
+| `app/test/fixtures/gps20261108.csv` from 2026-11-07T20:00Z | 4566 m | 6225 s |
+| `test-data/moving-noisy.csv` from 2026-11-08T21:00Z | 4298 m | 5914 s |
+| `test-data/moving-noisy.csv` from 2026-11-08T22:30Z | 3310 m | 2308 s |
+| `test-data/moving-noisy.csv` from 2026-11-08T23:00Z | 822 m | 529 s |
 
 **Always:** every implementation's distance, rounded to the metre, equals the
 reference's.
@@ -37,3 +38,5 @@ reference's.
 
 **Accepted limits:** a point almost exactly on a threshold could in theory fall
 on different sides in different languages. None of the fixtures does.
+
+**Changes:** v2 (2026-12-16) follows REQ-MOVE-002 v2, the 5 m threshold.

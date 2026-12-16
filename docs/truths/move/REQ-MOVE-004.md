@@ -14,7 +14,7 @@ links:
 A track point with HDOP over 5, or with no HDOP, is ignored completely by the
 movement rule.
 
-**Rationale:** Above HDOP 5 the threshold would be over 150 m and the position
+**Rationale:** Above HDOP 5 the threshold would be over 625 m and the position
 is too poor to trust. "Completely" means such points don't add distance, don't
 move the anchor and don't keep a segment alive.
 

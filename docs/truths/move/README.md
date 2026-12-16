@@ -17,7 +17,7 @@ Implemented by three units:
 - **Track point:** a `track` row with a time, latitude, longitude and HDOP, as
   written to the card (6 decimals for position, 1 for HDOP).
 - **Counted point:** a track point with HDOP of 5 or less (REQ-MOVE-004).
-- **Threshold:** max(25 m, 30 m × the point's HDOP) (REQ-MOVE-002).
+- **Threshold:** max(5 m, 5 m × the point's HDOP³) (REQ-MOVE-002).
 - **Anchor:** the last position a move ended at, or the first counted point of
   a segment.
 - **Segment:** a run of counted points with no gap over 15 minutes
@@ -30,7 +30,7 @@ Implemented by three units:
 | ID | Title |
 |---|---|
 | [REQ-MOVE-001](REQ-MOVE-001.md) | Distance between two points is great-circle on a fixed sphere |
-| [REQ-MOVE-002](REQ-MOVE-002.md) | The movement threshold grows with HDOP |
+| [REQ-MOVE-002](REQ-MOVE-002.md) | The movement threshold grows steeply with HDOP |
 | [REQ-MOVE-003](REQ-MOVE-003.md) | A move counts after 30 s outside the threshold |
 | [REQ-MOVE-004](REQ-MOVE-004.md) | Points with HDOP over 5 are ignored |
 | [REQ-MOVE-005](REQ-MOVE-005.md) | A gap over 15 minutes starts a new segment |

@@ -134,7 +134,7 @@ The logger reads the GPS and writes a track point:
 - every 60 s otherwise
 - only when HDOP is 5 or less
 
-"Moving" means the movement rule in [docs/metrics.md](docs/metrics.md) confirmed a move in the last 2 minutes: the position stayed at least max(25 m, 30 m × HDOP) from where it was for 30 s. The point that completes a move is always logged. GPS speed isn't used, because it reads several km/h when the logger is sitting still indoors. So a logger left on a desk writes one point a minute, however much its position wanders.
+"Moving" means the movement rule in [docs/metrics.md](docs/metrics.md) confirmed a move in the last 2 minutes: the position stayed at least max(5 m, 5 m × HDOP³) from where it was for 30 s. The point that completes a move is always logged. GPS speed isn't used, because it reads several km/h when the logger is sitting still indoors. So a logger left on a desk writes one point a minute, however much its position wanders.
 
 Each catch button belongs to an angler: button 1 (green) is the first angler, button 2 (yellow) the second (see [Anglers](#anglers)). On the screen each angler's name and catch banner are in their button's colour, so they match the membrane switch whatever colour the app gives that person (`ANGLER_BUTTON_COLOURS` in `config.h`).
 
@@ -171,7 +171,7 @@ The screen's trip **starts when the logger is switched on and ends when it enter
 | distance | metres moved |
 | time (h:mm) | time on the water |
 
-Both follow the movement rule in [docs/metrics.md](docs/metrics.md), which the phone app uses too. A move only counts once the position has gone at least 25 m from where it was (more at a worse HDOP) and stayed out for 30 s, so GPS jitter while the logger sits still adds nothing. Time on the water runs from the first move to the last in each stretch of logging, so time at anchor between moves counts, but time on a desk, or waiting at the ramp before setting off, doesn't. A gap of over 15 minutes (logger off, in Transfer mode or without a fix) starts a new stretch, and neither the time nor the straight line across the gap counts.
+Both follow the movement rule in [docs/metrics.md](docs/metrics.md), which the phone app uses too. A move only counts once the position has gone at least 5 m from where it was (much more at a worse HDOP: 40 m at HDOP 2) and stayed out for 30 s, so GPS jitter while the logger sits still adds nothing. Time on the water runs from the first move to the last in each stretch of logging, so time stopped between moves counts, but time on a desk, or waiting at the ramp before setting off, doesn't. A gap of over 15 minutes (logger off, in Transfer mode or without a fix) starts a new stretch, and neither the time nor the straight line across the gap counts.
 
 The trip lives in RAM only: nothing is saved or rebuilt from the card.
 

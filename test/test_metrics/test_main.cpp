@@ -104,14 +104,18 @@ void test_distance_formula() {
 }
 
 void test_threshold_grows_with_hdop() {
-  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 25.0, movemeter::thresholdM(0.5));
-  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 30.0, movemeter::thresholdM(1.0));
-  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 105.0, movemeter::thresholdM(3.5));
+  // REQ-MOVE-002 v2: max(5 m, 5 m x HDOP^3).
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 5.0, movemeter::thresholdM(0.5));
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 5.0, movemeter::thresholdM(1.0));
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 40.0, movemeter::thresholdM(2.0));
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 214.375, movemeter::thresholdM(3.5));
+  TEST_ASSERT_DOUBLE_WITHIN(1e-9, 625.0, movemeter::thresholdM(5.0));
 }
 
 void test_jitter_inside_threshold_adds_nothing() {
   Meter m;
-  for (int i = 0; i < 600; i++) addAt(m, i * 5, 20.0 * sin(i * 0.7), 20.0 * cos(i * 1.3));
+  // REQ-MOVE-007: jitter of up to 5 m each way at HDOP 1 (threshold 5 m).
+  for (int i = 0; i < 600; i++) addAt(m, i * 5, 5.0 * sin(i * 0.7), 5.0 * cos(i * 1.3));
   TEST_ASSERT_EQUAL_DOUBLE(0.0, m.distanceM());
   TEST_ASSERT_EQUAL_UINT32(0, m.waterS());
 }
@@ -129,7 +133,7 @@ void test_coming_back_inside_cancels() {
   Meter m;
   addAt(m, 0, 0, 0);
   addAt(m, 10, 60, 0);
-  addAt(m, 20, 10, 0);  // back inside: the excursion is forgotten
+  addAt(m, 20, 3, 0);   // back inside: the excursion is forgotten
   TEST_ASSERT_EQUAL_DOUBLE(0.0, addAt(m, 40, 60, 0));  // out again from t=40
   TEST_ASSERT_EQUAL_DOUBLE(0.0, m.distanceM());
 }
@@ -137,12 +141,12 @@ void test_coming_back_inside_cancels() {
 void test_hdop_sets_the_threshold() {
   Meter a, b;
   addAt(a, 0, 0, 0, 1.0);
-  addAt(a, 10, 40, 0, 1.0);
-  addAt(a, 40, 40, 0, 1.0);  // 40 m >= 30 m: a move
-  TEST_ASSERT_DOUBLE_WITHIN(0.01, 40.0, a.distanceM());
+  addAt(a, 10, 30, 0, 1.0);
+  addAt(a, 40, 30, 0, 1.0);  // 30 m >= 5 m: a move
+  TEST_ASSERT_DOUBLE_WITHIN(0.01, 30.0, a.distanceM());
   addAt(b, 0, 0, 0, 2.0);
-  addAt(b, 10, 40, 0, 2.0);
-  addAt(b, 40, 40, 0, 2.0);  // 40 m < 60 m: not a move
+  addAt(b, 10, 30, 0, 2.0);
+  addAt(b, 40, 30, 0, 2.0);  // 30 m < 40 m: not a move
   TEST_ASSERT_EQUAL_DOUBLE(0.0, b.distanceM());
 }
 
@@ -231,8 +235,8 @@ void test_moving_track_is_within_5_percent() {
   // little late, so allow 5 minutes.
   TEST_ASSERT_UINT32_WITHIN(300, 11400, r.waterS);
   // The same numbers as the reference implementation, tools/metrics.py.
-  TEST_ASSERT_DOUBLE_WITHIN(0.5, 6666.6, r.distanceM);
-  TEST_ASSERT_EQUAL_UINT32(11205, r.waterS);
+  TEST_ASSERT_DOUBLE_WITHIN(0.5, 6826.5, r.distanceM);
+  TEST_ASSERT_EQUAL_UINT32(11255, r.waterS);
 }
 
 int main(int, char**) {

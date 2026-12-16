@@ -11,9 +11,9 @@ import 'log_csv.dart';
 /// Points with a higher (or missing) HDOP are ignored.
 const double maxHdop = 5.0;
 
-/// The movement threshold is max(25 m, 30 m x HDOP).
-const double moveMinM = 25.0;
-const double movePerHdopM = 30.0;
+/// The movement threshold is max(5 m, 5 m x HDOP cubed).
+const double moveMinM = 5.0;
+const double movePerHdop3M = 5.0;
 
 /// A move counts once the position has stayed out of the circle this long.
 const int confirmS = 30;
@@ -41,7 +41,7 @@ double moveDistanceM(double lat1, double lon1, double lat2, double lon2) {
   return math.atan2(y, x) * moveEarthRadiusM;
 }
 
-double moveThresholdM(double hdop) => math.max(moveMinM, movePerHdopM * hdop);
+double moveThresholdM(double hdop) => math.max(moveMinM, movePerHdop3M * hdop * hdop * hdop);
 
 /// What [MoveMeter.add] did with a point.
 enum MoveStep {

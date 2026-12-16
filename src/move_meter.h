@@ -9,7 +9,7 @@
 //
 // In short: only points with HDOP <= 5 count. The meter keeps an anchor, the
 // last counted position. A point is "out" when it's at least
-// max(25 m, 30 m x its HDOP) from the anchor. When the position has stayed out
+// max(5 m, 5 m x its HDOP cubed) from the anchor. When the position has stayed out
 // for at least 30 s, that's a move: add the distance from the anchor to the
 // point and move the anchor there. A gap of more than 15 min between counted
 // points starts a new segment, which re-anchors without adding distance. Time
@@ -21,8 +21,8 @@
 namespace movemeter {
 
 constexpr double kMaxHdop = 5.0;        // points with a higher HDOP are ignored
-constexpr double kMoveMinM = 25.0;      // the movement threshold is at least this ...
-constexpr double kMovePerHdopM = 30.0;  // ... and grows with HDOP: max(25, 30 x HDOP)
+constexpr double kMoveMinM = 5.0;       // the movement threshold is at least this ...
+constexpr double kMovePerHdop3M = 5.0;  // ... and grows with HDOP cubed: max(5, 5 x HDOP^3)
 constexpr int64_t kConfirmS = 30;       // a move counts once the position has stayed out this long
 constexpr int64_t kSegmentGapS = 900;   // a longer gap between counted points starts a new segment
 
