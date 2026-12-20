@@ -105,9 +105,10 @@ What the logger's screen calls a trip, and how the app splits trips, so the two 
 
 | Step | Rule |
 |---|---|
-| Which fixes | Logged track rows with HDOP ≤ 5 only. Worse ones are ignored by the fence. |
-| Leaving | Every good fix more than `FENCE_MARGIN_M` (100 m) past the circle's edge for `FENCE_LEAVE_S` (120 s), and the movement rule counting a real move meanwhile. GPS through a window wanders up to about 100 m but never counts as a move, so an indoor logger never starts a trip. The trip starts at the first fix out there. |
-| Getting back | Every good fix inside the circle for `FENCE_RETURN_S` (900 s). The trip ends at the first fix back inside. This survives a switch-off: the next switch-on's first fix at home ends it at the right time. |
+| Which fixes | Logged track rows (about one a second) with HDOP ≤ 5 only. Worse ones are skipped: they neither count nor break a run. |
+| Leaving | `FENCE_LEAVE_FIXES` (30) good fixes in a row more than `FENCE_MARGIN_M` (100 m) past the circle's edge, so about 30 s. GPS through a window wanders up to about 100 m (110 m at most on the desk log), so the margin keeps an indoor logger from ever getting there. One good fix back within the margin starts the count again. The trip starts at the run's first fix. |
+| Getting back | `FENCE_RETURN_FIXES` (30) good fixes in a row inside the circle, so about 30 s. One good fix outside starts the count again. The trip ends at the run's first fix. The count is saved, so a logger switched off just after getting home finishes the count at the next switch-on and still ends the trip when it got back. |
+| Passing by | A boat inside the circle for 30 s or more, such as one motoring past home, ends the trip, and leaving again starts a new one. |
 | Logged | `trip_start` and `trip_end` events, timed when it left and got back, and a `home` event each time the home changes ([data-format.md](data-format.md)). |
 | Screen | Away: the trip under way, from zero. At home: the last trip, titled "Last trip". |
 | App | Splits trips at the logger's `trip_start` and `trip_end` events. Records while at home belong to no trip. |

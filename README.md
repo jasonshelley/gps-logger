@@ -160,7 +160,7 @@ A catch press shows a banner in the angler's colour with their new count and the
 
 The screen's trip depends on whether a **home** is set (Catch Log > Settings > Home: tap the map at the ramp or marina; the logger gets it at the next sync):
 
-- **With a home**, a trip is the time away from it. It starts once the logger has been more than 100 m past the home circle (100 m radius to start) for 2 minutes and has really moved, and ends 15 minutes after it's back inside. Poor fixes are ignored, so a logger indoors by a window never starts a trip. At home the card says **Last trip** and keeps showing it until the next one starts. See [docs/metrics.md](docs/metrics.md#trips).
+- **With a home**, a trip is the time away from it. It starts once 30 good fixes in a row (about 30 s) are more than 100 m past the home circle (100 m radius to start), and ends once 30 in a row are back inside. Poor fixes are skipped, and the 100 m margin keeps a logger indoors by a window from ever starting a trip. At home the card says **Last trip** and keeps showing it until the next one starts. See [docs/metrics.md](docs/metrics.md#trips).
 - **With no home**, the trip is the day: it starts from zero with the first track point or catch of a new local day.
 
 Either way it carries on through switch-offs and Transfer mode.
