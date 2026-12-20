@@ -26,90 +26,115 @@ static Fence make() {
 }
 
 // A fix 'north' metres north of home at time t.
-static Change at(Fence& f, int64_t t, double north, bool moved = false, double hdop = 1.0) {
-  return f.add(t, kHomeLat + north * kM, kHomeLon, hdop, moved);
+static Change at(Fence& f, int64_t t, double north, double hdop = 1.0) {
+  return f.add(t, kHomeLat + north * kM, kHomeLon, hdop);
 }
 
 void setUp() {}
 void tearDown() {}
 
-static void test_leaving_needs_margin_time_and_a_move() {
+// Fixes come about once a second.
+static void test_leaving_takes_30_fixes_past_the_margin() {
   Fence f = make();
   // Just past the circle but inside the margin: never a trip.
-  for (int t = 0; t < 600; t += 10) TEST_ASSERT_EQUAL(Change::None, at(f, t, 190, true));
+  for (int t = 0; t < 600; t++) TEST_ASSERT_EQUAL(Change::None, at(f, t, 190));
   TEST_ASSERT_FALSE(f.away());
-  // Past the margin with moves, but only for 110 s: not yet.
-  for (int t = 1000; t <= 1110; t += 10) TEST_ASSERT_EQUAL(Change::None, at(f, t, 250, true));
-  // At 120 s it's a trip, and it started at the first fix out there.
-  TEST_ASSERT_EQUAL(Change::Left, at(f, 1120, 260, true));
+  // Past the margin: 29 fixes aren't enough ...
+  for (int t = 1000; t < 1029; t++) TEST_ASSERT_EQUAL(Change::None, at(f, t, 250));
+  // ... the 30th makes it a trip, which started at the first fix out there.
+  TEST_ASSERT_EQUAL(Change::Left, at(f, 1029, 260));
   TEST_ASSERT_TRUE(f.away());
   TEST_ASSERT_EQUAL_INT64(1000, f.state().changedAt);
 }
 
 static void test_wander_through_a_window_is_not_a_trip() {
   Fence f = make();
-  // Far out for ages, but the movement rule never counts a move (jitter).
-  for (int t = 0; t < 3600; t += 10) TEST_ASSERT_EQUAL(Change::None, at(f, t, 300, false));
+  // Indoors the position wanders up to about 100 m, often for minutes on end:
+  // it never gets past the margin.
+  for (int t = 0; t < 3600; t++) TEST_ASSERT_EQUAL(Change::None, at(f, t, (t / 60) % 2 ? 110 : -110));
   TEST_ASSERT_FALSE(f.away());
 }
 
-static void test_poor_fixes_are_ignored() {
+static void test_poor_fixes_are_skipped() {
   Fence f = make();
-  for (int t = 0; t < 600; t += 10) TEST_ASSERT_EQUAL(Change::None, at(f, t, 5000, true, 9.9));
+  for (int t = 0; t < 600; t++) TEST_ASSERT_EQUAL(Change::None, at(f, t, 5000, 9.9));
   TEST_ASSERT_FALSE(f.away());
+  // Poor fixes in the middle of a run neither count nor break it.
+  for (int t = 1000; t < 1020; t++) at(f, t, 300);
+  for (int t = 1020; t < 1100; t++) TEST_ASSERT_EQUAL(Change::None, at(f, t, 20, 9.9));
+  for (int t = 1100; t < 1109; t++) TEST_ASSERT_EQUAL(Change::None, at(f, t, 300));
+  TEST_ASSERT_EQUAL(Change::Left, at(f, 1109, 300));
+  TEST_ASSERT_EQUAL_INT64(1000, f.state().changedAt);
 }
 
-static void test_one_fix_back_inside_restarts_the_leave_timer() {
+static void test_one_fix_back_inside_restarts_the_count() {
   Fence f = make();
-  for (int t = 0; t <= 100; t += 10) at(f, t, 250, true);
-  at(f, 110, 50);  // back near home
-  for (int t = 120; t < 240; t += 10) TEST_ASSERT_EQUAL(Change::None, at(f, t, 250, true));
-  TEST_ASSERT_EQUAL(Change::Left, at(f, 240, 250, true));
-  TEST_ASSERT_EQUAL_INT64(120, f.state().changedAt);
+  for (int t = 0; t < 25; t++) at(f, t, 250);
+  at(f, 25, 150);  // a stray fix within the margin
+  for (int t = 26; t < 55; t++) TEST_ASSERT_EQUAL(Change::None, at(f, t, 250));
+  TEST_ASSERT_EQUAL(Change::Left, at(f, 55, 250));
+  TEST_ASSERT_EQUAL_INT64(26, f.state().changedAt);
 }
 
-static void test_returning_takes_15_minutes_inside() {
+static void test_returning_takes_30_fixes_inside() {
   Fence f = make();
-  for (int t = 0; t <= 120; t += 10) at(f, t, 1000, true);
+  for (int t = 0; t < 30; t++) at(f, t, 1000);
   TEST_ASSERT_TRUE(f.away());
   // Inside the margin but outside the circle: still away.
-  for (int t = 2000; t < 4000; t += 10) TEST_ASSERT_EQUAL(Change::None, at(f, t, 150));
-  // Inside the circle, with one stray fix out at 4500 s that restarts the wait.
-  for (int t = 4000; t < 4500; t += 10) at(f, t, 20);
-  at(f, 4500, 400);
-  for (int t = 4510; t < 4510 + 900; t += 10) TEST_ASSERT_EQUAL(Change::None, at(f, t, 20));
-  TEST_ASSERT_EQUAL(Change::Returned, at(f, 4510 + 900, 20));
+  for (int t = 2000; t < 4000; t++) TEST_ASSERT_EQUAL(Change::None, at(f, t, 150));
+  // Inside the circle, with one stray fix out at 4020 s that starts the count again.
+  for (int t = 4000; t < 4020; t++) TEST_ASSERT_EQUAL(Change::None, at(f, t, 20));
+  at(f, 4020, 400);
+  for (int t = 4021; t < 4050; t++) TEST_ASSERT_EQUAL(Change::None, at(f, t, 20));
+  TEST_ASSERT_EQUAL(Change::Returned, at(f, 4050, 20));
   TEST_ASSERT_FALSE(f.away());
-  TEST_ASSERT_EQUAL_INT64(4510, f.state().changedAt);
+  TEST_ASSERT_EQUAL_INT64(4021, f.state().changedAt);
 }
 
 static void test_coming_home_survives_a_switch_off() {
   Fence f = make();
-  for (int t = 0; t <= 120; t += 10) at(f, t, 1000, true);
-  for (int t = 5000; t < 5300; t += 10) at(f, t, 10);
-  // Switched off at home; the state is saved and loaded at the next switch-on.
+  for (int t = 0; t < 30; t++) at(f, t, 1000);
+  for (int t = 5000; t < 5010; t++) at(f, t, 10);
+  // Switched off 10 fixes after getting home; the state is saved and loaded at
+  // the next switch-on.
   State saved = f.state();
   Fence g;
   g.begin(f.home(), saved);
-  // The next morning's first fix at home ends yesterday's trip when it got back.
-  TEST_ASSERT_EQUAL(Change::Returned, at(g, 90000, 10));
+  // The next morning's fixes at home finish the count and end yesterday's trip
+  // when it got back.
+  for (int t = 90000; t < 90019; t++) TEST_ASSERT_EQUAL(Change::None, at(g, t, 10));
+  TEST_ASSERT_EQUAL(Change::Returned, at(g, 90019, 10));
   TEST_ASSERT_EQUAL_INT64(5000, g.state().changedAt);
+}
+
+static void test_state_saved_by_older_firmware_keeps_its_time() {
+  // Older firmware saved inSince but no count: the count starts from there.
+  Fence f = make();
+  State s;
+  s.away = true;
+  s.changedAt = 100;
+  s.inSince = 5000;
+  f.begin(f.home(), s);
+  for (int t = 90000; t < 90029; t++) TEST_ASSERT_EQUAL(Change::None, at(f, t, 10));
+  TEST_ASSERT_EQUAL(Change::Returned, at(f, 90029, 10));
+  TEST_ASSERT_EQUAL_INT64(5000, f.state().changedAt);
 }
 
 static void test_no_home_never_changes() {
   Fence f;
   f.begin(Home(), State());
-  for (int t = 0; t < 600; t += 10) TEST_ASSERT_EQUAL(Change::None, f.add(t, 0, (double)t, 1.0, true));
+  for (int t = 0; t < 600; t += 10) TEST_ASSERT_EQUAL(Change::None, f.add(t, 0, (double)t, 1.0));
 }
 
 int main(int, char**) {
   UNITY_BEGIN();
-  RUN_TEST(test_leaving_needs_margin_time_and_a_move);
+  RUN_TEST(test_leaving_takes_30_fixes_past_the_margin);
   RUN_TEST(test_wander_through_a_window_is_not_a_trip);
-  RUN_TEST(test_poor_fixes_are_ignored);
-  RUN_TEST(test_one_fix_back_inside_restarts_the_leave_timer);
-  RUN_TEST(test_returning_takes_15_minutes_inside);
+  RUN_TEST(test_poor_fixes_are_skipped);
+  RUN_TEST(test_one_fix_back_inside_restarts_the_count);
+  RUN_TEST(test_returning_takes_30_fixes_inside);
   RUN_TEST(test_coming_home_survives_a_switch_off);
+  RUN_TEST(test_state_saved_by_older_firmware_keeps_its_time);
   RUN_TEST(test_no_home_never_changes);
   return UNITY_END();
 }

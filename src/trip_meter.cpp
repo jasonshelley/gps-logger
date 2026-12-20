@@ -22,10 +22,8 @@ static int64_t s_lastSaveUtc = 0;
 static uint32_t s_serial = 0;  // bumped for each new trip (serial())
 static uint32_t s_day = 0;  // the trip's local date as yyyymmdd, 0 until the clock is set
 // With a home set, trips are the time outside its fence instead of days.
-// s_fenceMove runs the movement rule over every point, for the fence's "a real
-// move" test; s_move only over the points of a trip under way.
+// s_move runs the movement rule over the points of a trip under way.
 static fence::Fence s_fence;
-static movemeter::Meter s_fenceMove;
 // The home from the app, and the base: where the logger spent the night
 // (base_spot.h). The fence's circle is the base, or home before there's one.
 static fence::Home s_home;
@@ -91,6 +89,7 @@ void save() {
   p.putBool("away", st.away);
   p.putLong64("changed", st.changedAt);
   p.putLong64("insince", st.inSince);
+  p.putUShort("infixes", st.inFixes);
   p.end();
 }
 
@@ -120,6 +119,7 @@ void begin(uint32_t nowMs) {
     st.away = p.getBool("away", false);
     st.changedAt = p.getLong64("changed", 0);
     st.inSince = p.getLong64("insince", 0);
+    st.inFixes = p.getUShort("infixes", 0);
     s_home = h;
     s_base.set = p.getBool("bset", false);
     s_base.atHome = p.getBool("bhome", false);
@@ -134,7 +134,6 @@ void begin(uint32_t nowMs) {
     s_fence.begin(circle(), st);
     p.end();
   }
-  s_fenceMove.clear();
   s_baseDistanceM = s_meter.distanceM;
   s_baseWaterS = s_meter.waterS;
 }
@@ -208,8 +207,7 @@ static void adoptBase(time_t utc, double lat, double lng) {
 
 fence::Change onTrackPoint(time_t utc, double lat, double lng, double hdop) {
   checkDay(utc, millis());
-  bool moved = s_fenceMove.add(utc, lat, lng, hdop) > 0;
-  fence::Change change = s_fence.add(utc, lat, lng, hdop, moved);
+  fence::Change change = s_fence.add(utc, lat, lng, hdop);
   if (change == fence::Change::Left) startFresh(millis(), (time_t)s_fence.state().changedAt);
   // Once a night, find the base again (base_spot.h). Back inside the home
   // circle from somewhere else, home is the base straight away, so the trip

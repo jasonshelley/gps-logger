@@ -101,8 +101,8 @@
 // ---- Home geofence and trips (src/geofence.h, docs/metrics.md "Trips") ----
 #define FENCE_DEFAULT_RADIUS_M   100   // the app's starting radius for a new home
 #define FENCE_MARGIN_M           100   // a trip starts this far past the circle's edge ...
-#define FENCE_LEAVE_S            120   // ... after this long out there, with a real move
-#define FENCE_RETURN_S           900   // and ends after this long back inside the circle
+#define FENCE_LEAVE_FIXES        30    // ... after this many good fixes in a row out there (about 30 s)
+#define FENCE_RETURN_FIXES       30    // and ends after this many in a row back inside the circle
 // The base (base_spot.h): where the logger spent the night. Away from home it
 // works like the home circle, and nights at the same base make a trip.
 #define BASE_STILL_M             50    // a spot is the base once the logger stays within this ...

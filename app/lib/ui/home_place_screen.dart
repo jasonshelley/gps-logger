@@ -12,8 +12,8 @@ const _mapStyle = 'https://tiles.openfreemap.org/styles/liberty';
 
 /// Menu > Home: where trips start and end (docs/metrics.md, "Trips"). A trip
 /// is the time the logger spends outside the circle round home: it starts
-/// 100 m past the edge after 2 minutes out there, and ends 15 minutes after
-/// getting back inside. The logger gets the home at the next sync.
+/// after about 30 s (30 fixes in a row) 100 m past the edge, and ends after
+/// about 30 s back inside. The logger gets the home at the next sync.
 class HomePlaceScreen extends StatefulWidget {
   const HomePlaceScreen({super.key});
 
@@ -208,7 +208,7 @@ class _HomePlaceScreenState extends State<HomePlaceScreen> {
                             ? 'Tap the map where home is (the ramp, marina or mooring), or use where you are. '
                                 'With no home, trips go by day, and the logger only switches itself off indoors.'
                             : 'A trip starts once the logger is 100 m past the circle (the dashed line) for '
-                                '2 minutes, and ends 15 minutes after it\'s back inside. Only at home, after an hour idle, '
+                                'about 30 seconds, and ends about 30 seconds after it\'s back inside. Only at home, after an hour idle, '
                                 'does the logger switch itself off.',
                         style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                     const SizedBox(height: 10),

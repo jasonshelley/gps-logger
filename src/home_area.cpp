@@ -81,8 +81,8 @@ Where where(uint32_t nowMs) {
   const GoodFix& f = gpsrx::lastGoodFix();
   if (!f.valid || f.atMs == 0) return Where::Unknown;
   // With a home: away while a trip is under way. The geofence only starts a trip
-  // 100 m past the circle after 2 minutes and a real move, and ends it 15 minutes
-  // back inside, so GPS wander indoors doesn't count as leaving.
+  // after 30 good fixes in a row 100 m past the circle, and ends it after 30 in a
+  // row back inside, so GPS wander indoors doesn't count as leaving.
   if (trip::hasHome()) return trip::atHome() ? Where::Home : Where::Away;
   // No home set: a recent fix means outdoors, so play safe and stay on. With
   // the fix gone stale (taken indoors), it may switch off.
