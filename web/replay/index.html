@@ -214,7 +214,7 @@ function boot(R){
 
  // ---- Sound: a referee's whistle on each fish and a train horn at the start and full time, made on the spot (no files). Goes to the speaker when sound is on, and always into a video being made ----
  let ac=null,master=null,spk=null,recDest=null,soundOn=true;
- function audio(){if(ac)return ac;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;ac=new AC();master=ac.createGain();spk=ac.createGain();spk.gain.value=soundOn?1:0;master.connect(spk);spk.connect(ac.destination);
+ function audio(){if(ac)return ac;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;ac=new AC();master=ac.createGain();master.gain.value=2;spk=ac.createGain();spk.gain.value=soundOn?1:0;master.connect(spk);spk.connect(ac.destination);
   return ac}
  // a train horn: five sawtooth notes (a D#m6 chord, like a five-chime horn) bending up into pitch. [lengths] = one blast each
  function horn(lengths){if(!ac)return;let t=ac.currentTime+.05;for(const len of lengths){const lp=ac.createBiquadFilter(),g=ac.createGain();lp.type='lowpass';lp.frequency.value=1600;lp.Q.value=.8;
