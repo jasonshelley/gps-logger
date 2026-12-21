@@ -17,6 +17,7 @@ import '../main.dart';
 import 'catch_card.dart';
 import 'format.dart';
 import 'cabin.dart';
+import 'score_card.dart';
 import 'trip_scoreboard.dart';
 import 'theme.dart';
 import 'trip_extras.dart';
@@ -249,11 +250,33 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sending the long link instead. $e')));
       }
     }
+    // A picture of the final score goes with the link, so the message is the
+    // teaser before the tap (lib/ui/score_card.dart). The link still goes on its own if that fails.
+    XFile? card;
+    try {
+      final session = replaySessionFrom(
+        points: d.points,
+        catches: [for (final c in d.catches) c.event],
+        anglers: tripAnglers(d.trip.stats.catchesByAngler),
+      );
+      final png = await renderScoreCard(
+        session,
+        day: Fmt.dayLong(local),
+        sub: '${Fmt.timeMs(d.trip.stats.startMs)} to ${Fmt.timeMs(d.trip.stats.endMs)} · ${Fmt.distance(d.trip.stats.distanceM)} on the water',
+      );
+      final dir = await getTemporaryDirectory();
+      final f = File(p.join(dir.path, 'fishing-score-${d.trip.stats.startMs}.png'));
+      await f.writeAsBytes(png, flush: true);
+      card = XFile(f.path, mimeType: 'image/png');
+    } catch (_) {
+      card = null;
+    }
     if (!mounted) return;
     await SharePlus.instance.share(
       ShareParams(
         text: 'Replay of ${Fmt.dayLong(local)}: $link',
         subject: 'Fishing replay, ${Fmt.dayLong(local)}',
+        files: card == null ? null : [card],
       ),
     );
   }

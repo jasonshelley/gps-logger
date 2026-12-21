@@ -57,13 +57,22 @@ button.go{background:var(--gold);color:var(--char);flex:1}
 .aw span{border:1px solid var(--gold);border-radius:999px;padding:2px 10px;font-size:13px}
 .msg{padding:40px 8px;text-align:center;color:var(--mute)}
 .foot{color:var(--mute);font-size:12px;margin-top:10px}
-@media (prefers-reduced-motion:reduce){.n,.ban{transition:none}}
+.cap{min-height:2.7em;margin:8px 4px 0;text-align:center;font:600 17px/1.35 Fredoka,sans-serif;color:var(--ink)}
+.cap.in{animation:capin .25s ease-out}
+@keyframes capin{from{opacity:0;transform:translateY(4px)}}
+.ctl button:not(.go){flex:1}
+button:disabled{opacity:.45;cursor:default}
+.vbox{margin-top:10px;color:var(--mute);font-size:14px;text-align:center}
+.vbox video{width:100%;max-height:70vh;border-radius:12px;background:#000}
+a.btn{display:inline-flex;align-items:center;justify-content:center;font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--gold);background:var(--slate);color:var(--ink);text-decoration:none;flex:1}
+@media (prefers-reduced-motion:reduce){.n,.ban{transition:none}.cap.in{animation:none}}
 </style></head><body>
 <div class="wrap" id="app"><p class="msg" id="msg">Loading the replay…</p></div>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
 {
 const COLOURS=['#2ECC71','#F1C40F','#3B82F6','#E91E63','#FF5722','#009688'];// logger buttons first
+const MAP_STYLE='https://tiles.openfreemap.org/styles/liberty';
 const DRIFT_KMH=6,MIN_DRIFT_S=180,GAP_S=300;
 const PACE={d:.16/60,m:.035/60,g:.002/60};// screen seconds per session second
 const $=id=>document.getElementById(id);
@@ -101,84 +110,237 @@ function prepare(R){
  let km=0;for(let k=1;k<n;k++)if(P[k].m!=='g')km+=dist(P[k-1],P[k])/1000;
  Object.assign(R,{D,T,sc,km})}
 
+// ---- Commentary: one line at each moment that matters, spoken on the page and captioned in the video ----
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const fill=(s,v)=>s.replace(/\{(\w+)\}/g,(_,k)=>v[k]);
+const LINES={
+ start:['G\'day and welcome to the water. {vs}. Lines in!','Welcome along. {vs}, and the bait\'s in the water.','It\'s {vs} today. Let\'s go fishing.'],
+ first:['And we\'re on the board! {w} draws first blood.','{w} opens the account!','First fish of the day goes to {w}.'],
+ double:['Double hookup! {o} and {w} both on!','Two rods bent! {w} matches {o}!'],
+ drought:['Finally! {mins} minutes of nothing, and {w} breaks the drought.','{w} ends a {mins} minute drought. Wake up, everyone.'],
+ lead:['{w} hits the front, {s}!','And {w} takes the lead, {s}!','Lead change! {w} goes ahead, {s}.'],
+ level:['{w} levels it up, {s}!','All square again. {w} answers back, {s}.','{w} pulls one back. {s}, game on.'],
+ hat:['That\'s three on the trot for {w}!','{w} is on fire. Three in a row.','{w} again! Somebody check {o}\'s bait.'],
+ runaway:['{w} is running away with it. {o}, anything?','{s}. {o}, the other end of the rod might help.','{w} makes it {s}. This is getting ugly.'],
+ plain:['{w} again. {s}.','Another one for {w}. {s}.','{w} adds one. {s}.','Fish on for {w}! {s}.'],
+ solo:['Fish number {n} for {w}.','{w} makes it {n}.'],
+ drift:['Drift {d}.','Into drift {d}. Let\'s see what\'s down there.','Drift {d}. Quiet now.'],
+ win:['Full time! {w} takes it, {s}.','That\'s the whistle. {w} wins it, {s}.','Game over. {w} takes the day, {s}.'],
+ draw:['Full time, and it\'s a draw, {s}.','Honours even at {s}. Nobody\'s buying the beer.'],
+ none:['Full time. No fish today. Tough day at the office.']};
+
 function boot(R){
  const A=R.A,N=A.length,col=w=>COLOURS[w%COLOURS.length];
  const local=s=>new Date((R.start+s+R.off*60)*1000);
  const fmt=s=>{const d=local(s);let h=d.getUTCHours(),m=d.getUTCMinutes();const ap=h>=12?'pm':'am';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap};
  const day=local(0).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
- $('app').innerHTML=`<h1>${esc(day)}</h1><p class="sub">${fmt(0)} to ${fmt(R.T)} · ${R.km.toFixed(1)} km on the water</p>
+ const subline=`${fmt(0)} to ${fmt(R.T)} · ${R.km.toFixed(1)} km on the water`;
+ const canSpeak='speechSynthesis' in window,canRecord=typeof MediaRecorder!=='undefined'&&!!HTMLCanvasElement.prototype.captureStream;
+ $('app').innerHTML=`<h1>${esc(day)}</h1><p class="sub">${subline}</p>
  <div class="board">${A.map((a,w)=>`<div class="pl"><span class="tag" style="background:${col(w)}">${esc(a)}</span><span class="n" id="n${w}">0</span></div>${w===0&&N===2?'<div class="mid"><b id="lead">All square</b><span id="drift"></span></div>':''}`).join('')}</div>
  ${N!==2?'<p class="sub" style="text-align:center;margin-top:6px"><b id="lead">All square</b> · <span id="drift"></span></p>':''}
  <div class="fig"><div id="map"></div><canvas id="ov"></canvas><div class="chap" id="chap"></div><div class="ban" id="ban"></div>
  <div class="spd" id="spd"></div><div class="clock" id="clock"></div><div class="end" id="end"></div></div>
+ <p class="cap" id="cap" aria-live="polite"></p>
  <div class="race"><canvas id="race"></canvas></div>
- <div class="ctl"><button class="go" id="play">Play replay</button><button id="skip">Skip to end</button></div>
+ <div class="ctl"><button class="go" id="play">Play replay</button><button id="snd" aria-pressed="true">Sound on</button></div>
+ <div class="ctl"><button id="vid"${canRecord?'':' disabled'}>Make a video</button><button id="skip">Skip to end</button></div>
+ <div class="vbox" id="vbox"></div>
  <p class="foot">Motoring plays fast, drifts play slower, and each fish gets a moment. Where a fish shows is where the boat was when the button was pressed.</p>`;
  const P=R.P,C=R.C,D=R.D,T=R.T;
- // positions in screen pixels, from the map once it's there, else a plain Web Mercator fit
- let XY=[],ov=$('ov'),og,map=null,rc=$('race'),rg;
  const lats=P.map(p=>p.lat),lons=P.map(p=>p.lon);
  const bb=P.length?[[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]]:[[150,-34],[151,-33]];
  const merc=p=>[(p.lon+180)/360,(1-Math.log(Math.tan(Math.PI/4+p.lat*Math.PI/360))/Math.PI)/2];
+ // a plain Web Mercator fit, for when there's no map
+ function fitXY(W,H,pad){const m=P.map(merc),xs=m.map(q=>q[0]),ys=m.map(q=>q[1]);const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);const s=Math.min((W-2*pad)/(x1-x0||1e-9),(H-2*pad)/(y1-y0||1e-9));
+  return m.map(q=>[W/2+(q[0]-(x0+x1)/2)*s,H/2+(q[1]-(y0+y1)/2)*s])}
+ // Each place the replay is drawn (the page, the video) is a "view": its own pixel positions and boat heading.
+ const live={XY:[],hd:null,fdt:-1,map:false};
+ let ov=$('ov'),og,map=null,rc=$('race'),rg;
  function project(){const r=ov.getBoundingClientRect(),dp=devicePixelRatio||1;ov.width=r.width*dp;ov.height=r.height*dp;og=ov.getContext('2d');og.setTransform(dp,0,0,dp,0,0);
-  if(map){XY=P.map(p=>{const q=map.project([p.lon,p.lat]);return[q.x,q.y]})}
-  else{const m=P.map(merc),xs=m.map(q=>q[0]),ys=m.map(q=>q[1]);const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);const pad=40,s=Math.min((r.width-2*pad)/(x1-x0||1e-9),(r.height-2*pad)/(y1-y0||1e-9));
-   XY=m.map(q=>[r.width/2+(q[0]-(x0+x1)/2)*s,r.height/2+(q[1]-(y0+y1)/2)*s])}
+  live.XY=map?P.map(p=>{const q=map.project([p.lon,p.lat]);return[q.x,q.y]}):fitXY(r.width,r.height,40);live.map=!!map;
   const rr=rc.getBoundingClientRect();rc.width=rr.width*dp;rc.height=rr.height*dp;rg=rc.getContext('2d');rg.setTransform(dp,0,0,dp,0,0);draw()}
- if(window.maplibregl&&P.length>1){try{map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/liberty',bounds:bb,fitBoundsOptions:{padding:50},interactive:false,attributionControl:{compact:true}});
+ if(window.maplibregl&&P.length>1){try{map=new maplibregl.Map({container:'map',style:MAP_STYLE,bounds:bb,fitBoundsOptions:{padding:50},interactive:false,attributionControl:{compact:true}});
   map.on('load',project);map.on('resize',project);map.on('error',()=>{})}catch(e){map=null}}
  const idx=t=>{let lo=0,hi=P.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(P[m].t<=t)lo=m;else hi=m-1}return lo};
- function at(t){if(!P.length)return{x:0,y:0,m:'d',d:-1,h:0};const i=idx(t),j=Math.min(P.length-1,i+1),a=P[i],b=P[j],k=b.t>a.t?Math.min(1,Math.max(0,(t-a.t)/(b.t-a.t))):0;
+ function at(t,XY){if(!P.length)return{x:0,y:0,m:'d',d:-1,h:0};const i=idx(t),j=Math.min(P.length-1,i+1),a=P[i],b=P[j],k=b.t>a.t?Math.min(1,Math.max(0,(t-a.t)/(b.t-a.t))):0;
   const A1=XY[i]||[0,0],B1=XY[j]||[0,0],mode=b.m;
   // heading from where the boat was to where it's going over a few minutes on a drift, seconds when motoring
   const w=(b.d!==undefined&&mode==='d')?180:20,p0=XY[idx(Math.max(0,t-w))]||A1,p1=XY[idx(Math.min(T,t+w))]||B1;
   return{x:A1[0]+(B1[0]-A1[0])*k,y:A1[1]+(B1[1]-A1[1])*k,m:mode,d:b.d===undefined?-1:b.d,h:Math.atan2(p1[1]-p0[1],p1[0]-p0[0]),still:Math.hypot(p1[0]-p0[0],p1[1]-p0[1])<3}}
- let hd=null;function steer(b,dt){if(hd===null||dt<0){hd=b.h;return hd}if(b.still)return hd;let d=b.h-hd;d=Math.atan2(Math.sin(d),Math.cos(d));hd+=d*Math.min(1,dt*3);return hd}
- let now=0,playing=false,hold=0,score=A.map(()=>0),ci=0,lastD=-2,last=0,leadCh=0,leader=-1,fdt=-1;
- function draw(){if(!og)return;const g=og,W=ov.clientWidth,H=ov.clientHeight;g.clearRect(0,0,W,H);if(!map){g.fillStyle='#24424d';g.fillRect(0,0,W,H)}
-  // catch glows: a soft patch where the boat was, in the catcher's colour
-  C.forEach(c=>{if(c.t>now)return;const p=at(c.t);const r=g.createRadialGradient(p.x,p.y,0,p.x,p.y,34);r.addColorStop(0,col(c.w)+'aa');r.addColorStop(1,col(c.w)+'00');g.fillStyle=r;g.beginPath();g.arc(p.x,p.y,34,0,7);g.fill()});
+ function steer(v,b){const dt=v.fdt;v.fdt=-1;if(v.hd===null||dt<0){v.hd=b.h;return v.hd}if(b.still)return v.hd;let d=b.h-v.hd;d=Math.atan2(Math.sin(d),Math.cos(d));v.hd+=d*Math.min(1,dt*3);return v.hd}
+ let now=0,playing=false,hold=0,score=A.map(()=>0),ci=0,lastD=-2,last=0,leadCh=0,leader=-1;
+ // what's on screen, for the video to draw (the page uses the DOM for these)
+ let ban=null,chap=null,cap=null,ended=false;
+ // the map, route, glows, ripples and boat of one view, in that view's pixels
+ function scene(g,v,W,H){const XY=v.XY;if(!v.map){g.fillStyle='#24424d';g.fillRect(0,0,W,H)}
+  C.forEach(c=>{if(c.t>now)return;const p=at(c.t,XY);const r=g.createRadialGradient(p.x,p.y,0,p.x,p.y,34);r.addColorStop(0,col(c.w)+'aa');r.addColorStop(1,col(c.w)+'00');g.fillStyle=r;g.beginPath();g.arc(p.x,p.y,34,0,7);g.fill()});
   g.lineCap=g.lineJoin='round';
   g.beginPath();XY.forEach((q,i)=>i&&P[i].m!=='g'?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.strokeStyle='rgba(20,25,29,.18)';g.lineWidth=2;g.stroke();
   // the route so far: one path for drifting, one for motoring, each stroked twice (outline, then white)
   const pd=new Path2D(),pm=new Path2D();let prev='';for(let i=1;i<P.length&&P[i].t<=now;i++){const a=XY[i-1],b=XY[i],m=P[i].m;if(m==='g'){prev='';continue}const q=m==='m'?pm:pd;if(prev!==m)q.moveTo(a[0],a[1]);q.lineTo(b[0],b[1]);prev=m}
   g.strokeStyle='rgba(20,25,29,.75)';g.lineWidth=4;g.stroke(pm);g.lineWidth=6;g.stroke(pd);
   g.strokeStyle='rgba(248,250,252,.85)';g.lineWidth=2;g.setLineDash([6,6]);g.stroke(pm);g.setLineDash([]);g.strokeStyle='#F8FAFC';g.lineWidth=3.5;g.stroke(pd);
-  C.forEach(c=>{const age=now-c.t,life=T*.04;if(age<0||age>life)return;const p=at(c.t),k=age/life;g.strokeStyle=col(c.w);g.globalAlpha=1-k;g.lineWidth=3;for(const o of[0,.35]){g.beginPath();g.arc(p.x,p.y,8+k*60+o*40,0,7);g.stroke()}g.globalAlpha=1});
-  if(P.length){const b=at(now);g.save();g.translate(b.x,b.y);g.rotate(steer(b,fdt));fdt=-1;g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(2,3,17,7,0,0,7);g.fill();
+  C.forEach(c=>{const age=now-c.t,life=T*.04;if(age<0||age>life)return;const p=at(c.t,XY),k=age/life;g.strokeStyle=col(c.w);g.globalAlpha=1-k;g.lineWidth=3;for(const o of[0,.35]){g.beginPath();g.arc(p.x,p.y,8+k*60+o*40,0,7);g.stroke()}g.globalAlpha=1});
+  if(P.length){const b=at(now,XY);g.save();g.translate(b.x,b.y);g.rotate(steer(v,b));g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(2,3,17,7,0,0,7);g.fill();
    g.fillStyle='#F8FAFC';g.strokeStyle='#14191D';g.lineWidth=2;g.beginPath();g.moveTo(18,0);g.quadraticCurveTo(7,-8,-14,-6.5);g.lineTo(-14,6.5);g.quadraticCurveTo(7,8,18,0);g.fill();g.stroke();
-   A.slice(0,3).forEach((a,w)=>{g.fillStyle=col(w);g.beginPath();g.arc(-2-w*6,w%2?2.5:-2.5,3,0,7);g.fill()});g.restore()}
-  drawRace()}
- function drawRace(){if(!rg)return;const g=rg,W=rc.clientWidth,H=rc.clientHeight,pad=12,max=Math.max(3,...A.map((_,w)=>C.filter(c=>c.w===w).length));g.clearRect(0,0,W,H);
+   A.slice(0,3).forEach((a,w)=>{g.fillStyle=col(w);g.beginPath();g.arc(-2-w*6,w%2?2.5:-2.5,3,0,7);g.fill()});g.restore()}}
+ function draw(){if(!og)return;const W=ov.clientWidth,H=ov.clientHeight;og.clearRect(0,0,W,H);scene(og,live,W,H);if(rg){rg.clearRect(0,0,rc.clientWidth,rc.clientHeight);race(rg,rc.clientWidth,rc.clientHeight)}}
+ function race(g,W,H){const pad=12,max=Math.max(3,...A.map((_,w)=>C.filter(c=>c.w===w).length));
   const X=t=>pad+(W-2*pad)*t/T,Y=n=>H-pad-(H-2*pad)*n/max;
   D.forEach(x=>{g.fillStyle='rgba(127,211,230,.10)';g.fillRect(X(x.a),pad/2,Math.max(1,X(x.b)-X(x.a)),H-pad)});
   A.forEach((_,w)=>{let n=0;g.beginPath();g.moveTo(X(0),Y(0));C.filter(c=>c.w===w&&c.t<=now).forEach(c=>{g.lineTo(X(c.t),Y(n));n++;g.lineTo(X(c.t),Y(n))});g.lineTo(X(now),Y(n));g.strokeStyle=col(w);g.lineWidth=3;g.stroke();g.fillStyle=col(w);g.beginPath();g.arc(X(now),Y(n),4,0,7);g.fill()});
-  g.fillStyle='rgba(248,250,252,.5)';g.fillRect(X(now)-.5,pad/2,1,H-pad);g.fillStyle='#9fb0b8';g.font='11px Inter';g.fillText('Race',pad,pad+4)}
+  g.fillStyle='rgba(248,250,252,.5)';g.fillRect(X(now)-.5,pad/2,1,H-pad);g.fillStyle='#9fb0b8';g.font='11px Inter,sans-serif';g.fillText('Race',pad,pad+4)}
  const leadOf=()=>{const mx=Math.max(...score);const top=score.map((s,w)=>s===mx?w:-1).filter(w=>w>=0);return top.length>1||mx===0?-1:top[0]};
+ const leadText=()=>{const L=leadOf();return L<0?'All square':A[L]+(now>=T?' wins':' leads')};
  function tally(c){score[c.w]++;const L=leadOf();if(L!==-1&&leader!==-1&&L!==leader)leadCh++;if(L!==-1)leader=L;return L}
- function catchHit(c){const L=tally(c),el=$('n'+c.w);el.textContent=score[c.w];el.classList.add('pop');setTimeout(()=>el.classList.remove('pop'),180);
-  const ban=$('ban');ban.style.background=col(c.w);ban.textContent=`${A[c.w]} +1  ·  ${score.join('–')}`;ban.classList.add('on');setTimeout(()=>ban.classList.remove('on'),1100);
-  $('lead').textContent=L<0?'All square':A[L]+' leads';hold=1.2;if(navigator.vibrate)navigator.vibrate(30)}
- function ui(){const b=at(now);$('clock').textContent=fmt(now);$('spd').textContent=now>=T?'Finished':b.m==='d'&&b.d>=0?'Drifting':'Motoring ▸▸';
-  if(b.d!==lastD&&b.d>=0){lastD=b.d;$('drift').textContent=`Drift ${b.d+1} of ${D.length}`;const ch=$('chap');ch.textContent=`Drift ${b.d+1}`;ch.style.opacity=1;clearTimeout(ui.t);ui.t=setTimeout(()=>ch.style.opacity=0,1800)}
+
+ // ---- Sound: crowd and whistle, made on the spot (no files). Goes to the speaker when sound is on, and always into a video being made ----
+ let ac=null,master=null,spk=null,recDest=null,NB=null,soundOn=true;
+ function audio(){if(ac)return ac;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;ac=new AC();master=ac.createGain();spk=ac.createGain();spk.gain.value=soundOn?1:0;master.connect(spk);spk.connect(ac.destination);
+  const n=ac.sampleRate*4;NB=ac.createBuffer(1,n,ac.sampleRate);const d=NB.getChannelData(0);let br=0;for(let i=0;i<n;i++){const w=Math.random()*2-1;br=(br+.02*w)/1.02;d[i]=w*.4+br*3}return ac}
+ function cheer(level){if(!ac)return;const t=ac.currentTime,dur=1.1+level*.7,peak=.16*level,off=Math.random()*(4-dur-.2);
+  const src=ac.createBufferSource();src.buffer=NB;const bp=ac.createBiquadFilter();bp.type='bandpass';bp.frequency.value=700+level*150;bp.Q.value=.5;
+  const g=ac.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+.18);g.gain.setValueAtTime(peak,t+dur*.35);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  const lfo=ac.createOscillator(),lg=ac.createGain();lfo.frequency.value=5+Math.random()*4;lg.gain.value=peak*.3;lfo.connect(lg);lg.connect(g.gain);
+  src.connect(bp);bp.connect(g);g.connect(master);src.start(t,off,dur+.1);lfo.start(t);lfo.stop(t+dur+.1)}
+ function whistle(n){if(!ac)return;for(let k=0;k<n;k++){const t=ac.currentTime+.05+k*.42,len=k===n-1&&n>1?.8:.28,o=ac.createOscillator(),v=ac.createOscillator(),vg=ac.createGain(),g=ac.createGain();
+  o.frequency.value=2850;v.frequency.value=34;vg.gain.value=150;v.connect(vg);vg.connect(o.frequency);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.09,t+.02);g.gain.setValueAtTime(.09,t+len-.04);g.gain.linearRampToValueAtTime(0,t+len);
+  o.connect(g);g.connect(master);o.start(t);v.start(t);o.stop(t+len+.05);v.stop(t+len+.05)}}
+
+ // ---- Commentary ----
+ let voice=null;function pickVoice(){if(!canSpeak)return;const vs=speechSynthesis.getVoices();voice=vs.find(v=>/en-AU/i.test(v.lang))||vs.find(v=>/en-GB/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||null}
+ if(canSpeak){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+ // shows a line under the map (and in the video); speaks it when sound is on and no video is being made. Returns how long to hold the replay.
+ function say(text,spoken){cap={text,t0:performance.now()};const el=$('cap');el.textContent=text;el.classList.remove('in');void el.offsetWidth;el.classList.add('in');
+  const read=Math.min(3.6,Math.max(1.2,text.split(' ').length*.32));
+  if(soundOn&&canSpeak&&!rec){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(spoken||text);if(voice)u.voice=voice;u.rate=1.08;u.pitch=1.05;
+   const free=()=>{if(hold>.25)hold=.25};u.onend=free;u.onerror=free;speechSynthesis.speak(u);return 7}// held until the line is spoken, 7 s at most
+  return read}
+ const sc=s=>s.join('–'),scSpoken=s=>s.join(' to ');
+ // which line fits this catch, from the most to the least remarkable
+ function lineFor(c,i){const w=c.w,o=N===2?1-w:-1,prev=C[i-1],v={w:A[w],o:o>=0?A[o]:'',s:sc(score),n:score[w]};
+  if(N===1)return[pick(i===0?LINES.first:LINES.solo),v,1];
+  if(i===0)return[pick(LINES.first),v,2];
+  const gap=c.t-prev.t,L=leadOf(),mine=C.slice(0,i+1).slice(-3);
+  if(prev.w!==w&&gap<=300)return[pick(LINES.double),v,3];
+  if(gap>=3600)return[pick(LINES.drought),{...v,mins:Math.round(gap/60)},2];
+  if(L===w&&lineFor.lastLeader!==w&&lineFor.lastLeader!==undefined)return[pick(LINES.lead),v,3];
+  if(L===-1&&Math.max(...score)>0)return[pick(LINES.level),v,2];
+  if(mine.length===3&&mine.every(x=>x.w===w))return[pick(LINES.hat),v,2];
+  if(o>=0&&score[w]-score[o]>=3)return[pick(LINES.runaway),v,1];
+  return[pick(LINES.plain),v,1]}
+ function catchHit(c){const i=ci;const L=tally(c),el=$('n'+c.w);el.textContent=score[c.w];el.classList.add('pop');setTimeout(()=>el.classList.remove('pop'),180);
+  const [tpl,v,lvl]=lineFor(c,i);if(L!==-1)lineFor.lastLeader=L;
+  const b=$('ban');b.style.background=col(c.w);b.textContent=`${A[c.w]} +1  ·  ${sc(score)}`;b.classList.add('on');setTimeout(()=>b.classList.remove('on'),1100);ban={w:c.w,text:b.textContent,t0:performance.now()};
+  $('lead').textContent=leadText();cheer(lvl);hold=Math.max(1.2,say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)})));if(navigator.vibrate)navigator.vibrate(30)}
+ function ui(){const b=at(now,live.XY);$('clock').textContent=fmt(now);$('spd').textContent=now>=T?'Finished':b.m==='d'&&b.d>=0?'Drifting':'Motoring ▸▸';
+  if(b.d!==lastD&&b.d>=0){lastD=b.d;$('drift').textContent=`Drift ${b.d+1} of ${D.length}`;const ch=$('chap');ch.textContent=`Drift ${b.d+1}`;ch.style.opacity=1;clearTimeout(ui.t);ui.t=setTimeout(()=>ch.style.opacity=0,1800);chap={text:ch.textContent,t0:performance.now()};
+   // a word at the start of a drift, only when nothing else is being said
+   if(!cap||performance.now()-cap.t0>2500)say(fill(pick(LINES.drift),{d:b.d+1}))}
   if(now>=T)$('drift').textContent='Back at the ramp'}
- function endCard(){const L=leadOf(),mx=Math.max(...score),tied=score.filter(s=>s===mx).length>1&&mx>0;
+ function result(){const L=leadOf(),mx=Math.max(...score),tied=score.filter(s=>s===mx).length>1&&mx>0;
   const per=D.map((_,i)=>A.map((_,w)=>C.filter(c=>c.d===i&&c.w===w).length));
   const tot=per.map(p=>p.reduce((a,b)=>a+b,0)),hot=tot.length?tot.indexOf(Math.max(...tot)):-1;
   const aw=[];if(mx>0)score.forEach((s,w)=>{if(s===mx)aw.push(`Session winner · ${A[w]}`)});per.forEach(p=>p.forEach((n,w)=>{if(n>=3)aw.push(`Hot spot · ${A[w]}`)}));
-  const loose=C.filter(c=>c.d<0).length;
-  $('end').innerHTML=`<h2>${mx===0?'No fish today':tied?'A draw':esc(A[L])+' takes it'}</h2><div class="sc">${score.map((s,w)=>`<span style="color:${col(w)}">${s}</span>`).join(' – ')}</div>
-  <div class="rows">${per.map((p,i)=>`<div><span>Drift ${i+1}${i===hot&&tot[i]>0?'<b class="hot">hot drift</b>':''}</span><span>${p.join(' – ')}</span></div>`).join('')}${loose?`<div><span>Between drifts</span><span>${A.map((_,w)=>C.filter(c=>c.d<0&&c.w===w).length).join(' – ')}</span></div>`:''}<div><span>Lead changes</span><span>${leadCh}</span></div></div>
-  <div class="aw">${aw.map(a=>`<span>${esc(a)}</span>`).join('')}</div><button class="go" id="again">Watch again</button>`;
+  const loose=A.map((_,w)=>C.filter(c=>c.d<0&&c.w===w).length);
+  return{L,mx,tied,per,tot,hot,aw,loose,title:mx===0?'No fish today':tied?'A draw':A[L]+' takes it'}}
+ function endCard(){const r=result();
+  $('end').innerHTML=`<h2>${esc(r.title)}</h2><div class="sc">${score.map((s,w)=>`<span style="color:${col(w)}">${s}</span>`).join(' – ')}</div>
+  <div class="rows">${r.per.map((p,i)=>`<div><span>Drift ${i+1}${i===r.hot&&r.tot[i]>0?'<b class="hot">hot drift</b>':''}</span><span>${p.join(' – ')}</span></div>`).join('')}${r.loose.some(x=>x)?`<div><span>Between drifts</span><span>${r.loose.join(' – ')}</span></div>`:''}<div><span>Lead changes</span><span>${leadCh}</span></div></div>
+  <div class="aw">${r.aw.map(a=>`<span>${esc(a)}</span>`).join('')}</div><button class="go" id="again">Watch again</button>`;
   $('end').classList.add('on');$('again').onclick=()=>{reset();start()}}
+ function finish(){now=T;playing=false;ended=true;draw();ui();endCard();$('lead').textContent=leadText();$('play').textContent='Watch again';
+  const r=result(),v={w:r.L>=0?A[r.L]:'',s:sc(score)};whistle(3);
+  const tpl=pick(r.mx===0?LINES.none:r.tied||r.L<0?LINES.draw:LINES.win);say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)}));
+  if(rec)rec.endAt=performance.now()+5500}
  function frame(ts){if(!playing)return;const dt=Math.min(.25,(ts-last)/1000);last=ts;
-  if(hold>0)hold-=dt;else{const b=at(now);now+=dt/(PACE[b.m==='d'&&b.d<0?'m':b.m]*R.sc);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci++])}}
-  if(now>=T){now=T;playing=false;draw();ui();endCard();const L=leadOf();$('lead').textContent=L<0?'All square':A[L]+' wins';$('play').textContent='Watch again';return}
-  fdt=dt;draw();ui();requestAnimationFrame(frame)}
- function reset(){now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;hd=null;A.forEach((_,w)=>$('n'+w).textContent='0');$('lead').textContent='All square';$('drift').textContent='Leaving the ramp';$('end').classList.remove('on')}
- function start(){playing=true;$('play').textContent='Pause';last=performance.now();requestAnimationFrame(frame)}
- $('play').onclick=()=>{if(playing){playing=false;$('play').textContent='Play';return}if(now>=T)reset();start()};
- $('skip').onclick=()=>{playing=false;reset();C.forEach(tally);ci=C.length;now=T;A.forEach((_,w)=>$('n'+w).textContent=score[w]);const L=leadOf();$('lead').textContent=L<0?'All square':A[L]+' wins';draw();ui();endCard();$('play').textContent='Watch again'};
+  if(hold>0)hold-=dt;else{const b=at(now,live.XY);now+=dt/(PACE[b.m==='d'&&b.d<0?'m':b.m]*R.sc);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
+  if(now>=T){finish();return}
+  live.fdt=dt;if(rec&&rec.v)rec.v.fdt=dt;draw();ui();requestAnimationFrame(frame)}
+ function reset(){now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;ban=chap=cap=null;ended=false;
+  A.forEach((_,w)=>$('n'+w).textContent='0');$('lead').textContent='All square';$('drift').textContent='Leaving the ramp';$('end').classList.remove('on');$('cap').textContent='';if(canSpeak)speechSynthesis.cancel()}
+ function start(){audio();if(ac&&ac.state==='suspended')ac.resume();playing=true;$('play').textContent='Pause';
+  if(now===0){whistle(1);hold=Math.max(hold,say(fill(pick(LINES.start),{vs:A.join(N===2?' versus ':', ')})))}
+  last=performance.now();requestAnimationFrame(frame)}
+ $('play').onclick=()=>{if(rec)return;if(playing){playing=false;$('play').textContent='Play';if(canSpeak)speechSynthesis.cancel();return}if(now>=T)reset();start()};
+ $('snd').onclick=()=>{soundOn=!soundOn;$('snd').textContent=soundOn?'Sound on':'Sound off';$('snd').setAttribute('aria-pressed',soundOn);if(spk)spk.gain.value=soundOn?1:0;if(!soundOn&&canSpeak)speechSynthesis.cancel()};
+ $('skip').onclick=()=>{if(rec)return;playing=false;reset();C.forEach(tally);ci=C.length;now=T;ended=true;A.forEach((_,w)=>$('n'+w).textContent=score[w]);$('lead').textContent=leadText();draw();ui();endCard();$('play').textContent='Watch again'};
+
+ // ---- Making a video: a portrait 720×1280 MP4 of the whole replay, drawn frame by frame onto its own canvas ----
+ // Its own layout, made for watching full screen on a phone. The crowd and whistle are recorded;
+ // the spoken voice can't be, so the commentary shows as captions.
+ let rec=null;const VW=360,VH=640,VS=2,MX=8,MY=170,MW=344,MH=318;// layout in points, drawn at 2x
+ const vcan=document.createElement('canvas');vcan.width=VW*VS;vcan.height=VH*VS;
+ function mime(){for(const m of['video/mp4;codecs=avc1.42E01F,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4;codecs=avc1,opus','video/mp4','video/webm;codecs=vp9,opus','video/webm'])if(MediaRecorder.isTypeSupported(m))return m;return''}
+ // a second map, off screen, the size of the video's map, drawn once (the view never moves)
+ function videoMap(){return new Promise(res=>{const fallback=()=>res({img:null,XY:fitXY(MW,MH,30)});
+  if(!window.maplibregl||P.length<2)return fallback();
+  const el=document.createElement('div');el.style.cssText=`position:fixed;left:-${MW*3}px;top:0;width:${MW}px;height:${MH}px`;document.body.appendChild(el);
+  let m,done=false;const end=v=>{if(done)return;done=true;clearTimeout(to);try{m&&m.remove()}catch(e){}el.remove();v?res(v):fallback()};
+  const to=setTimeout(()=>end(null),12000);
+  try{m=new maplibregl.Map({container:el,style:MAP_STYLE,bounds:bb,fitBoundsOptions:{padding:34},interactive:false,attributionControl:false,preserveDrawingBuffer:true,pixelRatio:VS,fadeDuration:0});
+   m.on('error',()=>{});m.once('idle',()=>{try{const src=m.getCanvas(),img=document.createElement('canvas');img.width=src.width;img.height=src.height;img.getContext('2d').drawImage(src,0,0);
+    end({img,XY:P.map(p=>{const q=m.project([p.lon,p.lat]);return[q.x,q.y]})})}catch(e){end(null)}})}catch(e){end(null)}})}
+ const rr=(g,x,y,w,h,r)=>{g.beginPath();g.roundRect(x,y,w,h,r)};
+ function ribbon(g,x,y,w,h,c){g.beginPath();g.moveTo(x,y);g.lineTo(x+w,y);g.lineTo(x+w-w*.06,y+h/2);g.lineTo(x+w,y+h);g.lineTo(x,y+h);g.lineTo(x+w*.06,y+h/2);g.closePath();g.fillStyle=c;g.fill()}
+ function outlined(g,t,x,y,size,c){g.font=`700 ${size}px Fredoka,sans-serif`;g.lineJoin='round';g.lineWidth=size/14;g.strokeStyle='#14191D';g.strokeText(t,x,y);g.fillStyle=c||'#F8FAFC';g.fillText(t,x,y)}
+ function wrap(g,text,maxW){const out=[];let line='';for(const w of text.split(' ')){const t=line?line+' '+w:w;if(g.measureText(t).width>maxW&&line){out.push(line);line=w}else line=t}if(line)out.push(line);return out}
+ function vframe(){const g=rec.g,v=rec.v,tnow=performance.now();g.setTransform(VS,0,0,VS,0,0);g.fillStyle='#12171a';g.fillRect(0,0,VW,VH);g.textAlign='center';g.textBaseline='alphabetic';
+  // title
+  g.fillStyle='#F8FAFC';g.font='600 21px Fredoka,sans-serif';g.fillText(day,VW/2,38);g.fillStyle='#9fb0b8';g.font='12px Inter,sans-serif';g.fillText(subline,VW/2,57);
+  // scoreboard
+  rr(g,MX,70,MW,90,14);g.fillStyle='#1E262B';g.fill();g.lineWidth=1.5;g.strokeStyle='#D4AF37';g.stroke();
+  const slots=N===2?[MX+62,MX+MW-62]:A.map((_,w)=>MX+MW*(w+.5)/N);
+  A.forEach((a,w)=>{const x=slots[w];g.font='600 15px Fredoka,sans-serif';const tw=Math.min(N===2?120:MW/N-10,g.measureText(a).width+26);ribbon(g,x-tw/2,80,tw,22,col(w));g.fillStyle='#14191D';g.fillText(a,x,96,tw-18);
+   const pop=ban&&ban.w===w&&tnow-ban.t0<220?1.3:1;g.save();g.translate(x,148);g.scale(pop,pop);outlined(g,String(score[w]),0,0,48);g.restore()});
+  if(N===2){g.fillStyle='#F8FAFC';g.font='600 17px Fredoka,sans-serif';g.fillText(leadText(),VW/2,112);g.fillStyle='#9fb0b8';g.font='12px Inter,sans-serif';g.fillText($('drift').textContent,VW/2,130)}
+  // map
+  g.save();rr(g,MX,MY,MW,MH,14);g.clip();g.translate(MX,MY);if(rec.img)g.drawImage(rec.img,0,0,MW,MH);scene(g,v,MW,MH);
+  const b=at(now,v.XY);g.font='600 13px Fredoka,sans-serif';g.textAlign='right';rr(g,MW-70,8,62,22,8);g.fillStyle='rgba(30,38,43,.88)';g.fill();g.fillStyle='#F8FAFC';g.fillText(fmt(now),MW-14,24);
+  g.textAlign='left';const mode=ended?'Finished':b.m==='d'&&b.d>=0?'Drifting':'Motoring ▸▸';g.font='12px Inter,sans-serif';const mw=g.measureText(mode).width+16;rr(g,8,8,mw,22,8);g.fillStyle='rgba(30,38,43,.88)';g.fill();g.fillStyle='#9fb0b8';g.fillText(mode,16,23);
+  g.textAlign='center';
+  if(chap&&tnow-chap.t0<1800){g.globalAlpha=Math.min(1,(1800-(tnow-chap.t0))/300);g.font='600 15px Fredoka,sans-serif';const w=g.measureText(chap.text).width+28;rr(g,MW/2-w/2,38,w,26,13);g.fillStyle='rgba(30,38,43,.9)';g.fill();g.strokeStyle='#D4AF37';g.lineWidth=1;g.stroke();g.fillStyle='#F8FAFC';g.fillText(chap.text,MW/2,56);g.globalAlpha=1}
+  if(ban&&tnow-ban.t0<1100){const k=Math.min(1,(tnow-ban.t0)/250),s=.6+.4*(1-Math.pow(1-k,3))+.06*Math.sin(k*Math.PI);g.save();g.translate(MW/2,MH*.42);g.scale(s,s);g.font='700 26px Fredoka,sans-serif';const w=g.measureText(ban.text).width+40;
+   g.shadowColor='rgba(0,0,0,.45)';g.shadowBlur=20;g.shadowOffsetY=6;rr(g,-w/2,-24,w,48,10);g.fillStyle=col(ban.w);g.fill();g.shadowColor='transparent';g.fillStyle='#14191D';g.fillText(ban.text,0,9);g.restore()}
+  g.textAlign='right';g.font='8px Inter,sans-serif';g.fillStyle='rgba(20,25,29,.7)';if(rec.img)g.fillText('© OpenFreeMap © OpenStreetMap',MW-6,MH-6);g.textAlign='center';
+  if(ended)vend(g);
+  g.restore();
+  // caption
+  if(cap){const age=tnow-cap.t0;g.globalAlpha=Math.min(1,age/200);g.font='600 17px Fredoka,sans-serif';g.fillStyle='#F8FAFC';wrap(g,cap.text,MW-16).slice(0,2).forEach((l,i)=>g.fillText(l,VW/2,MY+MH+28+i*22));g.globalAlpha=1}
+  // race chart
+  g.save();g.translate(MX,VH-86);rr(g,0,0,MW,56,12);g.fillStyle='#1E262B';g.fill();g.textAlign='left';race(g,MW,56);g.restore();
+  g.textAlign='center';g.fillStyle='#5f7079';g.font='11px Inter,sans-serif';g.fillText('Catch Log · session replay',VW/2,VH-12)}
+ function vend(g){const r=result();g.fillStyle='rgba(18,23,26,.93)';g.fillRect(0,0,MW,MH);g.textAlign='center';
+  g.fillStyle='#F8FAFC';g.font='700 28px Fredoka,sans-serif';g.fillText(r.title,MW/2,50);
+  const parts=score.map(String),sep=' – ';g.font='700 40px Fredoka,sans-serif';const tw=g.measureText(parts.join(sep)).width;let x=MW/2-tw/2;g.textAlign='left';
+  parts.forEach((p,w)=>{outlined(g,p,x,98,40,col(w));x+=g.measureText(p).width;if(w<parts.length-1){g.fillStyle='#F8FAFC';g.fillText(sep,x,98);x+=g.measureText(sep).width}});
+  const rows=r.per.map((p,i)=>[`Drift ${i+1}${i===r.hot&&r.tot[i]>0?'  · hot drift':''}`,p.join(' – ')]);if(r.loose.some(x=>x))rows.push(['Between drifts',r.loose.join(' – ')]);rows.push(['Lead changes',String(leadCh)]);
+  const shown=rows.length>8?[...rows.slice(0,7),rows[rows.length-1]]:rows;g.font='13px Inter,sans-serif';
+  shown.forEach((row,i)=>{const y=128+i*20;g.textAlign='left';g.fillStyle=/hot drift/.test(row[0])?'#D4AF37':'#9fb0b8';g.fillText(row[0],50,y);g.textAlign='right';g.fillStyle='#F8FAFC';g.fillText(row[1],MW-50,y);g.fillStyle='#2c363c';g.fillRect(50,y+6,MW-100,1)});
+  g.textAlign='center';g.font='13px Inter,sans-serif';g.fillStyle='#D4AF37';g.fillText(r.aw.slice(0,2).join('   ·   '),MW/2,Math.min(MH-16,140+shown.length*20+14))}
+ function vloop(){if(!rec)return;vframe();if(rec.endAt&&performance.now()>rec.endAt){rec.mr.stop();return}requestAnimationFrame(vloop)}
+ const vbox=$('vbox');
+ $('vid').onclick=async()=>{if(rec)return;const type=mime();if(!type){vbox.innerHTML='<p>This browser can\'t make videos. Try Chrome or Safari.</p>';return}
+  playing=false;reset();audio();if(ac.state==='suspended')ac.resume();$('vid').disabled=true;$('play').disabled=true;$('skip').disabled=true;
+  vbox.innerHTML='<p>Getting the map ready…</p>';
+  await document.fonts.load('700 20px Fredoka').catch(()=>{});await document.fonts.load('600 20px Fredoka').catch(()=>{});
+  const vm=await videoMap();
+  recDest=ac.createMediaStreamDestination();master.connect(recDest);
+  const stream=vcan.captureStream(30);recDest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+  const chunks=[],mr=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:6e6});
+  rec={mr,g:vcan.getContext('2d'),img:vm.img,v:{XY:vm.XY,hd:null,fdt:-1,map:!!vm.img},endAt:0};
+  mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  mr.onstop=()=>{master.disconnect(recDest);recDest=null;rec=null;$('vid').disabled=false;$('play').disabled=false;$('skip').disabled=false;
+   const ext=type.startsWith('video/mp4')?'mp4':'webm',d=local(0),two=n=>String(n).padStart(2,'0');
+   const file=new File([new Blob(chunks,{type:type.split(';')[0]})],`fishing-replay-${d.getUTCFullYear()}${two(d.getUTCMonth()+1)}${two(d.getUTCDate())}.${ext}`,{type:type.split(';')[0]});
+   const url=URL.createObjectURL(file);
+   vbox.innerHTML=`<video src="${url}" controls playsinline></video><div class="ctl"><button class="go" id="vsend">Send video</button><a class="btn" id="vsave" href="${url}" download="${file.name}">Save</a></div>${/avc1/.test(type)?'':'<p>This browser made a video that some iPhones won\'t play. Make it in Chrome on an Android phone or in Safari for one that plays everywhere.</p>'}`;
+   const ok=navigator.canShare&&navigator.canShare({files:[file]});if(!ok)$('vsend').style.display='none';
+   $('vsend').onclick=()=>navigator.share({files:[file],title:'Fishing replay, '+day}).catch(()=>{})};
+  vbox.innerHTML='<p>Making the video. It plays through once in real time, so keep this screen on.</p>';
+  mr.start(1000);vloop();start()};
+
  reset();$('clock').textContent=fmt(0);$('spd').textContent='Ready';
  new ResizeObserver(project).observe(ov);document.fonts&&document.fonts.ready.then(draw)}
 
