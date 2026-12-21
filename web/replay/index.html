@@ -72,7 +72,23 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;font:600 15p
 <script>
 {
 const COLOURS=['#2ECC71','#F1C40F','#3B82F6','#E91E63','#FF5722','#009688'];// logger buttons first
-const MAP_STYLE='https://tiles.openfreemap.org/styles/liberty';
+// A cartoon map (Jason, 2026-12-21): flat bright land and water, a thick dark shoreline with a pale
+// surf line inside it, no roads or buildings. OpenFreeMap's vector tiles (OpenMapTiles layers).
+const MAP_STYLE={version:8,
+ glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+ sources:{omt:{type:'vector',url:'https://tiles.openfreemap.org/planet',attribution:'<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}},
+ layers:[
+  {id:'land',type:'background',paint:{'background-color':'#9BD770'}},
+  {id:'sand',type:'fill',source:'omt','source-layer':'landcover',filter:['==',['get','class'],'sand'],paint:{'fill-color':'#F6DE8D'}},
+  {id:'wood',type:'fill',source:'omt','source-layer':'landcover',filter:['==',['get','class'],'wood'],paint:{'fill-color':'#6FBF4A'}},
+  {id:'wetland',type:'fill',source:'omt','source-layer':'landcover',filter:['==',['get','class'],'wetland'],paint:{'fill-color':'#8CCB8A'}},
+  {id:'park',type:'fill',source:'omt','source-layer':'park',paint:{'fill-color':'#86CF5E'}},
+  {id:'shore',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#F8F4E3','line-width':['interpolate',['linear'],['zoom'],8,2,14,9],'line-blur':1}},
+  {id:'water',type:'fill',source:'omt','source-layer':'water',paint:{'fill-color':'#3FB6E8'}},
+  {id:'surf',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#A8E6FA','line-width':['interpolate',['linear'],['zoom'],8,2,14,10],'line-blur':3,'line-offset':['interpolate',['linear'],['zoom'],8,1.5,14,6]}},
+  {id:'outline',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#1B4F72','line-width':['interpolate',['linear'],['zoom'],8,1,14,3]}},
+  {id:'river',type:'line',source:'omt','source-layer':'waterway',paint:{'line-color':'#3FB6E8','line-width':['interpolate',['linear'],['zoom'],8,1,14,4]}},
+  {id:'water-name',type:'symbol',source:'omt','source-layer':'water_name',filter:['==',['geometry-type'],'Point'],layout:{'text-field':['get','name'],'text-font':['Noto Sans Bold'],'text-size':13,'text-letter-spacing':.1},paint:{'text-color':'#1B4F72','text-halo-color':'#A8E6FA','text-halo-width':1.5}}]};
 const DRIFT_KMH=6,MIN_DRIFT_S=180,GAP_S=300;
 const PACE={d:.16/60,m:.035/60,g:.002/60};// screen seconds per session second
 const $=id=>document.getElementById(id);
@@ -195,15 +211,15 @@ function boot(R){
  const leadText=()=>{const L=leadOf();return L<0?'All square':A[L]+(now>=T?' wins':' leads')};
  function tally(c){score[c.w]++;const L=leadOf();if(L!==-1&&leader!==-1&&L!==leader)leadCh++;if(L!==-1)leader=L;return L}
 
- // ---- Sound: crowd and whistle, made on the spot (no files). Goes to the speaker when sound is on, and always into a video being made ----
- let ac=null,master=null,spk=null,recDest=null,NB=null,soundOn=true;
+ // ---- Sound: a referee's whistle on each fish and a train horn at the start and full time, made on the spot (no files). Goes to the speaker when sound is on, and always into a video being made ----
+ let ac=null,master=null,spk=null,recDest=null,soundOn=true;
  function audio(){if(ac)return ac;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;ac=new AC();master=ac.createGain();spk=ac.createGain();spk.gain.value=soundOn?1:0;master.connect(spk);spk.connect(ac.destination);
-  const n=ac.sampleRate*4;NB=ac.createBuffer(1,n,ac.sampleRate);const d=NB.getChannelData(0);let br=0;for(let i=0;i<n;i++){const w=Math.random()*2-1;br=(br+.02*w)/1.02;d[i]=w*.4+br*3}return ac}
- function cheer(level){if(!ac)return;const t=ac.currentTime,dur=1.1+level*.7,peak=.16*level,off=Math.random()*(4-dur-.2);
-  const src=ac.createBufferSource();src.buffer=NB;const bp=ac.createBiquadFilter();bp.type='bandpass';bp.frequency.value=700+level*150;bp.Q.value=.5;
-  const g=ac.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+.18);g.gain.setValueAtTime(peak,t+dur*.35);g.gain.exponentialRampToValueAtTime(.001,t+dur);
-  const lfo=ac.createOscillator(),lg=ac.createGain();lfo.frequency.value=5+Math.random()*4;lg.gain.value=peak*.3;lfo.connect(lg);lg.connect(g.gain);
-  src.connect(bp);bp.connect(g);g.connect(master);src.start(t,off,dur+.1);lfo.start(t);lfo.stop(t+dur+.1)}
+  return ac}
+ // a train horn: five sawtooth notes (a D#m6 chord, like a five-chime horn) bending up into pitch. [lengths] = one blast each
+ function horn(lengths){if(!ac)return;let t=ac.currentTime+.05;for(const len of lengths){const lp=ac.createBiquadFilter(),g=ac.createGain();lp.type='lowpass';lp.frequency.value=1600;lp.Q.value=.8;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.05,t+.09);g.gain.setValueAtTime(.05,t+len-.18);g.gain.linearRampToValueAtTime(0,t+len);lp.connect(g);g.connect(master);
+  for(const f of[311.1,370,415.3,493.9,622.3]){const o=ac.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(f*.94,t);o.frequency.exponentialRampToValueAtTime(f,t+.14);o.detune.value=(Math.random()-.5)*10;o.connect(lp);o.start(t);o.stop(t+len+.05)}
+  t+=len+.22}}
  function whistle(n){if(!ac)return;for(let k=0;k<n;k++){const t=ac.currentTime+.05+k*.42,len=k===n-1&&n>1?.8:.28,o=ac.createOscillator(),v=ac.createOscillator(),vg=ac.createGain(),g=ac.createGain();
   o.frequency.value=2850;v.frequency.value=34;vg.gain.value=150;v.connect(vg);vg.connect(o.frequency);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.09,t+.02);g.gain.setValueAtTime(.09,t+len-.04);g.gain.linearRampToValueAtTime(0,t+len);
   o.connect(g);g.connect(master);o.start(t);v.start(t);o.stop(t+len+.05);v.stop(t+len+.05)}}
@@ -233,7 +249,7 @@ function boot(R){
  function catchHit(c){const i=ci;const L=tally(c),el=$('n'+c.w);el.textContent=score[c.w];el.classList.add('pop');setTimeout(()=>el.classList.remove('pop'),180);
   const [tpl,v,lvl]=lineFor(c,i);if(L!==-1)lineFor.lastLeader=L;
   const b=$('ban');b.style.background=col(c.w);b.textContent=`${A[c.w]} +1  ·  ${sc(score)}`;b.classList.add('on');setTimeout(()=>b.classList.remove('on'),1100);ban={w:c.w,text:b.textContent,t0:performance.now()};
-  $('lead').textContent=leadText();cheer(lvl);hold=Math.max(1.2,say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)})));if(navigator.vibrate)navigator.vibrate(30)}
+  $('lead').textContent=leadText();whistle(lvl);hold=Math.max(1.2,say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)})));if(navigator.vibrate)navigator.vibrate(30)}
  function ui(){const b=at(now,live.XY);$('clock').textContent=fmt(now);$('spd').textContent=now>=T?'Finished':b.m==='d'&&b.d>=0?'Drifting':'Motoring ▸▸';
   if(b.d!==lastD&&b.d>=0){lastD=b.d;$('drift').textContent=`Drift ${b.d+1} of ${D.length}`;const ch=$('chap');ch.textContent=`Drift ${b.d+1}`;ch.style.opacity=1;clearTimeout(ui.t);ui.t=setTimeout(()=>ch.style.opacity=0,1800);chap={text:ch.textContent,t0:performance.now()};
    // a word at the start of a drift, only when nothing else is being said
@@ -251,7 +267,7 @@ function boot(R){
   <div class="aw">${r.aw.map(a=>`<span>${esc(a)}</span>`).join('')}</div><button class="go" id="again">Watch again</button>`;
   $('end').classList.add('on');$('again').onclick=()=>{reset();start()}}
  function finish(){now=T;playing=false;ended=true;draw();ui();endCard();$('lead').textContent=leadText();$('play').textContent='Watch again';
-  const r=result(),v={w:r.L>=0?A[r.L]:'',s:sc(score)};whistle(3);
+  const r=result(),v={w:r.L>=0?A[r.L]:'',s:sc(score)};horn([.45,1.6]);
   const tpl=pick(r.mx===0?LINES.none:r.tied||r.L<0?LINES.draw:LINES.win);say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)}));
   if(rec)rec.endAt=performance.now()+5500}
  function frame(ts){if(!playing)return;const dt=Math.min(.25,(ts-last)/1000);last=ts;
@@ -261,7 +277,7 @@ function boot(R){
  function reset(){now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;ban=chap=cap=null;ended=false;
   A.forEach((_,w)=>$('n'+w).textContent='0');$('lead').textContent='All square';$('drift').textContent='Leaving the ramp';$('end').classList.remove('on');$('cap').textContent='';if(canSpeak)speechSynthesis.cancel()}
  function start(){audio();if(ac&&ac.state==='suspended')ac.resume();playing=true;$('play').textContent='Pause';
-  if(now===0){whistle(1);hold=Math.max(hold,say(fill(pick(LINES.start),{vs:A.join(N===2?' versus ':', ')})))}
+  if(now===0){horn([1.4]);hold=Math.max(hold,say(fill(pick(LINES.start),{vs:A.join(N===2?' versus ':', ')})))}
   last=performance.now();requestAnimationFrame(frame)}
  $('play').onclick=()=>{if(rec)return;if(playing){playing=false;$('play').textContent='Play';if(canSpeak)speechSynthesis.cancel();return}if(now>=T)reset();start()};
  $('snd').onclick=()=>{soundOn=!soundOn;$('snd').textContent=soundOn?'Sound on':'Sound off';$('snd').setAttribute('aria-pressed',soundOn);if(spk)spk.gain.value=soundOn?1:0;if(!soundOn&&canSpeak)speechSynthesis.cancel()};
