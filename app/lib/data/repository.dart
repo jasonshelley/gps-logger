@@ -569,6 +569,79 @@ class Repository {
     _notify();
   }
 
+  // --- The GPS module's features (docs/gps-module.md) ---------------------
+  //
+  // Set here on the Dev screen, sent at the next sync. 'gps_report' is what
+  // the chip said at the last sync, kept for the screen.
+
+  static const _gpsKey = 'gps_features';
+  static const _gpsPendingKey = 'gps_features_pending';
+  static const _gpsReportKey = 'gps_report';
+
+  Future<GpsFeatures> gpsFeatures() async => GpsFeatures.fromFlags(int.parse(await _setting(_gpsKey) ?? '0'));
+
+  /// Switches the GPS module's features. The logger gets them at the next sync.
+  Future<void> setGpsFeatures(GpsFeatures f) async {
+    await db.transaction((txn) async {
+      await _setSetting(txn, _gpsKey, '${f.flags}');
+      await _setSetting(txn, _gpsPendingKey, '${f.flags}');
+    });
+    _notify();
+  }
+
+  /// A change to the GPS features the logger doesn't have yet, or null.
+  Future<GpsFeatures?> gpsFeaturesPending() async {
+    final raw = await _setting(_gpsPendingKey);
+    return raw == null ? null : GpsFeatures.fromFlags(int.parse(raw));
+  }
+
+  /// The logger reported [e]. If this phone sent a change, [delivered] is what
+  /// it sent; a newer change made meanwhile stays pending. With nothing
+  /// pending, the switches follow the logger (another phone may have set them).
+  Future<void> gpsFromLogger(GpsEvent e, {GpsFeatures? delivered}) async {
+    await db.transaction((txn) async {
+      final rows = await txn.query('settings', where: 'key = ?', whereArgs: [_gpsPendingKey], limit: 1);
+      final pending = rows.isEmpty ? null : rows.first['value'] as String;
+      if (pending == null || pending == '${delivered?.flags}') {
+        await _setSetting(txn, _gpsPendingKey, null);
+        await _setSetting(txn, _gpsKey, '${e.features.flags}');
+      }
+      await _setSetting(
+          txn,
+          _gpsReportKey,
+          jsonEncode({
+            'at': DateTime.now().millisecondsSinceEpoch,
+            'flags': e.features.flags,
+            'sea': e.sea.index,
+            'southpan': e.southPan.index,
+            'power': e.powerSave.index,
+            'quality': e.quality,
+            'sats': e.sats,
+            'chip': e.chip,
+          }));
+    });
+    _notify();
+  }
+
+  /// What the GPS chip said at the last sync, and when (local time), or null.
+  Future<(DateTime, GpsEvent)?> gpsReport() async {
+    final raw = await _setting(_gpsReportKey);
+    if (raw == null) return null;
+    final j = jsonDecode(raw) as Map<String, dynamic>;
+    return (
+      DateTime.fromMillisecondsSinceEpoch(j['at'] as int),
+      GpsEvent(
+        features: GpsFeatures.fromFlags(j['flags'] as int),
+        sea: GpsSettingState.fromCode(j['sea'] as int),
+        southPan: GpsSettingState.fromCode(j['southpan'] as int),
+        powerSave: GpsSettingState.fromCode(j['power'] as int),
+        quality: j['quality'] as int,
+        sats: j['sats'] as int,
+        chip: j['chip'] as String,
+      ),
+    );
+  }
+
   // --- App updates (lib/update/app_update.dart) ---------------------------
 
   static const _updateBetaKey = 'update_beta';

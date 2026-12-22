@@ -151,7 +151,7 @@ void main() {
     }
 
     Future<SyncController> sync(FakeLogger logger) async {
-      final c = SyncController(repo);
+      final c = SyncController(repo)..gpsPollEvery = Duration.zero;
       await c.runSession(LoggerSession(logger));
       return c;
     }
@@ -278,6 +278,50 @@ void main() {
       // What's logged from now on syncs as usual.
       logger.addRows(LogStream.track, 20261201, [for (var i = 0; i < 10; i++) _trackRow(i)]);
       expect((await sync(logger)).summary.newPoints, 10);
+    });
+
+    test('GPS features go to the logger, and the chip\'s answer is kept', () async {
+      final logger = aDay()..gpsSouthPanState = 3;
+      await repo.setGpsFeatures(const GpsFeatures(sea: true, southPan: true));
+      final c = await sync(logger);
+      expect(c.phase, SyncPhase.done);
+      expect(logger.gpsFlags, 3);
+      expect(await repo.gpsFeaturesPending(), isNull);
+      final (_, r) = (await repo.gpsReport())!;
+      expect((r.sea, r.southPan, r.chipName), (GpsSettingState.ok, GpsSettingState.refused, 'u-blox 7'));
+      // Another phone changed them: this one follows, and sends nothing.
+      logger.gpsFlags = 4;
+      logger.sent.clear();
+      await sync(logger);
+      expect(logger.sent, isNot(contains(Cmd.setGps)));
+      expect(await repo.gpsFeatures(), const GpsFeatures(powerSave: true));
+    });
+
+    test('a GPS change made while another is on its way stays queued', () async {
+      const first = GpsFeatures(sea: true);
+      await repo.setGpsFeatures(first);
+      await repo.setGpsFeatures(const GpsFeatures(southPan: true));
+      await repo.gpsFromLogger(
+          const GpsEvent(
+              features: first,
+              sea: GpsSettingState.ok,
+              southPan: GpsSettingState.ok,
+              powerSave: GpsSettingState.ok,
+              quality: 1,
+              sats: 8,
+              chip: ''),
+          delivered: first);
+      expect(await repo.gpsFeaturesPending(), const GpsFeatures(southPan: true));
+      expect(await repo.gpsFeatures(), const GpsFeatures(southPan: true));
+    });
+
+    test('GPS features on firmware from before them stay queued, and the sync still runs', () async {
+      final logger = aDay()..supportsGps = false;
+      await repo.setGpsFeatures(const GpsFeatures(sea: true));
+      final c = await sync(logger);
+      expect(c.phase, SyncPhase.done);
+      expect(await repo.gpsFeaturesPending(), const GpsFeatures(sea: true));
+      expect(await repo.gpsReport(), isNull);
     });
 
     test('start fresh on firmware from before it stops the sync and stays queued', () async {

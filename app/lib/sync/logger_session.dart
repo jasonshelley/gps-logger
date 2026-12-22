@@ -393,6 +393,16 @@ class LoggerSession {
       encodeSetDemo(on), (e) => e is DemoEvent, const Duration(seconds: 10),
       'the logger to switch demo mode') as DemoEvent;
 
+  /// The GPS module's features, and what the chip said about them.
+  Future<GpsEvent> gps() async => await _request(
+      encodeGetGps(), (e) => e is GpsEvent, const Duration(seconds: 10), 'the GPS settings') as GpsEvent;
+
+  /// Sets the GPS module's features. The logger answers before the chip does:
+  /// ask [gps] again until it's no longer checking.
+  Future<GpsEvent> setGps(GpsFeatures f) async => await _request(
+      encodeSetGps(f), (e) => e is GpsEvent, const Duration(seconds: 10),
+      'the logger to take the GPS settings') as GpsEvent;
+
   /// Archives every log on the logger's card and starts its trip from zero.
   Future<FreshEvent> startFresh() async => await _request(
       encodeStartFresh(), (e) => e is FreshEvent, const Duration(seconds: 20),

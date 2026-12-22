@@ -266,6 +266,8 @@ src/st7789.*            LCD driver (from Waveshare's demo)
 src/lvgl_port.*         LVGL display glue
 src/ui.*                logger and transfer screens
 src/gps.*               UART1 + TinyGPSPlusPlus, fix filter, lock/comms state
+src/gps_config.*        the GPS module's switchable features (docs/gps-module.md)
+src/ubx.*               u-blox messages in and out of the GPS's serial stream
 src/clock.*             system clock from GPS, Sydney local time
 src/track_logger.*      track, events and power rows; safe shutdown
 src/datalog.*           data streams: per-stream daily files, row-at-a-time writes, boot number

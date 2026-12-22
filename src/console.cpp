@@ -86,6 +86,8 @@ static void printHelp() {
       "  erase-logs           bench only: delete all logged data (/data and /legacy) (asks first)\n"
       "  df                   card size and free space\n"
       "  gps on|off           bench only: switch the GPS's power (to measure its current)\n"
+      "  gps sea|southpan|save on|off  the GPS module's features (docs/gps-module.md); 'gps'\n"
+      "                       alone shows them and what the chip answered\n"
       "  home                 the home area, and whether the logger is in it\n"
       "  home here [radius_m] set home to the current fix (radius default 500 m)\n"
       "  home <lat> <lng> [radius_m]  set home to a point; 'home clear' forgets it\n"
@@ -145,6 +147,27 @@ static void cmdStatus() {
   if (lv.known) Serial.printf("  %.1f h left\n", lv.hoursLeft);
   Serial.printf("Uptime %lu s, free heap %lu bytes\n", (unsigned long)(now / 1000),
                 (unsigned long)ESP.getFreeHeap());
+}
+
+static void cmdGpsFeature(const char* name, const char* value) {
+  uint8_t bit = !strcmp(name, "sea")        ? gpscfg::kSea
+                : !strcmp(name, "southpan") ? gpscfg::kSouthPan
+                : !strcmp(name, "save")     ? gpscfg::kPowerSave
+                                            : 0;
+  bool on = !strcmp(value, "on");
+  if (!bit || (!on && strcmp(value, "off"))) {
+    Serial.println("Usage: gps sea|southpan|save on|off");
+    return;
+  }
+  uint8_t f = gpsrx::features();
+  f = on ? f | bit : f & ~bit;
+  // SouthPAN and power save can't both be on: the one just asked for wins.
+  if (on && bit == gpscfg::kSouthPan) f &= ~gpscfg::kPowerSave;
+  if (on && bit == gpscfg::kPowerSave) f &= ~gpscfg::kSouthPan;
+  gpsrx::setFeatures(f);
+  Serial.printf("Sea %s, SouthPAN %s, power save %s. The chip's answer follows in a few seconds.\n",
+                (f & gpscfg::kSea) ? "on" : "off", (f & gpscfg::kSouthPan) ? "on" : "off",
+                (f & gpscfg::kPowerSave) ? "on" : "off");
 }
 
 static void cmdLs(const char* dir) {
@@ -375,8 +398,14 @@ static void runLine(char* line) {
   } else if (!strcmp(cmd, "gps") && n >= 2 && !strcmp(tokens[1], "off")) {
     gpsrx::powerOff();
     Serial.println("GPS power off (logging pauses until 'gps on' or a restart)");
-  } else if (!strcmp(cmd, "gps"))
-    Serial.printf("GPS power is %s. Usage: gps on|off\n", gpsrx::powered() ? "on" : "off");
+  } else if (!strcmp(cmd, "gps") && n >= 3) cmdGpsFeature(tokens[1], tokens[2]);
+  else if (!strcmp(cmd, "gps")) {
+    char what[96];
+    gpsrx::describeFeatures(what, sizeof(what));
+    Serial.printf("GPS power is %s. %s, software %s, fix quality %u\n", gpsrx::powered() ? "on" : "off", what,
+                  gpsrx::config().software()[0] ? gpsrx::config().software() : "unknown", gpsrx::fixQuality());
+    Serial.println("Usage: gps on|off, or gps sea|southpan|save on|off");
+  }
   else if (!strcmp(cmd, "cat") && n >= 2) cmdCat(tokens[1]);
   else if (!strcmp(cmd, "tail") && n >= 2) cmdTail(tokens[1], n >= 3 ? atoi(tokens[2]) : 10);
   else if (!strcmp(cmd, "rm") && n >= 2) cmdRm(tokens[1]);
