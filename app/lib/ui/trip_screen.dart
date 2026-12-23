@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/astro.dart';
 import '../core/gpx.dart';
@@ -281,6 +282,28 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     );
   }
 
+  /// Opens this trip's replay in the phone's browser, where "Make a video"
+  /// records it as an MP4 to send to Matt (docs/replay.md). The long link
+  /// carries the session itself, so it needs no shortener. It's also copied,
+  /// in case the browser doesn't open.
+  Future<void> _makeVideo() async {
+    final d = _data!;
+    final link = replayLinkWithin(
+      points: d.points,
+      catches: [for (final c in d.catches) c.event],
+      anglers: tripAnglers(d.trip.stats.catchesByAngler),
+      maxLength: 100000,
+    );
+    await Clipboard.setData(ClipboardData(text: link));
+    final opened = await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication).catchError((_) => false);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(opened
+          ? 'Opened the replay in your browser. Tap Make a video there.'
+          : "Couldn't open the browser. The replay link is copied: paste it into Chrome."),
+    ));
+  }
+
   void _focusCatch(StoredCatch c) {
     HapticFeedback.selectionClick();
     if (_sheet.isAttached) {
@@ -358,6 +381,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                   ),
                   const SizedBox(width: 8),
                   _RoundButton(icon: Icons.send_rounded, tooltip: 'Send replay', onTap: _sendReplay),
+                  const SizedBox(width: 8),
+                  _RoundButton(icon: Icons.movie_creation_outlined, tooltip: 'Make video', onTap: _makeVideo),
                   const SizedBox(width: 8),
                   _RoundButton(icon: Icons.ios_share_rounded, tooltip: 'Share GPX', onTap: _shareGpx),
                 ],
@@ -731,6 +756,13 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
             icon: const Icon(Icons.send_rounded),
             label: const Text('Send replay'),
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _makeVideo,
+            icon: const Icon(Icons.movie_creation_outlined),
+            label: const Text('Make video'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
