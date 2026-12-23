@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../ble/protocol.dart';
+import '../core/battery_sets.dart';
 import '../core/catch_events.dart';
 import '../core/geo.dart';
 import '../core/log_csv.dart';
@@ -641,6 +642,36 @@ class Repository {
       ),
     );
   }
+
+  // --- Batteries ----------------------------------------------------------
+
+  /// The sets of batteries the logger has run on, oldest first, from the
+  /// synced power readings.
+  Future<List<BatterySet>> batteries() async {
+    final clocks = <int, BootClock>{};
+    for (final r in await db.query('events',
+        columns: ['boot', 't', 'uptime_ms'],
+        where: "type = 'clock' AND boot IS NOT NULL AND t IS NOT NULL AND uptime_ms IS NOT NULL",
+        orderBy: 'id')) {
+      clocks.putIfAbsent(
+          r['boot'] as int, () => (time: _utcMs(r['t'] as int), uptimeMs: r['uptime_ms'] as int));
+    }
+    return batterySets([
+      for (final r in await db.query('power', orderBy: 'boot, uptime_ms'))
+        (
+          boot: r['boot'] as int,
+          uptimeMs: r['uptime_ms'] as int,
+          time: r['t'] == null
+              ? dateFromClock(clocks[r['boot'] as int], r['uptime_ms'] as int)
+              : _utcMs(r['t'] as int),
+          millivolts: r['mv'] as int,
+          source: r['source'] as String,
+          backlightPct: r['backlight'] as int?,
+        ),
+    ]);
+  }
+
+  static DateTime _utcMs(int ms) => DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
 
   // --- App updates (lib/update/app_update.dart) ---------------------------
 
