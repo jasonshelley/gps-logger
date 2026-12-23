@@ -149,6 +149,7 @@ static void checkLowBattery(uint32_t now) {
 static void enterMode(Mode m, const char* why) {
   if (m == s_mode) return;
   s_mode = m;
+  battery::setTransfer(m == Mode::Transfer, millis());
   Serial.printf("[mode] %s (%s)\n", modeName(m), why);
   tracklog::logMode(m == Mode::Transfer, millis());  // entering Transfer ends the trip
   if (m == Mode::Transfer) {
@@ -232,6 +233,7 @@ void setup() {
 
   Serial.printf("[mode] %s at boot\n", modeName(s_mode));
   if (s_mode == Mode::Transfer) {
+    battery::setTransfer(true, millis());
     bletx::start();
     s_transferActiveAt = millis();
   }

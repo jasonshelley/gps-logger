@@ -171,6 +171,18 @@ The top of the home screen works like a car's trip meter. It shows catches per a
 - Distance and time on the water use the movement rule above, as the logger does. For a trip under way at the reset, the first point at or after the reset starts a new stretch, as [metrics.md](metrics.md) says.
 - The totals include catches the logger made before it had the time. The meter leaves those out, because it can't tell whether they came before or after the reset.
 
+### Batteries
+
+Settings > Batteries shows each set of batteries the logger has run on, the current one first: when it went in, the time switched on with it, and the charge as it fell. It's all worked out on the phone from the synced power readings (`lib/core/battery_sets.dart`), so sets from before the screen existed show too.
+
+- A new set starts by the same rules as the logger's gauge ([battery-poc.md](battery-poc.md#battery-gauge)). The logger can't tell recharged batteries from different ones, so either starts a new set.
+- The charge comes from the voltage with the screen dim, on the logger's own curve, and only falls within a set. Hours are time switched on, on battery; time off and on USB isn't counted.
+- "In by" instead of "Since" means the set may have gone in earlier: the logger had no GPS time then, or this phone's readings begin part way through its charge (after Start fresh, for example).
+- Readings in Transfer mode or with the screen bright aren't used for the charge: the extra load pulls the voltage down. A dip that recovers later doesn't count as charge used either.
+- Firmware updates (`fw_update` events) are marked on the chart. What was used from the last reading before one to the first after it is shown, and kept out of the drain rate and the time left.
+- Sets run for under 15 minutes are left out, unless it's the latest.
+- Time left and hours per full charge show after 2 hours and 5% of use.
+
 ### Map and replay
 
 - **Base map:** MapLibre ([maplibre_gl](https://pub.dev/packages/maplibre_gl)) with the OpenFreeMap `liberty` style, in light and dark mode alike: blue water, light land and shaded relief, readable in sunlight. The `dark` style used in dark mode before had near-black water and land, and was hard to make out outdoors. It needs no API key. The attribution button stays on the map, as OpenStreetMap requires.

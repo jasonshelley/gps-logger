@@ -5,6 +5,7 @@ import '../main.dart';
 import '../update/app_update.dart';
 import 'anglers_screen.dart';
 import 'app_update_screen.dart';
+import 'batteries_screen.dart';
 import 'dev_screen.dart';
 import 'firmware_screen.dart';
 import 'home_place_screen.dart';
@@ -95,6 +96,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 title: const Text('Home'),
                 subtitle: const Text('Where sessions start and end'),
                 onTap: () => Navigator.of(context).push(HomePlaceScreen.route()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.battery_5_bar_rounded),
+                title: const Text('Batteries'),
+                subtitle: const Text('Time and charge on each set'),
+                onTap: () => Navigator.of(context).push(BatteriesScreen.route()),
               ),
               ListTile(
                 leading: const Icon(Icons.memory_rounded),

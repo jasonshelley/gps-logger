@@ -6,6 +6,7 @@ import 'package:catch_log/data/database.dart';
 import 'package:catch_log/data/repository.dart';
 import 'package:catch_log/main.dart';
 import 'package:catch_log/sync/sync_controller.dart';
+import 'package:catch_log/ui/batteries_screen.dart';
 import 'package:catch_log/ui/dev_screen.dart';
 import 'package:catch_log/ui/catch_card.dart';
 import 'package:catch_log/ui/anglers_screen.dart';
@@ -319,6 +320,76 @@ void main() {
       await tester.runAsync(() => repo.db.close());
     });
 
+    sweep('the Batteries screen fits, with and without readings, at font ×$scale', (tester) async {
+      _useS21(tester);
+      final tmp = Directory.systemTemp.createTempSync('catchlog');
+      final repo = (await tester.runAsync(() => _repoWithFixtures(tmp, fixtures: false)))!;
+      final services = AppServices(repo: repo, httpClient: MockClient((_) async => http.Response('', 500)));
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+      }
+
+      await tester.pumpWidget(_app(services, BatteriesScreen(key: UniqueKey()), scale));
+      await settle();
+      expect(find.textContaining('No battery readings yet'), findsOneWidget);
+      expect(_overflows(tester), isEmpty);
+
+      // An old set run down, then a new one over three days. The first boot's
+      // early rows have no time and are dated from its clock event.
+      await tester.runAsync(() async {
+        final b = repo.db.batch();
+        void boot(int n, DateTime at, int minutes, int from, int to) {
+          for (var i = 0; i <= minutes; i++) {
+            b.insert('power', {
+              'boot': n,
+              'uptime_ms': i * 60000,
+              't': i < 2 ? null : at.add(Duration(minutes: i)).millisecondsSinceEpoch,
+              'mv': from + (to - from) * i ~/ minutes,
+              'source': 'battery',
+              'mode': 'logging',
+              'backlight': i % 20 == 0 ? 90 : 15,
+            });
+          }
+          b.insert('events', {
+            'key': 'clock $n', 't': at.millisecondsSinceEpoch + 60000, 'boot': n, 'uptime_ms': 60000, //
+            'type': 'clock', 'detail': '',
+          });
+        }
+
+        boot(1, DateTime.utc(2026, 12, 1, 1), 900, 4180, 3500);
+        boot(2, DateTime.utc(2026, 12, 11, 11), 300, 4190, 4100);
+        boot(3, DateTime.utc(2026, 12, 14, 1), 360, 4110, 4030);
+        boot(4, DateTime.utc(2026, 12, 19, 22), 420, 4040, 3960);
+        for (final n in [2, 3]) {
+          b.insert('events', {'key': 'fw $n', 'boot': n, 'uptime_ms': 300 * 60000, 'type': 'fw_update', 'detail': ''});
+        }
+        await b.commit(noResult: true);
+      });
+      final sets = (await tester.runAsync(repo.batteries))!;
+      expect(sets, hasLength(2));
+      expect(sets.last.first, DateTime.utc(2026, 12, 11, 11));
+      expect(sets.last.on, const Duration(hours: 18));
+
+      await tester.pumpWidget(_app(services, BatteriesScreen(key: UniqueKey()), scale));
+      await settle();
+      expect(find.text('18 h'), findsOneWidget);
+      expect(find.textContaining('2 firmware updates, marked'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'top');
+      final chart = find.byType(ChargeChart).first;
+      await tester.ensureVisible(chart);
+      await tester.pump();
+      await tester.tap(chart);
+      await tester.pump();
+      expect(find.textContaining(' h on: '), findsOneWidget);
+      await tester.scrollUntilVisible(find.textContaining('Recharging starts'), 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(_overflows(tester), isEmpty, reason: 'bottom');
+      await tester.runAsync(() => repo.db.close());
+    });
+
     sweep('the Dev screen fits, and its switches queue a change, at font ×$scale', (tester) async {
       _useS21(tester);
       final tmp = Directory.systemTemp.createTempSync('catchlog');
@@ -380,11 +451,12 @@ void main() {
       await tester.tap(find.byTooltip('Settings'));
       await settle();
       expect(find.text('Anglers on the buttons'), findsOneWidget);
-      expect(find.text('Demo'), findsOneWidget);
+      expect(find.text('Batteries'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'settings');
-      // At large font sizes it's below the fold.
-      await tester.scrollUntilVisible(find.text('Start fresh'), 150,
-          scrollable: find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
+      // At large font sizes these are below the fold.
+      final list = find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first;
+      await tester.scrollUntilVisible(find.text('Demo'), 150, scrollable: list);
+      await tester.scrollUntilVisible(find.text('Start fresh'), 150, scrollable: list);
       await tester.pump();
       expect(_overflows(tester), isEmpty, reason: 'settings, scrolled');
       await tester.tap(find.text('Start fresh'));
