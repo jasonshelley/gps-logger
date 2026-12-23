@@ -34,9 +34,13 @@ class _DevScreenState extends State<DevScreen> {
     _load();
   }
 
+  /// Stops as soon as the screen is closed, rather than reading on behind it.
   Future<void> _load() async {
+    if (!mounted) return;
     final features = await _repo.gpsFeatures();
+    if (!mounted) return;
     final pending = await _repo.gpsFeaturesPending();
+    if (!mounted) return;
     final report = await _repo.gpsReport();
     if (!mounted) return;
     setState(() {
