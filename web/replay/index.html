@@ -250,7 +250,7 @@ function boot(R){
  function catchHit(c){const i=ci;const L=tally(c),el=$('n'+c.w);el.textContent=score[c.w];el.classList.add('pop');setTimeout(()=>el.classList.remove('pop'),180);
   const [tpl,v,lvl]=lineFor(c,i);if(L!==-1)lineFor.lastLeader=L;
   const b=$('ban');b.style.background=col(c.w);b.textContent=`${A[c.w]} +1  ·  ${sc(score)}`;b.classList.add('on');setTimeout(()=>b.classList.remove('on'),1100);ban={w:c.w,text:b.textContent,t0:performance.now()};
-  $('lead').textContent=leadText();whistle(lvl);hold=Math.max(1.2,say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)})));if(navigator.vibrate)navigator.vibrate(30)}
+  $('lead').textContent=leadText();whistle(1);hold=Math.max(1.2,say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)})));if(navigator.vibrate)navigator.vibrate(30)}
  function ui(){const b=at(now,live.XY);$('clock').textContent=fmt(now);$('spd').textContent=now>=T?'Finished':b.m==='d'&&b.d>=0?'Drifting':'Motoring ▸▸';
   if(b.d!==lastD&&b.d>=0){lastD=b.d;$('drift').textContent=`Drift ${b.d+1} of ${D.length}`;const ch=$('chap');ch.textContent=`Drift ${b.d+1}`;ch.style.opacity=1;clearTimeout(ui.t);ui.t=setTimeout(()=>ch.style.opacity=0,1800);chap={text:ch.textContent,t0:performance.now()};
    // a word at the start of a drift, only when nothing else is being said
