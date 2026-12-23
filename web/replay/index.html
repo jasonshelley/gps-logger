@@ -221,9 +221,11 @@ function boot(R){
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.05,t+.09);g.gain.setValueAtTime(.05,t+len-.18);g.gain.linearRampToValueAtTime(0,t+len);lp.connect(g);g.connect(master);
   for(const f of[311.1,370,415.3,493.9,622.3]){const o=ac.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(f*.94,t);o.frequency.exponentialRampToValueAtTime(f,t+.14);o.detune.value=(Math.random()-.5)*10;o.connect(lp);o.start(t);o.stop(t+len+.05)}
   t+=len+.22}}
- function whistle(n){if(!ac)return;for(let k=0;k<n;k++){const t=ac.currentTime+.05+k*.42,len=k===n-1&&n>1?.8:.28,o=ac.createOscillator(),v=ac.createOscillator(),vg=ac.createGain(),g=ac.createGain();
-  o.frequency.value=2850;v.frequency.value=34;vg.gain.value=150;v.connect(vg);vg.connect(o.frequency);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.09,t+.02);g.gain.setValueAtTime(.09,t+len-.04);g.gain.linearRampToValueAtTime(0,t+len);
-  o.connect(g);g.connect(master);o.start(t);v.start(t);o.stop(t+len+.05);v.stop(t+len+.05)}}
+ // a referee's whistle: a high note with a fast pea rattle (loudness, not pitch, so it never sounds like a siren)
+ function whistle(n){if(!ac)return;for(let k=0;k<n;k++){const t=ac.currentTime+.05+k*.42,len=.32,o=ac.createOscillator(),r=ac.createOscillator(),rg=ac.createGain(),g=ac.createGain(),m=ac.createGain();
+  o.frequency.value=3100;r.frequency.value=42;rg.gain.value=.5;m.gain.value=.5;r.connect(rg);rg.connect(m.gain);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.12,t+.015);g.gain.setValueAtTime(.12,t+len-.05);g.gain.linearRampToValueAtTime(0,t+len);
+  o.connect(m);m.connect(g);g.connect(master);o.start(t);r.start(t);o.stop(t+len+.05);r.stop(t+len+.05)}}
 
  // ---- Commentary ----
  let voice=null;function pickVoice(){if(!canSpeak)return;const vs=speechSynthesis.getVoices();voice=vs.find(v=>/en-AU/i.test(v.lang))||vs.find(v=>/en-GB/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||null}
