@@ -2383,9 +2383,10 @@ void refreshTransfer(uint32_t nowMs) {
   setText(s_bleLabel, buf);
 
   setText(s_fileLabel, st.segment[0] ? st.segment : "--");
-  int permille = st.size ? (int)((uint64_t)st.sent * 1000 / st.size) : 0;
+  int permille = st.progress.permille();
   if (lv_bar_get_value(s_progressBar) != permille) lv_bar_set_value(s_progressBar, permille, LV_ANIM_OFF);
-  if (st.size) snprintf(buf, sizeof(buf), "%.1f / %.1f KB", st.sent / 1024.0, st.size / 1024.0);
+  if (st.progress.total)
+    snprintf(buf, sizeof(buf), "%.1f / %.1f KB", st.progress.sent() / 1024.0, st.progress.total / 1024.0);
   else buf[0] = 0;
   setText(s_progressLabel, buf);
 
