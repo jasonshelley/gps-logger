@@ -667,7 +667,14 @@ class Repository {
           millivolts: r['mv'] as int,
           source: r['source'] as String,
           backlightPct: r['backlight'] as int?,
+          transfer: r['mode'] == 'transfer',
         ),
+    ], updates: [
+      for (final r in await db.query('events',
+          columns: ['boot', 'uptime_ms'],
+          where: "type = 'fw_update' AND boot IS NOT NULL AND uptime_ms IS NOT NULL",
+          orderBy: 'boot, uptime_ms'))
+        (boot: r['boot'] as int, uptimeMs: r['uptime_ms'] as int),
     ]);
   }
 

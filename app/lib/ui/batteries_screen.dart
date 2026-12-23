@@ -103,6 +103,12 @@ class BatterySetCard extends StatelessWidget {
         'Last synced reading ${Fmt.date(last)}, ${Fmt.time(last)}.';
   }
 
+  static String _updatesText(BatterySet set) {
+    final n = set.updates.length, cost = set.updateCost.percent;
+    return '${n == 1 ? '1 firmware update, marked with a triangle' : '$n firmware updates, marked with triangles'}. '
+        '${n == 1 ? 'It' : 'Together they'} took ${cost < 1 ? 'less than 1' : 'about ${cost.round()}'}% of the charge.';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -131,15 +137,19 @@ class BatterySetCard extends StatelessWidget {
             ),
             if (set.curve.length > 1) ...[
               const SizedBox(height: 16),
-              ChargeChart(set.curve),
+              ChargeChart(set.curve, updates: set.updates),
             ] else ...[
               const SizedBox(height: 8),
               Text('Not enough readings yet to show the charge.', style: quiet),
             ],
+            if (set.updates.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(_updatesText(set), style: quiet),
+            ],
             if (rate != null) ...[
               const SizedBox(height: 8),
               Text(
-                'Using ${rate.toStringAsFixed(1)}% an hour. A full charge would last about ${(100 / rate).round()} h '
+                '${set.updates.isEmpty ? 'Using' : 'Apart from updates, using'} ${rate.toStringAsFixed(1)}% an hour. A full charge would last about ${(100 / rate).round()} h '
                 'switched on.',
                 style: quiet,
               ),
@@ -171,8 +181,11 @@ class _Stat extends StatelessWidget {
 
 /// Charge left against hours switched on. Touch or drag to read a point.
 class ChargeChart extends StatefulWidget {
-  const ChargeChart(this.curve, {super.key});
+  const ChargeChart(this.curve, {super.key, this.updates = const []});
   final List<ChargePoint> curve;
+
+  /// Hours on at each firmware update.
+  final List<double> updates;
 
   @override
   State<ChargeChart> createState() => _ChargeChartState();
@@ -214,8 +227,8 @@ class _ChargeChartState extends State<ChargeChart> {
               onTapDown: (d) => _pick(d.localPosition.dx, left, box.maxWidth),
               onHorizontalDragUpdate: (d) => _pick(d.localPosition.dx, left, box.maxWidth),
               child: CustomPaint(
-                size: Size(box.maxWidth, 120 + scaler.scale(20)),
-                painter: _Painter(widget.curve, p, left, theme.colorScheme, label, scaler),
+                size: Size(box.maxWidth, 128 + scaler.scale(20)),
+                painter: _Painter(widget.curve, widget.updates, p, left, theme.colorScheme, label, scaler),
               ),
             ),
           ),
@@ -226,8 +239,9 @@ class _ChargeChartState extends State<ChargeChart> {
 }
 
 class _Painter extends CustomPainter {
-  _Painter(this.curve, this.picked, this.left, this.colors, this.label, this.scaler);
+  _Painter(this.curve, this.updates, this.picked, this.left, this.colors, this.label, this.scaler);
   final List<ChargePoint> curve;
+  final List<double> updates;
   final ChargePoint? picked;
   final double left;
   final ColorScheme colors;
@@ -240,7 +254,7 @@ class _Painter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final bottomLabels = scaler.scale(20);
-    final area = Rect.fromLTRB(left, 6, size.width - 5, size.height - bottomLabels);
+    final area = Rect.fromLTRB(left, 14, size.width - 5, size.height - bottomLabels);
     final hours = math.max(curve.last.hours, 0.1);
     Offset at(ChargePoint p) =>
         Offset(area.left + p.hours / hours * area.width, area.bottom - p.percent / 100 * area.height);
@@ -258,6 +272,16 @@ class _Painter extends CustomPainter {
     from.paint(canvas, Offset(area.left, area.bottom + 4));
     final to = measure('${hours.toStringAsFixed(hours < 10 ? 1 : 0)} h', label, scaler);
     to.paint(canvas, Offset(area.right - to.width, area.bottom + 4));
+
+    // A firmware update: a small triangle above the chart, and a line down to the curve's floor.
+    for (final u in updates) {
+      final x = area.left + (u / hours).clamp(0.0, 1.0) * area.width;
+      canvas.drawLine(Offset(x, area.top), Offset(x, area.bottom), grid);
+      canvas.drawPath(
+        Path()..addPolygon([Offset(x - 5, 2), Offset(x + 5, 2), Offset(x, 10)], true),
+        Paint()..color = colors.onSurfaceVariant,
+      );
+    }
 
     final path = Path()..moveTo(at(curve.first).dx, at(curve.first).dy);
     for (final p in curve.skip(1)) {

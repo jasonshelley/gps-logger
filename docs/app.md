@@ -178,6 +178,8 @@ Settings > Batteries shows each set of batteries the logger has run on, the curr
 - A new set starts by the same rules as the logger's gauge ([battery-poc.md](battery-poc.md#battery-gauge)). The logger can't tell recharged batteries from different ones, so either starts a new set.
 - The charge comes from the voltage with the screen dim, on the logger's own curve, and only falls within a set. Hours are time switched on, on battery; time off and on USB isn't counted.
 - "In by" instead of "Since" means the set may have gone in earlier: the logger had no GPS time then, or this phone's readings begin part way through its charge (after Start fresh, for example).
+- Readings in Transfer mode or with the screen bright aren't used for the charge: the extra load pulls the voltage down. A dip that recovers later doesn't count as charge used either.
+- Firmware updates (`fw_update` events) are marked on the chart. What was used from the last reading before one to the first after it is shown, and kept out of the drain rate and the time left.
 - Sets run for under 15 minutes are left out, unless it's the latest.
 - Time left and hours per full charge show after 2 hours and 5% of use.
 

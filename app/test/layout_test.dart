@@ -363,6 +363,9 @@ void main() {
         boot(2, DateTime.utc(2026, 12, 11, 11), 300, 4190, 4100);
         boot(3, DateTime.utc(2026, 12, 14, 1), 360, 4110, 4030);
         boot(4, DateTime.utc(2026, 12, 19, 22), 420, 4040, 3960);
+        for (final n in [2, 3]) {
+          b.insert('events', {'key': 'fw $n', 'boot': n, 'uptime_ms': 300 * 60000, 'type': 'fw_update', 'detail': ''});
+        }
         await b.commit(noResult: true);
       });
       final sets = (await tester.runAsync(repo.batteries))!;
@@ -373,6 +376,7 @@ void main() {
       await tester.pumpWidget(_app(services, BatteriesScreen(key: UniqueKey()), scale));
       await settle();
       expect(find.text('18 h'), findsOneWidget);
+      expect(find.textContaining('2 firmware updates, marked'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'top');
       final chart = find.byType(ChargeChart).first;
       await tester.ensureVisible(chart);
