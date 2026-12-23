@@ -216,6 +216,31 @@ void main() {
       expect((await repo.db.rawQuery('SELECT COUNT(*) FROM points')).first.values.first as int?, 600);
     });
 
+    test('progress climbs once over the whole sync, however many pieces', () async {
+      final logger = aDay(maxPiece: 1000);
+      final c = SyncController(repo)..gpsPollEvery = Duration.zero;
+      final seen = <double>[];
+      c.addListener(() {
+        if (c.phase == SyncPhase.transferring) seen.add(c.receivedBytes / c.totalBytes);
+      });
+      await c.runSession(LoggerSession(logger));
+      expect(c.summary.pieces, greaterThan(40));
+      expect(seen.first, 0);
+      expect(seen.last, 1);
+      for (var i = 1; i < seen.length; i++) {
+        expect(seen[i], greaterThanOrEqualTo(seen[i - 1]));
+      }
+    });
+
+    test('a piece sent twice counts once in the progress', () async {
+      final logger = aDay(maxPiece: 1000)..refuseNextAck = true;
+      final all = logger.segments.values.fold(0, (a, s) => a + s.length);
+      final c = await sync(logger);
+      expect(c.phase, SyncPhase.done, reason: c.error);
+      expect(c.totalBytes, all);
+      expect(c.receivedBytes, all);
+    });
+
     test('a refused ACK just sends the piece again', () async {
       final logger = aDay()..refuseNextAck = true;
       final c = await sync(logger);

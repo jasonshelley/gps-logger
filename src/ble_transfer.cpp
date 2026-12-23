@@ -136,7 +136,7 @@ static bool s_haveList = false;
 static File s_file;
 static uint8_t s_pieceStream = 0;
 static uint32_t s_pieceDay = 0;
-static uint32_t s_pieceStart = 0, s_pieceLen = 0;
+static uint32_t s_pieceStart = 0, s_pieceLen = 0, s_pieceSent = 0;
 static uint32_t s_crc = 0;
 static uint8_t s_pending[5 + kMaxChunk];  // a chunk waiting for a free notify buffer
 static size_t s_pendingLen = 0;
@@ -253,6 +253,7 @@ static bool refreshList() {
   s_cursor = 0;
   s_haveList = true;
   s_status.bytesLeft = syncstore::haveClient() ? bytesLeft() : -1;
+  s_status.progress.start(s_status.bytesLeft > 0 ? s_status.bytesLeft : 0);
   return true;
 }
 
@@ -316,7 +317,7 @@ static void handleSync() {
   if (!syncstore::haveClient()) return sendError(ERR_NO_PHONE_ID, "Send HELLO with a phone id first");
   if (!s_haveList && !refreshList()) return sendError(ERR_SD, "SD card not available");
   while (s_cursor < s_segments.size()) {
-    const syncstore::Segment& seg = s_segments[s_cursor];
+    syncstore::Segment& seg = s_segments[s_cursor];
     uint32_t from = syncstore::acked(seg.stream, seg.day);
     char path[48];
     if (!syncstore::segmentPath(seg.stream, seg.day, path, sizeof(path))) {
@@ -339,6 +340,10 @@ static void handleSync() {
       storage::markFailed();
       return sendError(ERR_READ, "Read failed");
     }
+    if (size > seg.size) {
+      s_status.progress.grew(size - seg.size);
+      seg.size = size;
+    }
     uint32_t len = size - from;
     if (len > kMaxPiece) len = kMaxPiece;  // the rest comes at the next SYNC
     s_file = f;
@@ -346,11 +351,11 @@ static void handleSync() {
     s_pieceDay = seg.day;
     s_pieceStart = from;
     s_pieceLen = len;
+    s_pieceSent = 0;
     s_crc = 0;
     s_pendingLen = 0;
     s_status.sending = true;
-    s_status.sent = 0;
-    s_status.size = len;
+    s_status.progress.pieceStarted();
     describe(seg.stream, seg.day, s_status.segment, sizeof(s_status.segment));
     snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Syncing");
     uint8_t buf[14];
@@ -381,6 +386,7 @@ static void handleAck(const uint8_t* arg, size_t len) {
   if (crc != s_doneCrc) return sendError(ERR_CRC_MISMATCH, "CRC doesn't match; send SYNC again");
   if (!syncstore::recordAck(stream, day, end)) return sendError(ERR_SD, "Couldn't save the upload log");
   s_haveDone = false;
+  s_status.progress.pieceAcked();
   if (s_status.bytesLeft > 0) s_status.bytesLeft = bytesLeft();
   uint8_t buf[10];
   buf[0] = EVT_ACKED;
@@ -772,11 +778,11 @@ static void pumpTransfer() {
   if (!s_status.sending) return;
   for (int burst = 0; burst < 16; burst++) {
     if (s_pendingLen == 0) {
-      if (s_status.sent >= s_pieceLen) break;
+      if (s_pieceSent >= s_pieceLen) break;
       size_t want = chunkSize();
-      if (want > s_pieceLen - s_status.sent) want = s_pieceLen - s_status.sent;
+      if (want > s_pieceLen - s_pieceSent) want = s_pieceLen - s_pieceSent;
       s_pending[0] = EVT_DATA;
-      put32(s_pending + 1, s_pieceStart + s_status.sent);
+      put32(s_pending + 1, s_pieceStart + s_pieceSent);
       int n = s_file.read(s_pending + 5, want);
       if (n <= 0) {
         closePiece();
@@ -789,11 +795,12 @@ static void pumpTransfer() {
       s_pendingBytes = n;
     }
     if (!s_tx->notify(s_pending, s_pendingLen, s_connHandle)) return;  // out of buffers; retry next pass
-    s_status.sent += s_pendingBytes;
+    s_pieceSent += s_pendingBytes;
+    s_status.progress.pieceSent(s_pendingBytes);
     s_pendingLen = 0;
   }
 
-  if (s_pendingLen == 0 && s_status.sent >= s_pieceLen) {
+  if (s_pendingLen == 0 && s_pieceSent >= s_pieceLen) {
     uint32_t end = s_pieceStart + s_pieceLen;
     uint8_t buf[14];
     buf[0] = EVT_SEGMENT_END;
