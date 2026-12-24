@@ -45,6 +45,8 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x18` | GET_DEMO | none | DEMO |
 | `0x19` | SET_DEMO | `on:u8` (1 on, 0 off) | DEMO. See [Demo mode](#demo-mode) |
 | `0x1A` | START_FRESH | the ASCII word `FRESH` | FRESH, or ERROR 15 or 5. See [Start fresh](#start-fresh) |
+| `0x1B` | GET_GPS | none | GPS |
+| `0x1C` | SET_GPS | `flags:u8` (bit 0 at sea, 1 SouthPAN, 2 power save) | GPS, or ERROR 16. See [GPS features](#gps-features) |
 | `0x20` | FW_INFO | none | FW_INFO |
 | `0x21` | OTA_BEGIN | `size:u32`, `build:u32`, `flags:u8` (bit 0: allow an older build) | OTA_READY, or ERROR. See [Firmware updates](#firmware-updates) |
 | `0x22` | OTA_DATA | `offset:u32`, then bytes | OTA_ACK every 2048 bytes and at the end, or ERROR |
@@ -72,6 +74,7 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x98` | HOME | `set:u8`, `lat_e7:i32`, `lon_e7:i32`, `radius_m:u16`, `away:u8` (1 while a trip is under way). 13 bytes |
 | `0x99` | DEMO | `on:u8` (1 while demo mode is on) |
 | `0x9A` | FRESH | the archive folder's path on the card (ASCII), e.g. `/archive/20261210-004512` |
+| `0x9B` | GPS | `flags:u8`, then a state each for at sea, SouthPAN and power save (`u8`: 0 GPS off, 1 checking, 2 the chip reports it as set, 3 refused, 4 no answer), `quality:u8` (the fix now: 0 none, 1 GPS, 2 with corrections), `sats:u8`, then the chip's hardware version (ASCII, empty until known). At most 17 bytes |
 | `0x93` | PERSON | `index:u8`, `count:u8`, `buttons:u8`, `colour:u8`, `catches:u16`, `person_id:u16`, `name`. At most 21 bytes |
 | `0xEE` | ERROR | `code:u8`, then a short ASCII message |
 
@@ -90,6 +93,7 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | 13 | ACK for something other than the piece just sent |
 | 14 | SET_HOME outside the world, or a radius outside 20–5000 m. Nothing changed |
 | 15 | START_FRESH without the word `FRESH`. Nothing changed |
+| 16 | SET_GPS with SouthPAN and power save together, or an unknown flag. Nothing changed |
 | 20 | OTA_BEGIN: on battery below 3.7 V |
 | 21 | OTA_BEGIN: bigger than the update slot |
 | 22 | OTA_BEGIN: build not newer than the running one, and flag bit 0 not set |
@@ -223,6 +227,10 @@ The home geofence decides the logger's trips ([metrics.md](metrics.md#trips)). T
 ## Demo mode
 
 Demo mode shows a made-up trip on the logger's screen instead of the real one, for showing it off ([app.md](app.md)). The app owns the setting and sends it with SET_DEMO during a sync when it changes; the logger keeps it in NVS and replies with DEMO. While it's on, catch presses play on the made-up trip and nothing is written to the card, so the setting changes nothing that syncs. Firmware from before this replies ERROR 1, and the app keeps the change queued for the next sync.
+
+## GPS features
+
+Switches for three of the GPS module's own features ([gps-module.md](gps-module.md)). The app's Dev screen sends them with SET_GPS during a sync when they change, and the logger keeps them in NVS. The logger answers at once, usually with "checking": the GPS chip takes a few seconds, so the app asks GET_GPS every half second, for up to 10 s, until nothing is checking. Every sync asks GET_GPS once, so the switches follow a change made elsewhere. Firmware from before this replies ERROR 1, and the app keeps the change queued.
 
 ## Start fresh
 

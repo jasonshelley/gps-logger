@@ -5,6 +5,7 @@ import '../main.dart';
 import '../update/app_update.dart';
 import 'anglers_screen.dart';
 import 'app_update_screen.dart';
+import 'dev_screen.dart';
 import 'firmware_screen.dart';
 import 'home_place_screen.dart';
 import 'samples.dart';
@@ -131,6 +132,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 leading: const Icon(Icons.info_outline_rounded),
                 title: const Text('About'),
                 onTap: _showAbout,
+              ),
+              ListTile(
+                leading: const Icon(Icons.science_rounded),
+                title: const Text('Dev'),
+                subtitle: const Text('GPS module features to try out'),
+                onTap: () => Navigator.of(context).push(DevScreen.route()),
               ),
               const SizedBox(height: 24),
             ],

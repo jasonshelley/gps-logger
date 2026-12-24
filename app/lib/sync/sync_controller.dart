@@ -247,6 +247,7 @@ class SyncController extends ChangeNotifier {
       await _syncAnglers(session);
       await _syncHome(session);
       await _syncDemo(session);
+      await _syncGps(session);
       await _syncFresh(session);
       if (_cancelled) return;
       streams = await session.status();
@@ -384,6 +385,29 @@ class SyncController extends ChangeNotifier {
     } catch (e) {
       if (e is TransferException && e.loggerError == null) rethrow; // the link, not the setting
       debugPrint('[sync] demo: ${_friendly(e, 'Couldn\'t switch demo mode')}');
+    }
+  }
+
+  /// How often, and how many times, to ask whether the GPS chip has answered.
+  @visibleForTesting
+  Duration gpsPollEvery = const Duration(milliseconds: 500);
+  static const _gpsPolls = 20;
+
+  /// Sends the GPS features switched on this phone's Dev screen, waits a few
+  /// seconds for the chip's answer, and keeps it for that screen. Never fails
+  /// the sync: a change that can't be sent (older firmware) stays queued.
+  Future<void> _syncGps(LoggerSession session) async {
+    try {
+      final pending = await repo.gpsFeaturesPending();
+      var e = pending == null ? await session.gps() : await session.setGps(pending);
+      for (var i = 0; pending != null && e.checking && i < _gpsPolls && !_cancelled; i++) {
+        await Future<void>.delayed(gpsPollEvery);
+        e = await session.gps();
+      }
+      await repo.gpsFromLogger(e, delivered: pending);
+    } catch (e) {
+      if (e is TransferException && e.loggerError == null) rethrow; // the link, not the settings
+      debugPrint('[sync] GPS settings: ${_friendly(e, 'Couldn\'t set the GPS')}');
     }
   }
 

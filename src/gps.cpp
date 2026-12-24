@@ -1,6 +1,7 @@
 #include "gps.h"
 
 #include <Arduino.h>
+#include <Preferences.h>
 
 #include "clock.h"
 #include "config.h"
@@ -12,6 +13,17 @@ static uint32_t s_lastByteMs = 0;
 static bool s_anyByte = false;
 static GoodFix s_lastGood;
 static bool s_powered = false;
+
+// The module's settings (gps_config.h), set again each time the GPS starts:
+// kConfigDelayMs after its first byte, once it has finished starting up.
+static const uint32_t kConfigDelayMs = 500;
+static void writeToGps(const uint8_t* data, size_t len) { Serial1.write(data, len); }
+static gpscfg::Configurator s_config(writeToGps);
+static ubx::Parser s_ubx;
+static uint8_t s_features = 0;
+static bool s_featuresRead = false;
+static bool s_configDue = false;
+static uint32_t s_firstByteMs = 0;
 
 // One row per fix. The GPS sends the same fix in up to three sentences a second
 // (RMC, GGA and GLL, each with a position), so the sentences of one fix (same
@@ -30,6 +42,8 @@ void begin() {
   // Serial1.begin() returns straight away; there's nothing to wait for.
   Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
   s_powered = true;
+  s_ubx.reset();
+  s_configDue = true;
 }
 
 void powerOff() {
@@ -42,6 +56,8 @@ void powerOff() {
   pinMode(PIN_GPS_POWER, INPUT);
   s_powered = false;
   s_anyByte = false;  // "comms OK" goes false straight away
+  s_configDue = false;
+  s_config.stop();
   s_building = GoodFix();
   s_doneReady = false;
 }
@@ -83,8 +99,13 @@ bool poll(uint32_t nowMs) {
   // Bounded so a flood of bytes can't starve the rest of the loop.
   for (int n = 0; n < 512 && Serial1.available() > 0; n++) {
     s_lastByteMs = nowMs;
+    if (!s_anyByte) s_firstByteMs = nowMs;
     s_anyByte = true;
-    if (s_gps.encode((char)Serial1.read())) {
+    uint8_t byte = (uint8_t)Serial1.read();
+    ubx::Parser::Result r = s_ubx.feed(byte);
+    if (r == ubx::Parser::Result::Complete) s_config.onMessage(s_ubx.message(), nowMs);
+    if (r != ubx::Parser::Result::NotUbx) continue;
+    if (s_gps.encode((char)byte)) {
       clk::syncFromGps(s_gps);
       if (s_gps.location.isUpdated()) {
         uint32_t t = s_gps.time.isValid() ? s_gps.time.value() : 0;
@@ -100,6 +121,11 @@ bool poll(uint32_t nowMs) {
     }
   }
   if (s_building.valid && nowMs - s_building.atMs > kEpochDoneMs) finishEpoch();
+  if (s_configDue && s_anyByte && nowMs - s_firstByteMs >= kConfigDelayMs) {
+    s_configDue = false;
+    s_config.start(features(), nowMs);
+  }
+  s_config.poll(nowMs);
   return s_doneReady;
 }
 
@@ -128,6 +154,52 @@ bool currentGoodFix(GoodFix& f, uint32_t nowMs) {
   if (!c.valid || nowMs - c.atMs > 2000 || c.hdop > MAX_HDOP) return false;
   f = c;
   return true;
+}
+
+uint8_t features() {
+  if (!s_featuresRead) {
+    s_featuresRead = true;
+    Preferences p;
+    if (p.begin("gps", true)) {
+      uint8_t f = p.getUChar("features", 0);
+      if (gpscfg::valid(f)) s_features = f;
+      p.end();
+    }
+  }
+  return s_features;
+}
+
+bool setFeatures(uint8_t flags) {
+  if (!gpscfg::valid(flags)) return false;
+  s_features = flags;
+  s_featuresRead = true;
+  Preferences p;
+  if (p.begin("gps", false)) {
+    p.putUChar("features", flags);
+    p.end();
+  }
+  s_config.stop();
+  s_configDue = s_powered;
+  return true;
+}
+
+const gpscfg::Configurator& config() { return s_config; }
+bool featuresSettled() { return s_config.takeSettled(); }
+
+void describeFeatures(char* out, size_t size) {
+  uint8_t f = features();
+  snprintf(out, size, "sea %s %s; southpan %s %s; power_save %s %s; chip %s",
+           (f & gpscfg::kSea) ? "on" : "off", gpscfg::stateName(s_config.sea()),
+           (f & gpscfg::kSouthPan) ? "on" : "off", gpscfg::stateName(s_config.southPan()),
+           (f & gpscfg::kPowerSave) ? "on" : "off", gpscfg::stateName(s_config.powerSave()),
+           s_config.hardware()[0] ? s_config.hardware() : "unknown");
+}
+
+uint8_t fixQuality() {
+  if (!s_gps.location.isValid() || s_gps.location.age() > 5000) return 0;
+  int q = (int)s_gps.location.Quality();
+  if (q >= '0' && q <= '9') q -= '0';  // the library keeps GGA's character
+  return q >= 0 && q <= 9 ? (uint8_t)q : 0;
 }
 
 const GoodFix& lastGoodFix() { return s_lastGood; }

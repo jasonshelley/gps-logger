@@ -41,6 +41,8 @@ abstract final class Cmd {
   static const getDemo = 0x18;
   static const setDemo = 0x19;
   static const startFresh = 0x1A;
+  static const getGps = 0x1B;
+  static const setGps = 0x1C;
   static const fwInfo = 0x20;
   static const otaBegin = 0x21;
   static const otaData = 0x22;
@@ -66,6 +68,7 @@ abstract final class Evt {
   static const home = 0x98;
   static const demo = 0x99;
   static const fresh = 0x9A;
+  static const gps = 0x9B;
   static const error = 0xEE;
 }
 
@@ -108,6 +111,8 @@ String describeLoggerError(int code, String text) {
       return 'The logger was expecting a different acknowledgement';
     case 14:
       return 'The logger refused the home (not a real place, or the radius isn\'t 20 to 5000 m)';
+    case 16:
+      return 'The logger refused the GPS settings (SouthPAN and power save can\'t both be on)';
     case 20:
       return 'The logger\'s battery is too low to update. Charge it or plug it into USB';
     case 21:
@@ -199,6 +204,33 @@ Uint8List encodeSetHome(double lat, double lon, int radiusM) {
 
 /// SET_DEMO: demo mode on or off (docs/ble-protocol.md, "Demo mode").
 Uint8List encodeSetDemo(bool on) => Uint8List.fromList([Cmd.setDemo, on ? 1 : 0]);
+
+/// The GPS module's switchable features (docs/gps-module.md). Power save can't
+/// download SouthPAN's corrections, so switching one on switches the other off.
+class GpsFeatures {
+  const GpsFeatures({this.sea = false, this.southPan = false, this.powerSave = false});
+
+  factory GpsFeatures.fromFlags(int f) =>
+      GpsFeatures(sea: f & 1 != 0, southPan: f & 2 != 0, powerSave: f & 4 != 0);
+
+  final bool sea;
+  final bool southPan;
+  final bool powerSave;
+
+  int get flags => (sea ? 1 : 0) | (southPan ? 2 : 0) | (powerSave ? 4 : 0);
+
+  GpsFeatures withSea(bool on) => GpsFeatures(sea: on, southPan: southPan, powerSave: powerSave);
+  GpsFeatures withSouthPan(bool on) => GpsFeatures(sea: sea, southPan: on, powerSave: powerSave && !on);
+  GpsFeatures withPowerSave(bool on) => GpsFeatures(sea: sea, southPan: southPan && !on, powerSave: on);
+
+  @override
+  bool operator ==(Object other) => other is GpsFeatures && other.flags == flags;
+  @override
+  int get hashCode => flags;
+}
+
+Uint8List encodeGetGps() => Uint8List.fromList([Cmd.getGps]);
+Uint8List encodeSetGps(GpsFeatures f) => Uint8List.fromList([Cmd.setGps, f.flags]);
 
 /// START_FRESH: archive every log on the card (docs/ble-protocol.md, "Start fresh").
 /// The word guards against a stray byte doing it.
@@ -354,6 +386,55 @@ class HomeEvent extends LoggerEvent {
 class DemoEvent extends LoggerEvent {
   const DemoEvent(this.on);
   final bool on;
+}
+
+/// What the GPS chip said about one of its features (GPS).
+enum GpsSettingState {
+  unknown,
+  checking,
+  ok,
+  refused,
+  noAnswer;
+
+  static GpsSettingState fromCode(int c) => c >= 0 && c < values.length ? values[c] : unknown;
+}
+
+/// The GPS module's features on the logger, and what the chip said (GPS).
+class GpsEvent extends LoggerEvent {
+  const GpsEvent({
+    required this.features,
+    required this.sea,
+    required this.southPan,
+    required this.powerSave,
+    required this.quality,
+    required this.sats,
+    required this.chip,
+  });
+  final GpsFeatures features;
+  final GpsSettingState sea;
+  final GpsSettingState southPan;
+  final GpsSettingState powerSave;
+
+  /// The fix now: 0 none, 1 GPS, 2 with corrections.
+  final int quality;
+  final int sats;
+
+  /// The chip's hardware version, "" until it answers.
+  final String chip;
+
+  /// The chip hasn't answered about everything yet.
+  bool get checking => [sea, southPan, powerSave].contains(GpsSettingState.checking);
+
+  /// "u-blox 7" for a hardware version this knows, else the version itself.
+  String get chipName => switch (chip) {
+        '' => '',
+        '00040007' => 'u-blox 6',
+        '00070000' => 'u-blox 7',
+        '00080000' => 'u-blox 8',
+        '00190000' => 'u-blox 9',
+        '000A0000' => 'u-blox 10',
+        _ => chip,
+      };
 }
 
 /// The logger archived its logs (FRESH): where they went on the card.
@@ -529,6 +610,17 @@ LoggerEvent decodeEvent(Uint8List b) {
     case Evt.demo:
       need(2);
       return DemoEvent(b[1] != 0);
+    case Evt.gps:
+      need(7);
+      return GpsEvent(
+        features: GpsFeatures.fromFlags(b[1]),
+        sea: GpsSettingState.fromCode(b[2]),
+        southPan: GpsSettingState.fromCode(b[3]),
+        powerSave: GpsSettingState.fromCode(b[4]),
+        quality: b[5],
+        sats: b[6],
+        chip: _text(b, 7),
+      );
     case Evt.fresh:
       return FreshEvent(_text(b, 1));
     case Evt.error:

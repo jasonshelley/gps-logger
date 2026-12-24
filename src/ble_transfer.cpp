@@ -14,6 +14,7 @@
 #include "crc32.h"
 #include "datalog.h"
 #include "fw_version.h"
+#include "gps.h"
 #include "ota.h"
 #include "storage.h"
 #include "syncstore.h"
@@ -49,6 +50,8 @@ enum : uint8_t {
   CMD_GET_DEMO = 0x18,
   CMD_SET_DEMO = 0x19,     // on:u8
   CMD_START_FRESH = 0x1A,  // "FRESH": archive every log on the card and start the trip from zero
+  CMD_GET_GPS = 0x1B,
+  CMD_SET_GPS = 0x1C,      // flags:u8 (gps_config.h)
   CMD_FW_INFO = 0x20,
   CMD_OTA_BEGIN = 0x21,    // size:u32 build:u32 flags:u8 (bit 0: allow an older build)
   CMD_OTA_DATA = 0x22,     // offset:u32 then bytes
@@ -73,6 +76,7 @@ enum : uint8_t {
   EVT_HOME = 0x98,         // set:u8 lat_e7:i32 lon_e7:i32 radius_m:u16 away:u8
   EVT_DEMO = 0x99,         // on:u8
   EVT_FRESH = 0x9A,        // the archive folder's path (ASCII)
+  EVT_GPS = 0x9B,          // flags sea southpan power_save quality sats (u8 each) then the chip (ASCII)
   EVT_ERROR = 0xEE,
 };
 
@@ -88,6 +92,7 @@ enum : uint8_t {
   ERR_NOT_SENT = 13,       // ACK for something that isn't the piece just sent
   ERR_BAD_HOME = 14,       // SET_HOME outside the world or with a silly radius
   ERR_BAD_FRESH = 15,      // START_FRESH without the word FRESH
+  ERR_BAD_GPS = 16,        // SET_GPS with SouthPAN and power save together, or an unknown flag
 };
 
 // Commands are short, except OTA_DATA, which fills a write at the MTU of 247.
@@ -463,6 +468,33 @@ static void handleSetDemo(const uint8_t* arg, size_t len) {
   sendDemo();
 }
 
+// ---- The GPS module's features (gps_config.h) ----
+
+static void sendGps() {
+  const gpscfg::Configurator& c = gpsrx::config();
+  bool waiting = gpsrx::powered() && c.sea() == gpscfg::State::Unknown;  // set, but not started on yet
+  auto state = [waiting](gpscfg::State s) { return (uint8_t)(waiting ? gpscfg::State::Checking : s); };
+  uint8_t buf[20] = {EVT_GPS,
+                     gpsrx::features(),
+                     state(c.sea()),
+                     state(c.southPan()),
+                     state(c.powerSave()),
+                     gpsrx::fixQuality(),
+                     (uint8_t)gpsrx::parser().satellitesStats.nrSatsTracked()};
+  size_t n = strlen(c.hardware());
+  if (n > sizeof(buf) - 7) n = sizeof(buf) - 7;
+  memcpy(buf + 7, c.hardware(), n);
+  sendEvent(buf, 7 + n);
+}
+
+// Answers straight away; the phone asks again (GET_GPS) until nothing is "checking".
+static void handleSetGps(const uint8_t* arg, size_t len) {
+  if (len < 1) return sendError(ERR_BAD_LENGTH, "SET_GPS needs flags");
+  if (!gpsrx::setFeatures(arg[0])) return sendError(ERR_BAD_GPS, "SouthPAN or power save, not both");
+  Serial.printf("[ble] GPS features %u\n", arg[0]);
+  sendGps();
+}
+
 // ---- Start fresh (storage::archiveLogs) ----
 
 // START_FRESH "FRESH": every log so far moves to an archive folder on the card,
@@ -703,6 +735,10 @@ static void handleCommand(const Cmd& c) {
       return sendDemo();
     case CMD_SET_DEMO:
       return handleSetDemo(arg, argLen);
+    case CMD_GET_GPS:
+      return sendGps();
+    case CMD_SET_GPS:
+      return handleSetGps(arg, argLen);
     case CMD_START_FRESH:
       return handleStartFresh(arg, argLen);
     case CMD_SET_HOME:

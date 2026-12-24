@@ -275,6 +275,12 @@ void loop() {
 
   // GPS is parsed in both modes so the clock stays right, but only Logging mode logs.
   bool newLocation = gpsrx::poll(now);
+  if (gpsrx::featuresSettled()) {
+    char what[96];
+    gpsrx::describeFeatures(what, sizeof(what));
+    Serial.printf("[gps] %s\n", what);
+    tracklog::logEvent("gps_config", what, now);
+  }
   storage::ensureMounted(now);  // retries every few seconds after a card error
 
   bool fastLoop = false;

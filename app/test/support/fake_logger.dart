@@ -48,6 +48,18 @@ class FakeLogger implements LoggerTransport {
   bool supportsFresh = true;
   String? archived;
 
+  /// The GPS module's features: false for firmware from before them (ERROR 1).
+  bool supportsGps = true;
+  int gpsFlags = 0;
+  int gpsChecks = 2; // how many GET_GPS after a change still say "checking"
+  int gpsSouthPanState = 2;
+  int _gpsLeft = 0;
+
+  void _sendGps() {
+    final s = _gpsLeft > 0 ? 1 : 2;
+    _emit([Evt.gps, gpsFlags, s, _gpsLeft > 0 ? 1 : gpsSouthPanState, s, 1, 9, ...ascii.encode('00070000')]);
+  }
+
   /// Firmware updates.
   int fwBuild = 100;
   bool keyReady = true;
@@ -301,6 +313,16 @@ class FakeLogger implements LoggerTransport {
           _otaAcked = ota.length;
           _emit([Evt.otaAck, ..._u32(_otaAcked)]);
         }
+      case Cmd.getGps:
+        if (!supportsGps) return _error(1, 'Unknown command');
+        if (_gpsLeft > 0) _gpsLeft--;
+        _sendGps();
+      case Cmd.setGps:
+        if (!supportsGps) return _error(1, 'Unknown command');
+        if (data[1] & 6 == 6) return _error(16, 'SouthPAN or power save, not both');
+        gpsFlags = data[1];
+        _gpsLeft = gpsChecks;
+        _sendGps();
       case Cmd.startFresh:
         if (!supportsFresh) return _error(1, 'Unknown command');
         if (ascii.decode(data.sublist(1), allowInvalid: true) != 'FRESH') return _error(15, 'START_FRESH needs FRESH');

@@ -91,6 +91,7 @@ Firmware a0e22d2 (the first stream firmware) wrote rows without a button (`boot`
 | `migrated` | After copying old logs into the streams | `files N track N catches N undos N skipped N` |
 | `power_off` | Soft power-off: the power button held 3 s, auto-off, or a low battery | Why: `power button`, `idle at home for 60 min` (`no movement for 120 min` before firmware with the home area), `low battery <mV> mV` (below `BATT_SHUTDOWN_MV`, off for now) or `battery flat` (turned on below it) |
 | `battery_low` | On battery at or below `BATT_WARN_MV` (3.45 V) for a minute: the "Battery low" notice. Once per pack | empty |
+| `gps_config` | Each time the GPS starts or its features are switched, once the chip has answered ([gps-module.md](gps-module.md)) | `sea on ok; southpan off ok; power_save off ok; chip 00070000`: each switch, then `ok`, `refused` or `no_answer` |
 | `power_on` | Turned on with a button (straight after `boot`). A `boot` without it is the battery being plugged in, a reset or a crash | `button` |
 | `fw_update` | A firmware update over Bluetooth checked out; the logger restarts into it | `build <N> from <git commit>` (the firmware it replaces) |
 | `fw_ok` | The new firmware passed its self-test and is kept | its git commit |

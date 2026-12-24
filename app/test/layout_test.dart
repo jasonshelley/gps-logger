@@ -1,10 +1,12 @@
 import 'dart:io';
 
+import 'package:catch_log/ble/protocol.dart';
 import 'package:catch_log/core/crc32.dart';
 import 'package:catch_log/data/database.dart';
 import 'package:catch_log/data/repository.dart';
 import 'package:catch_log/main.dart';
 import 'package:catch_log/sync/sync_controller.dart';
+import 'package:catch_log/ui/dev_screen.dart';
 import 'package:catch_log/ui/catch_card.dart';
 import 'package:catch_log/ui/anglers_screen.dart';
 import 'package:catch_log/ui/home_screen.dart';
@@ -314,6 +316,50 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         expect(_overflows(tester), isEmpty);
       }
+      await tester.runAsync(() => repo.db.close());
+    });
+
+    sweep('the Dev screen fits, and its switches queue a change, at font ×$scale', (tester) async {
+      _useS21(tester);
+      final tmp = Directory.systemTemp.createTempSync('catchlog');
+      final repo = await tester.runAsync(() => _repoWithFixtures(tmp, fixtures: false));
+      await tester.runAsync(() => repo!.gpsFromLogger(const GpsEvent(
+          features: GpsFeatures(sea: true, powerSave: true),
+          sea: GpsSettingState.ok,
+          southPan: GpsSettingState.ok,
+          powerSave: GpsSettingState.refused,
+          quality: 1,
+          sats: 9,
+          chip: '00070000')));
+      final services = AppServices(repo: repo!, httpClient: MockClient((_) async => http.Response('', 500)));
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+      }
+
+      Future<void> show(Finder f) => tester.scrollUntilVisible(f, 150, scrollable: find.byType(Scrollable).first);
+
+      await tester.pumpWidget(_app(services, const DevScreen(), scale));
+      await settle();
+      expect(find.text('On. The GPS chip confirmed it.'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'top');
+      await show(find.text('The GPS chip refused this change.'));
+      await show(find.textContaining('u-blox 7'));
+      expect(_overflows(tester), isEmpty, reason: 'bottom');
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 2000));
+      await settle();
+      await show(find.text('SouthPAN corrections'));
+      await tester.ensureVisible(find.text('SouthPAN corrections'));
+      await tester.pump();
+      await tester.tap(find.text('SouthPAN corrections'));
+      await settle();
+      final pending = await tester.runAsync(repo.gpsFeaturesPending);
+      expect(pending, const GpsFeatures(sea: true, southPan: true)); // power save went off
+      await show(find.text('Sync now'));
+      expect(_overflows(tester), isEmpty, reason: 'after a change');
+      await tester.pumpWidget(const SizedBox());
       await tester.runAsync(() => repo.db.close());
     });
 
