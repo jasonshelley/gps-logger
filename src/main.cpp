@@ -19,6 +19,7 @@
 #include "ota.h"
 #include "power.h"
 #include "st7789.h"
+#include "status_led.h"
 #include "storage.h"
 #include "track_logger.h"
 #include "ui.h"
@@ -199,6 +200,7 @@ void setup() {
   Serial.printf("\nGPS logger starting. Flash %lu MB, free heap %lu bytes\n",
                 (unsigned long)(ESP.getFlashChipSize() >> 20), (unsigned long)ESP.getFreeHeap());
 
+  statusled::begin();
   lcdInit();
   lvglInit();
 
@@ -318,6 +320,7 @@ void loop() {
       Serial.println("[ota] restarting into the new firmware");
       ui::showNotice("Firmware updated", "Restarting");
       lv_refr_now(nullptr);
+      statusled::off();
       bletx::stop();
       delay(300);
       ESP.restart();
@@ -342,6 +345,9 @@ void loop() {
   checkLowBattery(now);
   ota::selfTest(now);
 
+  statusled::poll(now, s_mode == Mode::Logging      ? statusled::Phone::None
+                       : bletx::status().connected ? statusled::Phone::Connected
+                                                   : statusled::Phone::Waiting);
   updateBacklight(now);
   lvglTask();
   delay(fastLoop ? 1 : LOOP_IDLE_MS);

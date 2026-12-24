@@ -23,6 +23,19 @@
 #define PIN_LCD_RST       21
 #define PIN_LCD_BL        22
 
+// ---- Status light: the board's RGB LED, a WS2812B (src/status_led.h) ----
+#define PIN_RGB_LED       8
+// The order the LED takes its colours in: red first, not the WS2812B's usual
+// green first (on the board with GRB, "no fix" looked green, 2026-12-24). The
+// start-up check should go red, yellow, green.
+#define LED_ORDER         LED_COLOR_ORDER_RGB
+#define LED_LEVEL         255   // 0-255; full, so it has a chance in daylight
+#define LED_PULSE_MS      700   // each pulse, from dark to dark
+#define LED_TRACKING_MS   2000  // from pulse to pulse with a fix and a trip under way ...
+#define LED_IDLE_MS       5000  // ... and for everything else in Logging mode
+#define LED_WAITING_MS    2000  // Transfer mode, until the phone connects (then steady)
+#define LED_CHECK_MS      500   // each colour of the start-up check
+
 // ---- SD card (same SPI bus) ----
 #define PIN_SD_CS         4
 #define SD_SPI_HZ         20000000
@@ -47,11 +60,12 @@
 // yellow button, on GPIO 2. The ribbon plugs onto the header in the order green,
 // yellow, red, earth = IO1, IO2, IO3, GND (green is Jason's, and he's angler 1).
 #define ANGLER_BUTTON_PINS { 1, 2 }
-// Each catch button's colour on the screen, to match the membrane switch:
-// button 1 green, button 2 yellow (its red button is the power button). The
-// screen shows a button's angler in this colour whatever colour the app gave
-// that person. 0xRRGGBB, one per entry in ANGLER_BUTTON_PINS.
-#define ANGLER_BUTTON_COLOURS { 0x00C853, 0xFFD600 }
+// The player colour for each catch button: purple, then light blue (Jason,
+// 2026-12-24). Kept clear of red, yellow and green, which mean the logger's
+// status (status_led.h), and not tied to the buttons' own colours. The screen
+// shows a button's angler in this colour whatever colour the app gave that
+// person. 0xRRGGBB, one per entry in ANGLER_BUTTON_PINS.
+#define ANGLER_BUTTON_COLOURS { 0x7440B4, 0x2FA0D8 }
 // Power button (soft power-off, docs/battery-poc.md "Soft power-off"): a push
 // button from GPIO 3 to GND. GPIO 3 is one of the C6's LP pins (0-7), the only
 // ones that can wake it from deep sleep. It replaces the old mode switch input.
