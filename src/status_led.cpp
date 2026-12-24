@@ -1,0 +1,95 @@
+#include "status_led.h"
+
+#include <Arduino.h>
+
+#include "datalog.h"
+#include "gps.h"
+#include "storage.h"
+#include "trip_meter.h"
+
+namespace statusled {
+
+static bool s_held = false;       // the console has the LED
+static bool s_stopped = false;    // off() was called
+static bool s_pulsing = false;
+static Colour s_colour = Colour::Off;
+static uint8_t s_level = 0;       // what the LED is showing of it
+static uint32_t s_startedAt = 0;  // when the last pulse started
+static int s_checkStep = 0;       // the start-up colour check: 0-2, then done
+static uint32_t s_checkAt = 0;
+static const Colour kCheck[] = {Colour::Red, Colour::Yellow, Colour::Green};
+static const int kCheckSteps = sizeof(kCheck) / sizeof(kCheck[0]);
+
+static void show(Colour c, uint8_t level) {
+  uint8_t r = 0, g = 0, b = 0;
+  switch (c) {
+    case Colour::Off: break;
+    case Colour::Red: r = level; break;
+    // The green part is brighter to the eye than the red, so equal parts look lime.
+    case Colour::Yellow: r = level; g = (uint16_t)level * 6 / 10; break;
+    case Colour::Green: g = level; break;
+    case Colour::Blue: b = level; break;
+    case Colour::White: r = g = b = level; break;
+  }
+  rgbLedWriteOrdered(PIN_RGB_LED, LED_ORDER, r, g, b);
+}
+
+void begin() {
+  show(Colour::Off, 0);
+  s_checkStep = 0;
+  s_checkAt = 0;
+}
+
+void poll(uint32_t nowMs, bool logging) {
+  if (s_held || s_stopped) return;
+
+  if (s_checkStep < kCheckSteps) {
+    if (s_checkAt && nowMs - s_checkAt < LED_CHECK_MS) return;
+    if (s_checkAt) s_checkStep++;
+    s_checkAt = nowMs ? nowMs : 1;
+    if (s_checkStep < kCheckSteps) {
+      show(kCheck[s_checkStep], LED_LEVEL);
+      return;
+    }
+    show(Colour::Off, 0);
+    s_startedAt = nowMs;  // a full gap before the first pulse
+    return;
+  }
+
+  if (s_pulsing) {
+    uint32_t ms = nowMs - s_startedAt;
+    uint8_t level = pulseLevel(ms);
+    if (level != s_level) show(s_colour, level);
+    s_level = level;
+    if (ms >= LED_PULSE_MS) s_pulsing = false;
+    return;
+  }
+  Pulse p = pulseFor(gpsrx::commsOk(nowMs), storage::mounted() && datalog::lastWriteOk(), gpsrx::hasLock(nowMs),
+                     logging && !trip::atHome());
+  if (nowMs - s_startedAt < p.periodMs) return;
+  // The colour is settled for the whole pulse.
+  s_colour = p.colour;
+  s_pulsing = true;
+  s_startedAt = nowMs;
+}
+
+void off() {
+  s_stopped = true;
+  show(Colour::Off, 0);
+}
+
+void hold(Colour c, uint8_t level) {
+  s_held = true;
+  show(c, level);
+}
+
+void resume() {
+  s_held = false;
+  s_pulsing = false;
+  s_level = 0;
+  s_checkStep = kCheckSteps;
+  s_startedAt = millis();
+  show(Colour::Off, 0);
+}
+
+}  // namespace statusled

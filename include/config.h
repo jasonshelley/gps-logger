@@ -23,6 +23,17 @@
 #define PIN_LCD_RST       21
 #define PIN_LCD_BL        22
 
+// ---- Status light: the board's RGB LED, a WS2812B (src/status_led.h) ----
+#define PIN_RGB_LED       8
+// The order the LED takes its colours in. If red and green are swapped in the
+// start-up check (it should go red, yellow, green), use LED_COLOR_ORDER_RGB.
+#define LED_ORDER         LED_COLOR_ORDER_GRB
+#define LED_LEVEL         255   // 0-255; full, so it has a chance in daylight
+#define LED_PULSE_MS      700   // each pulse, from dark to dark
+#define LED_TRACKING_MS   1000  // from pulse to pulse with a fix and a trip under way ...
+#define LED_IDLE_MS       2000  // ... and for everything else
+#define LED_CHECK_MS      500   // each colour of the start-up check
+
 // ---- SD card (same SPI bus) ----
 #define PIN_SD_CS         4
 #define SD_SPI_HZ         20000000

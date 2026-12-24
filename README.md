@@ -60,7 +60,7 @@ All three buttons are active low: wire each between its GPIO and GND. The intern
 
 - GPIO 4 and 5 (labels IO4, IO5): SD CS and MISO, which are also strapping pins. The old sketch had the buttons here.
 - GPIO 6, 7, 14, 15, 21, 22: the LCD. Not on the header.
-- GPIO 8: the RGB LED. Not on the header.
+- GPIO 8: the RGB LED (the [status light](#status-light)). Not on the header.
 - GPIO 9 (label BOOT): the BOOT button, used for the details page and switching modes.
 - GPIO 12 and 13 (labels USB_N, USB_P): USB.
 
@@ -151,6 +151,19 @@ Big numbers in cards, so it reads at a glance and with the backlight dimmed. Fro
 - **The border is the health light**: green while logging, orange with no fix, red when the GPS has gone quiet or the card has failed.
 
 A catch press shows a banner in the angler's colour with their new count and the undo hint for 10 s (red with `NOT SAVED` if the card write failed).
+
+### Status light
+
+The board's RGB LED pulses (0.7 s, fading up and down) to show how the logging is going. This is a test: the LED is on the back of the board, so it may be hard to see in the sun.
+
+| Pulse | Means |
+|---|---|
+| Red, every 2 s | The GPS isn't answering, or the card has failed |
+| Yellow, every 2 s | The GPS is answering but has no good fix |
+| Green, every 2 s | A good fix, but no trip is being tracked (at home, or in Transfer mode) |
+| Green, every second | A good fix and a trip is being tracked |
+
+With no home set there is always a trip, so a fix gives the fast pulse. When the logger starts, the LED shows red, yellow and green for half a second each, to check the colours. It's dark when the logger is switched off. To measure its current, `led red` (or yellow, green, blue, white, off) on the console holds it steady, and `led auto` goes back to pulsing.
 
 **Backlight:** bright for 30 s after any button press, a mode switch, or while the phone is connected in Transfer mode, then dimmed to save the battery. The levels and the time are in `config.h` (`BACKLIGHT_BRIGHT_PERCENT`, `BACKLIGHT_DIM_PERCENT`, `BACKLIGHT_AWAKE_MS`). If a power bank switches itself off while the screen is dim, raise `BACKLIGHT_DIM_PERCENT`: some banks cut out below 50–100 mA.
 
