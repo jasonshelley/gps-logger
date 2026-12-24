@@ -345,7 +345,9 @@ void loop() {
   checkLowBattery(now);
   ota::selfTest(now);
 
-  statusled::poll(now, s_mode == Mode::Logging);
+  statusled::poll(now, s_mode == Mode::Logging      ? statusled::Phone::None
+                       : bletx::status().connected ? statusled::Phone::Connected
+                                                   : statusled::Phone::Waiting);
   updateBacklight(now);
   lvglTask();
   delay(fastLoop ? 1 : LOOP_IDLE_MS);

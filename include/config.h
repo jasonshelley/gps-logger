@@ -32,7 +32,8 @@
 #define LED_LEVEL         255   // 0-255; full, so it has a chance in daylight
 #define LED_PULSE_MS      700   // each pulse, from dark to dark
 #define LED_TRACKING_MS   2000  // from pulse to pulse with a fix and a trip under way ...
-#define LED_IDLE_MS       5000  // ... and for everything else
+#define LED_IDLE_MS       5000  // ... and for everything else in Logging mode
+#define LED_WAITING_MS    2000  // Transfer mode, until the phone connects (then steady)
 #define LED_CHECK_MS      500   // each colour of the start-up check
 
 // ---- SD card (same SPI bus) ----

@@ -160,8 +160,10 @@ The board's RGB LED pulses (0.7 s, fading up and down) to show how the logging i
 |---|---|
 | Red, every 5 s | The GPS isn't answering, or the card has failed |
 | Yellow, every 5 s | The GPS is answering but has no good fix |
-| Green, every 5 s | A good fix, but no trip is being tracked (at home, or in Transfer mode) |
+| Green, every 5 s | A good fix, but no trip is being tracked (at home) |
 | Green, every 2 s | A good fix and a trip is being tracked |
+| Blue, every 2 s | Transfer mode, waiting for the phone |
+| Blue, steady | Transfer mode, phone connected |
 
 With no home set there is always a trip, so a fix gives the fast pulse. When the logger starts, the LED shows red, yellow and green for half a second each, to check the colours. It's dark when the logger is switched off. To measure its current, `led red` (or yellow, green, blue, white, off) on the console holds it steady, and `led auto` goes back to pulsing.
 
