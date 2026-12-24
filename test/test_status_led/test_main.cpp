@@ -17,18 +17,18 @@ static void expect(Colour c, uint32_t periodMs, Pulse got) {
 }
 
 static void test_errors_are_red_and_slow() {
-  expect(Colour::Red, 2000, pulseFor(false, true, false, true));
-  expect(Colour::Red, 2000, pulseFor(true, false, true, true));  // a card error beats a fix
+  expect(Colour::Red, 5000, pulseFor(false, true, false, true));
+  expect(Colour::Red, 5000, pulseFor(true, false, true, true));  // a card error beats a fix
 }
 
 static void test_no_fix_is_yellow_and_slow() {
-  expect(Colour::Yellow, 2000, pulseFor(true, true, false, false));
-  expect(Colour::Yellow, 2000, pulseFor(true, true, false, true));  // even on a trip
+  expect(Colour::Yellow, 5000, pulseFor(true, true, false, false));
+  expect(Colour::Yellow, 5000, pulseFor(true, true, false, true));  // even on a trip
 }
 
 static void test_fix_is_green_and_fast_only_when_tracking() {
-  expect(Colour::Green, 2000, pulseFor(true, true, true, false));
-  expect(Colour::Green, 1000, pulseFor(true, true, true, true));
+  expect(Colour::Green, 5000, pulseFor(true, true, true, false));
+  expect(Colour::Green, 2000, pulseFor(true, true, true, true));
 }
 
 static void test_pulse_swells_and_fades() {

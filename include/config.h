@@ -25,13 +25,14 @@
 
 // ---- Status light: the board's RGB LED, a WS2812B (src/status_led.h) ----
 #define PIN_RGB_LED       8
-// The order the LED takes its colours in. If red and green are swapped in the
-// start-up check (it should go red, yellow, green), use LED_COLOR_ORDER_RGB.
-#define LED_ORDER         LED_COLOR_ORDER_GRB
+// The order the LED takes its colours in: red first, not the WS2812B's usual
+// green first (on the board with GRB, "no fix" looked green, 2026-12-24). The
+// start-up check should go red, yellow, green.
+#define LED_ORDER         LED_COLOR_ORDER_RGB
 #define LED_LEVEL         255   // 0-255; full, so it has a chance in daylight
 #define LED_PULSE_MS      700   // each pulse, from dark to dark
-#define LED_TRACKING_MS   1000  // from pulse to pulse with a fix and a trip under way ...
-#define LED_IDLE_MS       2000  // ... and for everything else
+#define LED_TRACKING_MS   2000  // from pulse to pulse with a fix and a trip under way ...
+#define LED_IDLE_MS       5000  // ... and for everything else
 #define LED_CHECK_MS      500   // each colour of the start-up check
 
 // ---- SD card (same SPI bus) ----
