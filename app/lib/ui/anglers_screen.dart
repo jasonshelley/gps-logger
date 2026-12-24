@@ -227,34 +227,37 @@ class _AnglersScreenState extends State<AnglersScreen> {
             ),
             onChanged: (_) => _changed(),
           ),
-          const SizedBox(height: 12),
-          Wrap(spacing: 10, children: [
-            for (var c = 0; c < loggerColours.length; c++)
-              Semantics(
-                label: loggerColourNames[c],
-                selected: r.colour == c,
-                button: true,
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () => setState(() {
-                    r.colour = c;
-                    _dirty = true;
-                  }),
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: Color(AnglerStyle.loggerColour(c)),
-                      shape: BoxShape.circle,
-                      border: r.colour == c
-                          ? Border.all(color: Theme.of(context).colorScheme.onSurface, width: 3)
-                          : null,
+          // The two buttons' colours are fixed; anyone after them has a choice.
+          if (i >= AnglerStyle.loggerButtons.length) ...[
+            const SizedBox(height: 12),
+            Wrap(spacing: 10, children: [
+              for (var c = 0; c < loggerColours.length; c++)
+                Semantics(
+                  label: loggerColourNames[c],
+                  selected: r.colour == c,
+                  button: true,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => setState(() {
+                      r.colour = c;
+                      _dirty = true;
+                    }),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: Color(AnglerStyle.loggerColour(c)),
+                        shape: BoxShape.circle,
+                        border: r.colour == c
+                            ? Border.all(color: Theme.of(context).colorScheme.onSurface, width: 3)
+                            : null,
+                      ),
+                      child: r.colour == c ? const Icon(Icons.check_rounded, size: 18, color: Colors.white) : null,
                     ),
-                    child: r.colour == c ? const Icon(Icons.check_rounded, size: 18, color: Colors.white) : null,
                   ),
                 ),
-              ),
-          ]),
+            ]),
+          ],
         ]),
       ),
     );
