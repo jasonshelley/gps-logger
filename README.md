@@ -130,7 +130,7 @@ The logger never waits for a computer. It boots and logs the same with or withou
 
 The logger reads the GPS and writes every fix it sends, about one a second, exactly as it came, whatever its HDOP. Noise (under a roof, say) is left to the rules that read the track: the movement rule, the home fence and the base in [docs/metrics.md](docs/metrics.md).
 
-Each catch button belongs to an angler: button 1 (green) is the first angler, button 2 (yellow) the second (see [Anglers](#anglers)). On the screen each angler's name and catch banner are in their button's colour, so they match the membrane switch whatever colour the app gives that person (`ANGLER_BUTTON_COLOURS` in `config.h`).
+Each catch button belongs to an angler: button 1 (green) is the first angler, button 2 (yellow) the second (see [Anglers](#anglers)). On the screen each button's angler has a player colour, purple for button 1 and light blue for button 2, whatever colour the app gives that person. They're kept clear of red, yellow and green, which mean the logger's status (`ANGLER_BUTTON_COLOURS` in `config.h`).
 
 - **Press** a catch button: a catch record is written as you let go, at the current position, and a banner in the button's colour shows their new count and "Saved. Hold 2 s to undo" for 10 s (a BOOT or power press closes it and shows the details page). If the current fix is poor, the catch uses the last good fix and records how old it is. The banner turns red with "NOT SAVED" if the card write failed. This works the same with the screen dim: the catch is logged and the screen brightens, so a catch is never lost to a dark screen.
 - **Hold** a catch button for 2 s: undoes that angler's most recent catch. The grey banner says "undone" with the new count, or "nothing to undo". Holding again undoes the catch before that, back to the last switch-on. The catch row stays in the log; an undo row after it cancels it (see [docs/data-format.md](docs/data-format.md)).
@@ -142,7 +142,7 @@ Every row is written to the card as it's logged, so switching off loses at most 
 Big numbers in cards, so it reads at a glance and with the backlight dimmed. From the top:
 
 - **Status strip**: a dot and the GPS state on the left (`GPS`, `No fix`, `No GPS` or `SD error`), local time (Sydney) on the right.
-- **Catches** for each angler this trip: a tile per angler filled with their button's colour (green, yellow), name and big count in black on top; a 2 × 2 grid of smaller tiles for 3 or 4 anglers.
+- **Catches** for each angler this trip: a tile per angler filled with their player colour (purple, light blue), name and big count in black on top; a 2 × 2 grid of smaller tiles for 3 or 4 anglers.
 - **Trip**: distance moved, then time on the water (h:mm).
 - Two half-width cards:
   - **Speed** in km/h, with the course below on one line as a compass point and degrees (`NE 47°`). These show `--` without a good fix.

@@ -58,11 +58,12 @@
 // yellow button, on GPIO 2. The ribbon plugs onto the header in the order green,
 // yellow, red, earth = IO1, IO2, IO3, GND (green is Jason's, and he's angler 1).
 #define ANGLER_BUTTON_PINS { 1, 2 }
-// Each catch button's colour on the screen, to match the membrane switch:
-// button 1 green, button 2 yellow (its red button is the power button). The
-// screen shows a button's angler in this colour whatever colour the app gave
-// that person. 0xRRGGBB, one per entry in ANGLER_BUTTON_PINS.
-#define ANGLER_BUTTON_COLOURS { 0x00C853, 0xFFD600 }
+// The player colour for each catch button: purple, then light blue (Jason,
+// 2026-12-24). Kept clear of red, yellow and green, which mean the logger's
+// status (status_led.h), and not tied to the buttons' own colours. The screen
+// shows a button's angler in this colour whatever colour the app gave that
+// person. 0xRRGGBB, one per entry in ANGLER_BUTTON_PINS.
+#define ANGLER_BUTTON_COLOURS { 0x7440B4, 0x2FA0D8 }
 // Power button (soft power-off, docs/battery-poc.md "Soft power-off"): a push
 // button from GPIO 3 to GND. GPIO 3 is one of the C6's LP pins (0-7), the only
 // ones that can wake it from deep sleep. It replaces the old mode switch input.

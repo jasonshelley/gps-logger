@@ -241,8 +241,8 @@ static const lv_color_t kWhite = lv_color_hex(0xFFFFFF);
 static const lv_color_t kGrey = lv_color_hex(0x9E9E9E);
 
 static lv_color_t palette(lv_palette_t p) { return lv_palette_main(p); }
-// A catch button's angler shows in the button's colour (ANGLER_BUTTON_COLOURS),
-// so the screen matches the membrane switch. An angler with no button yet keeps
+// A catch button's angler shows in the button's player colour
+// (ANGLER_BUTTON_COLOURS). An angler with no button yet keeps
 // the colour the app gave them.
 static const uint32_t kButtonColours[] = ANGLER_BUTTON_COLOURS;
 static constexpr int kButtonColourCount = sizeof(kButtonColours) / sizeof(kButtonColours[0]);
@@ -525,7 +525,6 @@ static const lv_color_t kNavy = lv_color_hex(0x1E262B);       // the top bar: th
 static const lv_color_t kNavyEdge = lv_color_hex(0x14191D);   // edges, shadows, writing on tags
 static const lv_color_t kInk = lv_color_hex(0x16324A);        // the coins' edge and symbol
 static const lv_color_t kGold = lv_color_hex(0xFFD24D);       // the coins' face
-static const lv_color_t kTagText = lv_color_hex(0x7A5A48);      // small writing on a ribbon (the fish)
 static const lv_color_t kRibbonInk = lv_color_hex(0x3B2A20);   // names and titles on the ribbons, their outline's umber
 static const lv_color_t kTagInk = lv_color_hex(0x2B2A3F);     // name tags' edge, shadow and writing (C, 2026-12-10)
 // The cards (Jason's style guide, 2026-12-11: design/explorations/2026-12-11-ribbons/):
@@ -626,7 +625,7 @@ static lv_obj_t* makeBoard(lv_obj_t* parent, int x, int y, int w, int h, lv_obj_
   return b;
 }
 
-// Jason's ribbons (tools/make_ribbons.py): [0] green, [1] gold.
+// Jason's ribbon (tools/make_ribbons.py): [0] white, to tint with a player's colour, [1] gold.
 extern "C" {
 extern const lv_img_dsc_t* const ribbon_big[2];
 extern const lv_img_dsc_t* const ribbon_small[2];
@@ -634,7 +633,7 @@ extern const int ribbon_big_text_y[2];
 extern const int ribbon_small_text_y[2];
 }
 
-// Puts ribbon 'c' (0 green, 1 gold) behind tag face 't' of height 'h', with its
+// Puts ribbon 'c' (0 white, 1 gold) behind tag face 't' of height 'h', with its
 // front band's middle on the writing.
 static void setRibbon(lv_obj_t* t, int h, int c) {
   lv_obj_t* r = lv_obj_get_child(t, 0);
@@ -703,28 +702,22 @@ static lv_color_t muted(lv_color_t c) {
   return lv_color_make(r * 242 / 255, g * 224 / 255, b * 204 / 255);
 }
 
-// An angler's tag: the green ribbon for a green angler, the gold one for a yellow
-// one, and for any other colour the gold ribbon washed with it. The name is in
-// umber ink, anything after it (the fish) in brown.
+// An angler's tag: the white ribbon washed with their colour. The writing is in
+// umber ink.
 static void colourTag(lv_obj_t* tag, lv_obj_t* dot, lv_color_t c) {
   lv_obj_t* face = lv_obj_get_child(tag, 0);
-  int r = c.ch.red << 3, g = c.ch.green << 2, b = c.ch.blue << 3;
-  bool green = g > r + 40 && g > b + 40, yellow = r > 160 && g > 140 && b < 110;
-  setRibbon(face, lv_obj_get_height(face), green ? 0 : 1);
+  setRibbon(face, lv_obj_get_height(face), 0);
   lv_obj_t* rib = lv_obj_get_child(face, 0);
-  lv_opa_t wash = green || yellow ? LV_OPA_TRANSP : LV_OPA_50;
+  const lv_opa_t wash = LV_OPA_50;
   if (lv_obj_get_style_img_recolor_opa(rib, LV_PART_MAIN) != wash ||
       lv_obj_get_style_img_recolor(rib, LV_PART_MAIN).full != c.full) {
     lv_obj_set_style_img_recolor(rib, c, 0);
     lv_obj_set_style_img_recolor_opa(rib, wash, 0);
   }
-  bool first = true;
   for (uint32_t i = 2; i < lv_obj_get_child_cnt(face); i++) {
     lv_obj_t* l = lv_obj_get_child(face, i);
     if (!lv_obj_check_type(l, &lv_label_class)) continue;
-    lv_color_t want = first ? kRibbonInk : kTagText;
-    first = false;
-    if (lv_obj_get_style_text_color(l, LV_PART_MAIN).full != want.full) lv_obj_set_style_text_color(l, want, 0);
+    if (lv_obj_get_style_text_color(l, LV_PART_MAIN).full != kRibbonInk.full) lv_obj_set_style_text_color(l, kRibbonInk, 0);
   }
   if (dot && !lv_obj_has_flag(dot, LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
 }
@@ -778,7 +771,6 @@ static const lv_color_t kGround = lv_color_hex(0x162822);
 static const lv_color_t kBadgeInk = lv_color_hex(0x101824);
 static const lv_color_t kBadgeGold = lv_color_hex(0xE6AA32);
 static const lv_color_t kPlate = lv_color_hex(0xFFF4DE);
-static const lv_color_t kBadgeFace[2] = {lv_color_hex(0xC4402C), lv_color_hex(0x286EA0)};
 static const lv_color_t kLampOk = lv_color_hex(0x3CD264), kLampWait = lv_color_hex(0xFF9628),
                         kLampBad = lv_color_hex(0xE63C32), kLampOff = lv_color_hex(0x78827E);
 static const int kBadge = 116, kStripH = 32;
@@ -824,7 +816,7 @@ static void buildScenes(int cardW, int cardH) {
     s_halfBottom[i] = i == 0 ? (kBadgeY[0] + kBadgeY[1]) / 2 : cardH - kStripH;
     s_badgePart[i][0] = makeDisc(s_catchesCard, cx, cy, kBadge, kBadgeInk);
     s_badgePart[i][1] = makeDisc(s_catchesCard, cx, cy, kBadge - 8, kBadgeGold);
-    s_badgePart[i][2] = makeDisc(s_catchesCard, cx, cy, kBadge - 24, kBadgeFace[i]);
+    s_badgePart[i][2] = makeDisc(s_catchesCard, cx, cy, kBadge - 24, anglerColour(i));
 
     // The count, centred on the face.
     lv_obj_t* row = lv_obj_create(s_catchesCard);
@@ -1276,8 +1268,7 @@ static void buildAwards() {
     lv_obj_set_style_max_width(h.name, LCD_WIDTH - 6 - 90, 0);
     h.fish = lv_label_create(face);
     lv_obj_set_style_text_font(h.fish, &font_fredoka_12, 0);
-    lv_obj_set_style_text_color(h.fish, kTagText, 0);
-    lv_obj_set_style_text_opa(h.fish, LV_OPA_80, 0);
+    lv_obj_set_style_text_color(h.fish, kRibbonInk, 0);
     lv_label_set_text(h.fish, "");
     lv_obj_align(h.tag, LV_ALIGN_TOP_MID, 0, tagTop);
     h.medalTop = tagTop + 26 + 8;

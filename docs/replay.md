@@ -6,7 +6,7 @@ The trip screen's **Send replay** button shares a link that plays the session in
 
 `web/replay/index.html` is one static file. It shows:
 
-- **Scoreboard:** each angler's name ribbon in their logger button's colour (green, then yellow) and a big count. It also shows who leads and which drift the boat is on.
+- **Scoreboard:** each angler's name ribbon in their player colour (light purple, then light blue) and a big count. It also shows who leads and which drift the boat is on.
 - **Map:** MapLibre on OpenFreeMap's vector tiles, with the page's own cartoon style (`MAP_STYLE`, chosen 2026-12-21): flat green land, bright blue water with a dark shoreline and a pale surf line, sand and woods, and no roads or buildings. The route draws itself in over a faint copy of the whole route. Drifts are solid and motoring is dashed. The boat's heading looks a few minutes ahead and behind on a drift (20 s when motoring) and eases toward that direction, so GPS wobble doesn't spin it.
 - **Catches:** a banner in the angler's colour, the count pops, and a ripple spreads on the water. Afterwards a soft glow stays where the boat was when the button was pressed. That's drift-level, not a pin, since the press isn't where the fish was hooked.
 - **Race chart:** a step line for each angler's count over the session, with the drifts shaded.
