@@ -11,17 +11,21 @@ import '../core/battery_sets.dart';
 import '../core/catch_events.dart';
 import '../core/geo.dart';
 import '../core/log_csv.dart';
+import '../core/crc32.dart';
 import '../core/meter.dart';
-import '../core/move_meter.dart';
+import '../core/my_maps.dart';
 import '../core/streams.dart';
 import '../sync/logger_session.dart' show ReceivedPiece;
 import '../core/trips.dart';
 import 'trip_game.dart';
 
 class Trip {
-  const Trip(this.id, this.stats);
+  const Trip(this.id, this.stats, {this.old = false});
   final int id;
   final TripStats stats;
+
+  /// Brought in from Google My Maps: its times are estimates.
+  final bool old;
 }
 
 class TripData {
@@ -43,6 +47,15 @@ class StoredCatch {
   final CatchEvent event;
   String get angler => event.angler;
   DateTime? get time => event.time;
+}
+
+/// A trip brought in from Google My Maps, as listed in Settings.
+class OldTripFile {
+  const OldTripFile(this.fileId, {required this.mid, required this.title, required this.start});
+  final int fileId;
+  final String mid;
+  final String title;
+  final DateTime? start;
 }
 
 class ImportResult {
@@ -221,8 +234,10 @@ class Repository {
   /// Deletes the sample trips and nothing else: their points, catches,
   /// files and cached conditions. Real trips, the trip meter's reset and
   /// settings are kept.
-  Future<void> removeSamples() async {
-    final files = await db.query('files', where: 'name LIKE ?', whereArgs: ['$samplePrefix%']);
+  Future<void> removeSamples() async =>
+      _removeFiles(await db.query('files', where: 'name LIKE ?', whereArgs: ['$samplePrefix%']));
+
+  Future<void> _removeFiles(List<Map<String, Object?>> files) async {
     await db.transaction((txn) async {
       for (final f in files) {
         await txn.delete('points', where: 'file_id = ?', whereArgs: [f['id']]);
@@ -244,6 +259,59 @@ class Repository {
     _previewCache.clear();
     _notify();
   }
+
+  // --- Old trips from Google My Maps (core/my_maps.dart) --------------------
+  //
+  // Each is a file named 'mymaps-<map id>~<title>.csv'. They count in the
+  // all-time totals but never in the trip meter, and can be removed one by one.
+
+  static const oldTripPrefix = 'mymaps-';
+
+  Future<List<OldTripFile>> oldTrips() async => [
+        for (final f in await db.query('files',
+            where: 'name LIKE ?', whereArgs: ['$oldTripPrefix%'], orderBy: 'id'))
+          if ((f['name'] as String) case final name)
+            OldTripFile(
+              f['id'] as int,
+              mid: name.substring(oldTripPrefix.length, name.indexOf('~')),
+              title: name.substring(name.indexOf('~') + 1, name.length - '.csv'.length),
+              start: switch (Sqflite.firstIntValue(
+                  await db.rawQuery('SELECT MIN(t) FROM points WHERE file_id = ?', [f['id']]))) {
+                final t? => _utcMs(t),
+                null => null,
+              },
+            ),
+      ];
+
+  /// Adds [trip], its dates moved by [shift]. Refuses one that would land on
+  /// top of something already here, so a real trip can never be changed by it.
+  Future<ImportResult> addOldTrip(OldTrip trip, {Duration shift = Duration.zero}) async {
+    if ((await oldTrips()).any((t) => t.mid == trip.mid)) {
+      throw const MyMapsException('This map is already here.');
+    }
+    final gap = tripGap.inMilliseconds;
+    final from = trip.start.add(shift).millisecondsSinceEpoch - gap;
+    final to = trip.end.add(shift).millisecondsSinceEpoch + gap;
+    if ((await trips()).any((t) => t.stats.startMs <= to && t.stats.endMs >= from)) {
+      throw const MyMapsException('There is already a trip at that date and time.');
+    }
+    final bytes = trip.toCsv(shift: shift);
+    final title = trip.title.replaceAll(RegExp(r'[/\\~:*?"<>|]'), ' ').trim();
+    return importLog('$oldTripPrefix${trip.mid}~$title.csv', bytes, Crc32.of(bytes));
+  }
+
+  /// Removes one old trip and nothing else. The map itself isn't touched.
+  Future<void> removeOldTrip(int fileId) async => _removeFiles(await db.query('files',
+      where: 'id = ? AND name LIKE ?', whereArgs: [fileId, '$oldTripPrefix%']));
+
+  /// The trips that came from My Maps. A trip's id is its first point's time.
+  Future<Set<int>> _oldTripIds() async => {
+        for (final r in await db.rawQuery(
+            'SELECT t FROM points WHERE t IN (SELECT id FROM trips) '
+            'AND file_id IN (SELECT id FROM files WHERE name LIKE ?)',
+            ['$oldTripPrefix%']))
+          r['t'] as int
+      };
 
   /// Settings that are data rather than preferences: "Erase all data"
   /// removes these and keeps every other setting.
@@ -394,7 +462,7 @@ class Repository {
         'max_lon': s.bounds?.maxLon,
       };
 
-  Trip _tripFromRow(Map<String, Object?> r) {
+  Trip _tripFromRow(Map<String, Object?> r, Set<int> old) {
     final b = r['min_lat'] == null
         ? null
         : GeoBounds(r['min_lat'] as double, r['min_lon'] as double, r['max_lat'] as double,
@@ -411,16 +479,19 @@ class Repository {
         catchesByAngler: (jsonDecode(r['catches'] as String) as Map).cast<String, int>(),
         bounds: b,
       ),
+      old: old.contains(r['id']),
     );
   }
 
   /// All trips, newest first.
-  Future<List<Trip>> trips() async =>
-      [for (final r in await db.query('trips', orderBy: 'id DESC')) _tripFromRow(r)];
+  Future<List<Trip>> trips() async {
+    final old = await _oldTripIds();
+    return [for (final r in await db.query('trips', orderBy: 'id DESC')) _tripFromRow(r, old)];
+  }
 
   Future<Trip?> trip(int id) async {
     final r = await db.query('trips', where: 'id = ?', whereArgs: [id]);
-    return r.isEmpty ? null : _tripFromRow(r.first);
+    return r.isEmpty ? null : _tripFromRow(r.first, await _oldTripIds());
   }
 
   Future<TripData?> tripData(int id) async {
@@ -451,7 +522,7 @@ class Repository {
     final since = (await meterResetAt())?.millisecondsSinceEpoch;
     var total = TripGame.empty(names);
     for (final t in await trips()) {
-      if (since != null && t.stats.endMs < since) continue;
+      if (t.old || (since != null && t.stats.endMs < since)) continue;
       if (since == null || t.stats.startMs >= since) {
         total = total.plus(await tripGame(t, names, fromHome: fromHome));
       } else {
@@ -469,12 +540,12 @@ class Repository {
   Future<int> fileCount() async =>
       Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM files')) ?? 0;
 
-  /// When data last arrived from the logger (sample trips don't count).
+  /// When data last arrived from the logger (sample and old trips don't count).
   Future<DateTime?> lastSync() async {
     final v = Sqflite.firstIntValue(await db.rawQuery(
-        'SELECT MAX(t) FROM (SELECT MAX(received_at) AS t FROM files WHERE name NOT LIKE ? '
+        'SELECT MAX(t) FROM (SELECT MAX(received_at) AS t FROM files WHERE name NOT LIKE ? AND name NOT LIKE ? '
         'UNION ALL SELECT MAX(updated_at) FROM segments)',
-        ['$samplePrefix%']));
+        ['$samplePrefix%', '$oldTripPrefix%']));
     return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
   }
 
@@ -723,7 +794,7 @@ class Repository {
   /// reset counts only from the reset on.
   Future<MeterReading> meter() async {
     final since = (await meterResetAt())?.millisecondsSinceEpoch;
-    final all = await trips();
+    final all = [for (final t in await trips()) if (!t.old) t];
     if (since == null) return sumTrips(all.map((t) => t.stats));
     final parts = <TripStats>[];
     for (final t in all) {

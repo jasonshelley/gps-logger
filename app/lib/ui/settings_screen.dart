@@ -9,6 +9,7 @@ import 'batteries_screen.dart';
 import 'dev_screen.dart';
 import 'firmware_screen.dart';
 import 'home_place_screen.dart';
+import 'old_trips_screen.dart';
 import 'samples.dart';
 import 'start_fresh.dart';
 import 'sync_screen.dart';
@@ -117,6 +118,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     : 'The Bemm River sample session, here and on the logger'),
                 value: s.demo,
                 onChanged: _busy ? null : (on) => _setDemo(on),
+              ),
+              ListTile(
+                leading: const Icon(Icons.history_rounded),
+                title: const Text('Old trips'),
+                subtitle: const Text('Bring in trips from Google My Maps'),
+                onTap: () async {
+                  await Navigator.of(context).push(OldTripsScreen.route());
+                  _reload();
+                },
               ),
               ListTile(
                 leading: Icon(Icons.restart_alt_rounded, color: Theme.of(context).colorScheme.error),

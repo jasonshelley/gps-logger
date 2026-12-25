@@ -526,6 +526,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
             '${Fmt.timeMs(s.startMs)} – ${Fmt.timeMs(s.endMs)}',
             style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
           ),
+          if (d.trip.old) const OldTripNote(),
         ],
       ),
     );
@@ -777,6 +778,31 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Under an old trip's times: which of its figures are estimates.
+class OldTripNote extends StatelessWidget {
+  const OldTripNote({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.history_rounded, size: 18, color: cs.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'From Google My Maps. Catch times and speeds are estimates.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
           ),
         ],
       ),
