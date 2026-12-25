@@ -18,11 +18,12 @@ const _mute = Color(0xFF9FB0B8);
 const _gold = Color(0xFFD4AF37);
 const _char = Color(0xFF14191D);
 
-/// Angler colours by position, as on the replay page: the logger's buttons first.
+/// Angler colours by position, as on the replay page: the logger's buttons
+/// first, lighter than on the logger so they read on slate and under dark writing.
 const _colours = [
-  Color(0xFF2ECC71),
+  Color(0xFFA97FE8),
+  Color(0xFF4FB8EC),
   Color(0xFFF1C40F),
-  Color(0xFF3B82F6),
   Color(0xFFE91E63),
   Color(0xFFFF5722),
   Color(0xFF009688),

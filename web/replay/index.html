@@ -12,7 +12,7 @@
   docs/replay.md). Browsers never send the part after '#', so the host only
   ever sees a request for this file.
   Look: the logger's style guide (docs/art-direction.md): slate #1E262B cards,
-  white digits with a charcoal outline, button colours green and yellow, gold
+  white digits with a charcoal outline, player colours light purple and light blue, gold
   borders. Agreed from the mock on 2026-12-11.
 -->
 <style>
@@ -71,7 +71,7 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;font:600 15p
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
 {
-const COLOURS=['#2ECC71','#F1C40F','#3B82F6','#E91E63','#FF5722','#009688'];// logger buttons first
+const COLOURS=['#A97FE8','#4FB8EC','#F1C40F','#E91E63','#FF5722','#009688'];// logger buttons first
 // A cartoon map (Jason, 2026-12-21): flat bright land and water, a thick dark shoreline with a pale
 // surf line inside it, no roads or buildings. The surf line stays within 8 px of the shore so it never
 // shows a seam at a tile edge (OpenFreeMap tiles carry a 4/256 buffer, 8 px at MapLibre's 512 px tiles). OpenFreeMap's vector tiles (OpenMapTiles layers).
@@ -88,10 +88,10 @@ const MAP_STYLE={version:8,
   {id:'wetland',type:'fill',source:'omt','source-layer':'landcover',filter:['==',['get','class'],'wetland'],paint:{'fill-color':'#8CCB8A'}},
   {id:'park',type:'fill',source:'omt','source-layer':'park',paint:{'fill-color':'#86CF5E'}},
   {id:'shore',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#F8F4E3','line-width':['interpolate',['linear'],['zoom'],8,2,14,9],'line-blur':1}},
-  {id:'water',type:'fill',source:'omt','source-layer':'water',paint:{'fill-color':'#3FB6E8'}},
-  {id:'surf',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#A8E6FA','line-width':['interpolate',['linear'],['zoom'],8,2,14,5],'line-blur':2,'line-offset':['interpolate',['linear'],['zoom'],8,1.5,14,3]}},
+  {id:'water',type:'fill',source:'omt','source-layer':'water',paint:{'fill-color':'#2A93D5'}},
+  {id:'surf',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#8FD3F4','line-width':['interpolate',['linear'],['zoom'],8,2,14,5],'line-blur':2,'line-offset':['interpolate',['linear'],['zoom'],8,1.5,14,3]}},
   {id:'outline',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#1B4F72','line-width':['interpolate',['linear'],['zoom'],8,1,14,3]}},
-  {id:'river',type:'line',source:'omt','source-layer':'waterway',paint:{'line-color':'#3FB6E8','line-width':['interpolate',['linear'],['zoom'],8,1,14,4]}},
+  {id:'river',type:'line',source:'omt','source-layer':'waterway',paint:{'line-color':'#2A93D5','line-width':['interpolate',['linear'],['zoom'],8,1,14,4]}},
   {id:'water-name',type:'symbol',source:'omt','source-layer':'water_name',filter:['==',['geometry-type'],'Point'],layout:{'text-field':['get','name'],'text-font':['Noto Sans Bold'],'text-size':13,'text-letter-spacing':.1},paint:{'text-color':'#1B4F72','text-halo-color':'#A8E6FA','text-halo-width':1.5}}]};
 const DRIFT_KMH=6,MIN_DRIFT_S=180,GAP_S=300;
 const PACE={d:.16/60,m:.035/60,g:.002/60};// screen seconds per session second
@@ -201,6 +201,8 @@ function boot(R){
   const pd=new Path2D(),pm=new Path2D();let prev='';for(let i=1;i<P.length&&P[i].t<=now;i++){const a=XY[i-1],b=XY[i],m=P[i].m;if(m==='g'){prev='';continue}const q=m==='m'?pm:pd;if(prev!==m)q.moveTo(a[0],a[1]);q.lineTo(b[0],b[1]);prev=m}
   g.strokeStyle='rgba(20,25,29,.75)';g.lineWidth=4;g.stroke(pm);g.lineWidth=6;g.stroke(pd);
   g.strokeStyle='rgba(248,250,252,.85)';g.lineWidth=2;g.setLineDash([6,6]);g.stroke(pm);g.setLineDash([]);g.strokeStyle='#F8FAFC';g.lineWidth=3.5;g.stroke(pd);
+  // a solid marker on each glow, so a light player colour still shows on blue water
+  C.forEach(c=>{if(c.t>now)return;const p=at(c.t,XY);g.beginPath();g.arc(p.x,p.y,5.5,0,7);g.fillStyle=col(c.w);g.fill();g.lineWidth=2;g.strokeStyle='#14191D';g.stroke()});
   C.forEach(c=>{const age=now-c.t,life=T*.04;if(age<0||age>life)return;const p=at(c.t,XY),k=age/life;g.strokeStyle=col(c.w);g.globalAlpha=1-k;g.lineWidth=3;for(const o of[0,.35]){g.beginPath();g.arc(p.x,p.y,8+k*60+o*40,0,7);g.stroke()}g.globalAlpha=1});
   if(P.length){const b=at(now,XY);g.save();g.translate(b.x,b.y);g.rotate(steer(v,b));g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(2,3,17,7,0,0,7);g.fill();
    g.fillStyle='#F8FAFC';g.strokeStyle='#14191D';g.lineWidth=2;g.beginPath();g.moveTo(18,0);g.quadraticCurveTo(7,-8,-14,-6.5);g.lineTo(-14,6.5);g.quadraticCurveTo(7,8,18,0);g.fill();g.stroke();
