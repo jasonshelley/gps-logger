@@ -75,6 +75,9 @@ const COLOURS=['#2ECC71','#F1C40F','#3B82F6','#E91E63','#FF5722','#009688'];// l
 // A cartoon map (Jason, 2026-12-21): flat bright land and water, a thick dark shoreline with a pale
 // surf line inside it, no roads or buildings. The surf line stays within 8 px of the shore so it never
 // shows a seam at a tile edge (OpenFreeMap tiles carry a 4/256 buffer, 8 px at MapLibre's 512 px tiles). OpenFreeMap's vector tiles (OpenMapTiles layers).
+// Hooks for making a demo video with a recorded voice (tools/replay_voice_demo/README.md): window.replayHooks can
+// set how long each line is held (lineLength) and hear each line and sound as it happens (onLine, onSound).
+const hooks=()=>window.replayHooks||{};
 const MAP_STYLE={version:8,
  glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
  sources:{omt:{type:'vector',url:'https://tiles.openfreemap.org/planet',attribution:'<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}},
@@ -217,12 +220,12 @@ function boot(R){
  function audio(){if(ac)return ac;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;ac=new AC();master=ac.createGain();master.gain.value=2;spk=ac.createGain();spk.gain.value=soundOn?1:0;master.connect(spk);spk.connect(ac.destination);
   return ac}
  // a train horn: five sawtooth notes (a D#m6 chord, like a five-chime horn) bending up into pitch. [lengths] = one blast each
- function horn(lengths){if(!ac)return;let t=ac.currentTime+.05;for(const len of lengths){const lp=ac.createBiquadFilter(),g=ac.createGain();lp.type='lowpass';lp.frequency.value=1600;lp.Q.value=.8;
+ function horn(lengths){if(hooks().onSound)hooks().onSound('horn',lengths,performance.now());if(!ac)return;let t=ac.currentTime+.05;for(const len of lengths){const lp=ac.createBiquadFilter(),g=ac.createGain();lp.type='lowpass';lp.frequency.value=1600;lp.Q.value=.8;
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.05,t+.09);g.gain.setValueAtTime(.05,t+len-.18);g.gain.linearRampToValueAtTime(0,t+len);lp.connect(g);g.connect(master);
   for(const f of[311.1,370,415.3,493.9,622.3]){const o=ac.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(f*.94,t);o.frequency.exponentialRampToValueAtTime(f,t+.14);o.detune.value=(Math.random()-.5)*10;o.connect(lp);o.start(t);o.stop(t+len+.05)}
   t+=len+.22}}
  // a referee's whistle: a high note with a fast pea rattle (loudness, not pitch, so it never sounds like a siren)
- function whistle(n){if(!ac)return;for(let k=0;k<n;k++){const t=ac.currentTime+.05+k*.42,len=.32,o=ac.createOscillator(),r=ac.createOscillator(),rg=ac.createGain(),g=ac.createGain(),m=ac.createGain();
+ function whistle(n){if(hooks().onSound)hooks().onSound('whistle',n,performance.now());if(!ac)return;for(let k=0;k<n;k++){const t=ac.currentTime+.05+k*.42,len=.32,o=ac.createOscillator(),r=ac.createOscillator(),rg=ac.createGain(),g=ac.createGain(),m=ac.createGain();
   o.frequency.value=3100;r.frequency.value=42;rg.gain.value=.5;m.gain.value=.5;r.connect(rg);rg.connect(m.gain);
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.12,t+.015);g.gain.setValueAtTime(.12,t+len-.05);g.gain.linearRampToValueAtTime(0,t+len);
   o.connect(m);m.connect(g);g.connect(master);o.start(t);r.start(t);o.stop(t+len+.05);r.stop(t+len+.05)}}
@@ -233,10 +236,11 @@ function boot(R){
  // shows a line under the map (and in the video); speaks it when sound is on and no video is being made. Returns how long to hold the replay.
  function say(text,spoken){cap={text,t0:performance.now()};const el=$('cap');el.textContent=text;el.classList.remove('in');void el.offsetWidth;el.classList.add('in');
   const read=Math.min(3.6,Math.max(1.2,text.split(' ').length*.32));
+  if(hooks().onLine)hooks().onLine(spoken||text,performance.now());if(hooks().lineLength)return hooks().lineLength(spoken||text)+.4;
   if(soundOn&&canSpeak&&!rec){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(spoken||text);if(voice)u.voice=voice;u.rate=1.08;u.pitch=1.05;
    const free=()=>{if(hold>.25)hold=.25};u.onend=free;u.onerror=free;speechSynthesis.speak(u);return 7}// held until the line is spoken, 7 s at most
   return read}
- const sc=s=>s.join('–'),scSpoken=s=>s.join(' to ');
+ const sc=s=>s.join('–'),scSpoken=s=>[...s].sort((a,b)=>b-a).join(' to ');
  // which line fits this catch, from the most to the least remarkable
  function lineFor(c,i){const w=c.w,o=N===2?1-w:-1,prev=C[i-1],v={w:A[w],o:o>=0?A[o]:'',s:sc(score),n:score[w]};
   if(N===1)return[pick(i===0?LINES.first:LINES.solo),v,1];
@@ -358,7 +362,7 @@ function boot(R){
    const ok=navigator.canShare&&navigator.canShare({files:[file]});if(!ok)$('vsend').style.display='none';
    $('vsend').onclick=()=>navigator.share({files:[file],title:'Fishing replay, '+day}).catch(()=>{})};
   vbox.innerHTML='<p>Making the video. It plays through once in real time, so keep this screen on.</p>';
-  mr.start(1000);vloop();start()};
+  mr.start(1000);if(hooks().onRecordStart)hooks().onRecordStart(performance.now());vloop();start()};
 
  reset();$('clock').textContent=fmt(0);$('spd').textContent='Ready';
  new ResizeObserver(project).observe(ov);document.fonts&&document.fonts.ready.then(draw)}
