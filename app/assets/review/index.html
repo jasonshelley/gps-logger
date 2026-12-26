@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TV score review</title>
+<!--
+  The TV score review: a video game style look back at a session, its day, its
+  trip and its year, on a map that fills the screen (docs/tv-review.md).
+  Catch Log fills in the three @@ marks (app/lib/core/tv_review.dart) and shows
+  the page in a WebView; the same page is what it serves to a TV or laptop.
+  Laid out for 1920x1080 and scaled to fit. Old TV browsers may open it, so
+  keep to CSS and JavaScript from about 2020.
+-->
+<style>
+@font-face{font-family:Fredoka;src:url(data:font/ttf;base64,@@FONT@@) format('truetype');font-weight:300 700}
+:root{color-scheme:dark;--slate:#1E262B;--ink:#F8FAFC;--mute:#B9C7CC;--gold:#E3B23C;--char:#14191D;--cream:#F8F1D4;--p0:#7440B4;--p1:#2FA0D8}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0b1214;color:var(--ink);font:500 30px/1.25 Fredoka,system-ui,sans-serif;overflow:hidden}
+#wrap{position:fixed;left:0;top:0;width:100%;height:100%;overflow:hidden}
+#fit{position:absolute;left:0;top:0;transform-origin:0 0;width:1920px;height:1080px;background:#3FB6E8;user-select:none;-webkit-user-select:none}
+/* the map runs past the 16:9 frame, so a longer phone screen has no black sides */
+#gl{position:absolute;left:-400px;top:-200px;width:2720px;height:1480px;opacity:0;transition:opacity .6s}
+#gl.on{opacity:1}
+#map{position:absolute;left:0;top:0;width:1920px;height:1080px;display:block;overflow:visible}
+/* 5% safe area all round: many TVs still crop the edges */
+#top{position:absolute;left:96px;right:96px;top:50px;height:72px;display:flex;align-items:center;justify-content:space-between}
+#tabs{display:flex}
+#tabs button{font:600 32px Fredoka,sans-serif;color:var(--ink);background:rgba(20,25,29,.88);border:0;height:64px;padding:0 34px;cursor:pointer}
+#tabs button:first-child{border-radius:32px 0 0 32px}#tabs button:last-child{border-radius:0 32px 32px 0}
+#tabs button.on{background:var(--gold);color:var(--char)}
+#when{font-size:32px;background:rgba(20,25,29,.88);border-radius:32px;height:64px;line-height:64px;padding:0 32px}
+#scr{position:absolute;left:96px;top:0;width:1728px;height:1080px}
+#bot{position:absolute;left:96px;right:96px;bottom:48px;height:56px;display:flex;align-items:center;justify-content:space-between;font-size:26px}
+#bot>*{background:rgba(20,25,29,.88);border-radius:28px;height:52px;line-height:52px;padding:0 26px}
+#dots{display:flex;align-items:center}
+#dots i{width:16px;height:16px;border-radius:8px;background:rgba(248,250,252,.4);margin:0 7px;overflow:hidden;display:block}
+#dots i.on{width:64px;background:var(--gold)}
+#dots.auto i.on{background:rgba(227,178,60,.35)}
+#dots.auto i.on::after{content:'';display:block;height:16px;background:var(--gold);transform-origin:0 0;animation:fill var(--dur) linear both}
+@keyframes fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+kbd{font:600 24px Fredoka,sans-serif;color:var(--char);background:var(--cream);border-radius:8px;padding:2px 12px;margin:0 8px 0 22px}
+kbd:first-child{margin-left:0}
+h1{font:700 60px/1 Fredoka,sans-serif;margin:0}
+.out,.big{color:#fff;-webkit-text-stroke:14px var(--char);paint-order:stroke fill;font-weight:700}
+.big{position:absolute;left:0;right:0;top:142px;text-align:center;font-size:88px}
+.ttl{position:absolute;left:0;top:134px;background:rgba(20,25,29,.88);border-radius:26px;padding:16px 32px 20px}
+.ttl h1{font-size:54px}.ttl p{margin:8px 0 0;font-size:30px;line-height:1.1;color:var(--mute)}
+.board{background:rgba(30,38,43,.95);border:4px solid var(--gold);border-radius:28px}
+.up{animation:up .5s cubic-bezier(.2,1.3,.4,1) both}
+@keyframes up{from{opacity:0;transform:translateY(50px)}}
+.pop{animation:pop .5s cubic-bezier(.3,1.7,.5,1) both}
+@keyframes pop{from{opacity:0;transform:scale(.3)}}
+/* the logger's catch badge */
+.bdg{position:absolute;bottom:130px;width:340px;height:380px}
+.bdg.w0{left:0}.bdg.w1{right:0}
+.disc{position:absolute;left:20px;top:0;width:300px;height:300px;border-radius:50%;border:19px solid var(--gold);box-shadow:0 0 0 8px var(--char);display:flex;align-items:center;justify-content:center;font-size:176px;line-height:1}
+.w0 .disc,.b0{background:var(--p0)}.w1 .disc,.b1{background:var(--p1)}
+.plate{position:absolute;left:50px;top:266px;width:240px;height:80px;border-radius:18px;background:var(--cream);border:7px solid var(--char);color:var(--char);font:700 50px/63px Fredoka,sans-serif;text-align:center}
+.lose .disc{filter:saturate(.8) brightness(.85)}
+.rays{position:absolute;left:-110px;top:-130px;width:560px;height:560px;animation:spin 40s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.crown{position:absolute;left:105px;top:-84px;width:130px;animation-delay:1.7s}
+.facts{position:absolute;left:350px;right:350px;bottom:134px;display:flex;justify-content:center}
+.facts span{background:rgba(20,25,29,.88);border-radius:26px;padding:10px 26px 12px;margin:0 8px;font-size:34px;font-weight:600;white-space:nowrap}
+/* panels */
+.right{position:absolute;right:0;top:134px;width:860px;height:812px;padding:22px 34px}
+.side{position:absolute;right:0;top:134px;width:480px;padding:18px 28px 10px}
+.side h2{font:600 40px/1.2 Fredoka,sans-serif;margin:0 0 8px}
+.low{position:absolute;left:0;bottom:126px;width:1728px;height:316px}
+.nms{display:flex;justify-content:space-between;height:86px}
+.nms.r{justify-content:flex-end}.nms.r .tag{width:150px;margin-left:16px;font-size:38px}
+.tag{font:700 44px/68px Fredoka,sans-serif;width:230px;height:68px;text-align:center;border-radius:16px;color:#fff}
+.t1{display:flex;align-items:baseline;height:52px}
+.t1 b{width:190px;font:700 46px/52px Fredoka,sans-serif;color:var(--mute);white-space:nowrap}.t1 b:last-child{text-align:right}.t1 b.win{color:#fff}
+.t1 span{flex:1;text-align:center;font-size:33px;white-space:nowrap}
+.split{display:flex;height:18px;border-radius:9px;overflow:hidden;animation:grow .7s cubic-bezier(.2,.8,.3,1) both}
+.split i{display:block;border-right:5px solid var(--slate)}.split i:last-child{border:0}.split i.dim{opacity:.45}
+@keyframes grow{from{transform:scaleX(0)}}
+.dr{display:flex;align-items:center;border-top:2px solid rgba(248,250,252,.16);font-size:34px}
+.dr .nm{flex:1;overflow:hidden;text-overflow:ellipsis;color:var(--cream);white-space:nowrap}
+.s{width:64px;text-align:center;border-radius:14px;font-weight:700;margin-left:10px;line-height:1.3;font-size:36px}
+.s.z{color:var(--mute)}
+.days{display:flex;height:760px}
+.day{flex:1;margin-right:18px;display:flex;flex-direction:column}.day:last-child{margin-right:0}
+.day h2{font:600 34px/1 Fredoka,sans-serif;margin:4px 0 16px;text-align:center}
+.ses{flex:1;margin-bottom:18px;border-radius:22px;background:#2A353B;border:4px solid rgba(248,250,252,.16);color:var(--ink);font:500 30px/1.2 Fredoka,sans-serif;padding:18px 10px;cursor:pointer;display:flex;flex-direction:column;justify-content:space-around;align-items:center}
+.ses.empty{background:none;border-style:dashed;cursor:default}
+.ses.sel{border-color:var(--gold);box-shadow:0 0 0 8px var(--gold)}
+.days.many .ses{font-size:22px;padding:8px 4px;margin-bottom:10px;border-radius:14px}.days.many .ses .sc b{font-size:42px}.days.many .day{margin-right:10px}.days.many .day h2{font-size:28px;margin-bottom:8px}.days.many .tot .s{width:46px;font-size:26px;margin-left:4px}
+.ses small{font-size:24px;color:var(--mute)}.days.many .ses small{display:none}
+.ses .sc{display:flex;align-self:stretch}
+.ses .sc b{flex:1;font:700 68px/1.25 Fredoka,sans-serif;text-align:center;border-radius:16px;color:var(--mute)}
+.ses .sc b.b0,.ses .sc b.b1{color:#fff}
+.tot{display:flex;justify-content:center;height:52px}.tot .s:first-child{margin-left:0}
+.line{animation:draw 3.2s linear both;stroke-dasharray:1;stroke-dashoffset:0}
+@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+svg text{font-family:Fredoka,sans-serif}
+.aw{display:flex;align-items:center;height:130px;border-top:2px solid rgba(248,250,252,.14)}
+.aw svg{width:98px;height:98px;margin-right:22px;flex:none}
+.aw .tx{flex:1}.aw .tx b{display:block;font-size:40px;font-weight:600;line-height:1.1}.aw .tx span{color:var(--mute);font-size:28px}
+.aw .x{width:150px;margin-left:16px;text-align:center;font:700 60px/1 Fredoka,sans-serif}.aw .x.no{color:var(--mute);opacity:.5}
+#bot>*{white-space:nowrap}#cr{font-size:22px}
+/* a fish, while the boat drives */
+#ban{position:absolute;left:0;right:0;top:300px;text-align:center;pointer-events:none}
+#ban span{display:inline-block;font:700 84px/1 Fredoka,sans-serif;color:#fff;border:8px solid var(--gold);border-radius:34px;padding:22px 56px 28px;animation:ban 2.4s both}
+@keyframes ban{0%{opacity:0;transform:scale(.4)}12%{opacity:1;transform:scale(1.08)}18%,82%{opacity:1;transform:none}100%{opacity:0;transform:scale(.95)}}
+#ban .vs{background:rgba(20,25,29,.92);animation-duration:3s}#ban .vs i{font-style:normal;border-radius:22px;padding:4px 30px 12px}
+/* a photo, when the boat reaches the time it was taken */
+#pic{position:absolute;left:0;top:0}
+#pic figure{position:absolute;margin:0;border:10px solid var(--gold);border-radius:30px;overflow:hidden;background:var(--char);animation:pic .6s cubic-bezier(.2,.9,.3,1) both}
+#pic img{display:block;width:100%;height:100%;object-fit:cover}
+#pic figcaption{position:absolute;left:24px;bottom:22px;background:rgba(20,25,29,.88);border-radius:22px;padding:8px 24px 12px;font:600 40px/1 Fredoka,sans-serif}
+@keyframes pic{from{opacity:.3;transform:scale(.05)}}
+#dots.wait i.on::after{animation-play-state:paused}
+.clk{position:absolute;right:0;top:134px;background:rgba(20,25,29,.88);border-radius:26px;padding:16px 32px 20px;font:700 54px/1 Fredoka,sans-serif}
+/* phone held upright: buttons under the picture */
+#msg{position:absolute;left:0;right:0;top:44%;text-align:center;font-size:44px;font-weight:600}
+#pad{display:none;position:absolute;left:0;right:0;padding:16px;font-size:16px}
+#pad div{display:flex;margin-bottom:10px}
+#pad button{flex:1;min-height:52px;margin:0 4px;font:600 17px Fredoka,sans-serif;color:var(--ink);background:var(--slate);border:2px solid var(--gold);border-radius:12px}
+#pad p{color:var(--mute);margin:8px 4px}
+.tall #pad{display:block}
+button:focus{outline:none}button:focus-visible{outline:6px solid #fff;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<div id="wrap"><div id="fit"><div id="gl"></div><svg id="map" viewBox="0 0 1920 1080"><g id="cam"><g id="ground"></g><g id="lay"></g></g></svg>
+<div id="top"><div id="tabs"></div><div id="when"></div></div>
+<div id="scr"></div>
+<div id="bot"><div id="help"></div><div id="dots"></div><div id="cr"></div></div></div></div>
+<div id="pad"><div><button id="pPrev">Back</button><button id="pNext">Next</button></div><div><button id="pAuto">Play all</button><button id="pSnd">Sound on</button><button id="pFull">Full screen</button></div><p>Turn the phone sideways to fill the screen. Swipe or tap to move, and tap a tab to change level.</p></div>
+<script>
+{
+// ---------------------------------------------------------------- the data
+// From Catch Log (app/lib/core/tv_review.dart says what each part is). Only what the logger records:
+// where the boat was, when, and who pressed the button. Everything else on screen is worked out here.
+const DATA=@@DATA@@;
+const G=@@GROUND@@;                                        // the built-in maps and place names (tools/make_review_ground.py)
+const A=DATA?DATA.anglers:['',''],UNIT_M=4;                // map units are about 4 m
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mercX=lon=>(lon+180)/360,mercY=lat=>(1-Math.log(Math.tan(Math.PI/4+lat*Math.PI/360))/Math.PI)/2;
+const inside=(lon,lat,b)=>lon>b[0]&&lon<b[2]&&lat>b[1]&&lat<b[3];
+// A world is an origin and a scale on the Web Mercator square; ground is the built-in shapes drawn under it, if any.
+function worldFor(pts,metres,layers){const L=layers.find(l=>pts.every(p=>inside(p[0],p[1],l.box)));if(L)return{ox:L.ox,oy:L.oy,k:L.k,ground:L};
+ const p=pts[0]||[151,-34];return{ox:mercX(p[0]),oy:mercY(p[1]),k:40075016.686*Math.cos(p[1]*Math.PI/180)/metres,ground:null}}
+const put=(w,lon,lat)=>[(mercX(lon)-w.ox)*w.k,(mercY(lat)-w.oy)*w.k];
+
+// ---------------------------------------------------------------- working it out
+// Drifts from the boat's speed, the same way as the replay page (web/replay/index.html).
+const DRIFT_KMH=6,MIN_DRIFT_S=180,GAP_S=300;
+const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const partOf=h=>h<4?'Night':h<11?'Morning':h<14?'Midday':h<17?'Afternoon':h<21?'Evening':'Night';// as the app names trips
+const unpack=s=>{const P=[];let t=0,la=0,lo=0;for(let i=0;i+2<s.pts.length;i+=3){t+=s.pts[i];la+=s.pts[i+1];lo+=s.pts[i+2];P.push({s:t,lat:la/1e5,lon:lo/1e5})}return P};
+const RAW=DATA?DATA.sessions.map(unpack):[];
+const WORLD=worldFor(RAW.reduce((a,P)=>a.concat(P.map(p=>[p.lon,p.lat])),[]),UNIT_M,[G.inlet]);
+function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
+ const at0=new Date((s.start+s.off*60)*1000),m0=at0.getUTCHours()*60+at0.getUTCMinutes()+at0.getUTCSeconds()/60;// minutes into the first day, local
+ P.forEach(p=>{const q=put(WORLD,p.lon,p.lat);p.x=q[0];p.y=q[1];p.t=m0+p.s/60});
+ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)*UNIT_M;
+ const T=[];s.catches.forEach((v,q)=>{if(q%2)T.push((T.length?T[T.length-1]:0)+v)});
+ let lo=0,hi=0;for(let k=0;k<n;k++){while(P[lo].s<P[k].s-60)lo++;while(hi<n-1&&P[hi+1].s<=P[k].s+60)hi++;const dt=P[hi].s-P[lo].s;
+  P[k].m=k>0&&P[k].s-P[k-1].s>GAP_S?'g':(dt>0?dist(P[lo],P[hi])/dt*3.6:0)>DRIFT_KMH?'m':'d'}
+ for(let k=0;k<n;){if(P[k].m!=='d'){k++;continue}let j=k;while(j+1<n&&P[j+1].m==='d')j++;
+  // sitting still at the ramp isn't a drift, unless there was a fish
+  const far=P.slice(k,j+1).reduce((m,p)=>Math.max(m,dist(p,P[k])),0),fish=T.some(t=>t>=P[k].s&&t<=P[j].s);
+  if(P[j].s-P[k].s>=MIN_DRIFT_S&&(far>=60||fish))D.push({n:D.length,s:i,i0:k,i1:j,t0:P[k].t,t1:P[j].t,a:[P[k].x,P[k].y],b:[P[j].x,P[j].y],sc:[0,0]});else for(let q=k;q<=j;q++)P[q].m='m';k=j+1}
+ let ct=0;for(let q=0;q+1<s.catches.length;q+=2){ct+=s.catches[q+1];const c={w:s.catches[q],t:m0+ct/60,s:i,d:-1,i:0};
+  const p=along(P,c.t);c.i=p.i;c.x=p.x;c.y=p.y;let bd=10;D.forEach((d,z)=>{const g=c.t<d.t0?d.t0-c.t:c.t>d.t1?c.t-d.t1:0;if(g<=bd){bd=g;c.d=z}});
+  if(c.d>=0)D[c.d].sc[c.w]++;C.push(c)}
+ const t1=Math.max(n?P[n-1].t:m0,...C.map(c=>c.t)),h=at0.getUTCHours(),y=at0.getUTCFullYear(),wd=DAYS[at0.getUTCDay()];
+ return{i,P,D,C,F:shots(s.photos||[],m0,t1),t0:m0,t1,km:s.km,mins:s.water?s.water/60:t1-m0,sc:[0,1].map(w=>C.filter(c=>c.w===w).length),
+  day:at0.toISOString().slice(0,10),date:at0,name:wd,part:partOf(h),dayLong:`${wd} ${at0.getUTCDate()} ${MONTHS[at0.getUTCMonth()]}`+(y===DATA.now?'':' '+y),
+  when:wd.slice(0,3)+(h<12?' am':' pm')}}
+// Photos in the order taken, those within 90 seconds of each other as one stop of four at most. A photo goes
+// by the time it was taken, never by its own location, which can be far out.
+function shots(l,m0,t1){const F=[];l.forEach(([sec,url])=>{const at=m0+sec/60,f=F[F.length-1];if(f&&at-f.at<=1.5)f.l.push({at,url});else F.push({at,t:Math.max(m0,Math.min(t1,at)),l:[{at,url}]})});
+ F.forEach(f=>{const n=f.l.length;if(n>4)f.l=[0,1,2,3].map(k=>f.l[Math.round(k*(n-1)/3)])});return F}
+// where the boat was at a time (minutes), between the two points either side
+function along(P,t){if(!P.length)return{i:0,x:0,y:0};let lo=0,hi=P.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(P[m].t<=t)lo=m;else hi=m-1}
+ const a=P[lo],b=P[Math.min(P.length-1,lo+1)],u=b.t>a.t?Math.max(0,Math.min(1,(t-a.t)/(b.t-a.t))):0;return{i:lo,x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,m:b.m}}
+const S=DATA?DATA.sessions.map(build):[];
+const top=s=>s[0]===s[1]?-1:s[0]>s[1]?0:1;
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1]];
+function sum(list){const r={list,sc:[0,0],won:[0,0],drifts:[0,0],best:[0,0],run:[0,0],wait:[0,0],front:[0,0],first:[0,0],hot:[0,0],expl:[0,0],skunk:[0,0],flips:0,mins:0,km:0,ds:[],cs:[]};
+ list.forEach(s=>{r.sc=add(r.sc,s.sc);r.mins+=s.mins;r.km+=s.km;r.ds.push(...s.D);r.cs.push(...s.C);
+  const w=top(s.sc);if(w>=0)r.won[w]++;if(s.C[0])r.first[s.C[0].w]++;
+  s.D.forEach(d=>{const q=top(d.sc);if(q>=0)r.drifts[q]++;[0,1].forEach(k=>{r.best[k]=Math.max(r.best[k],d.sc[k]);if(d.sc[k]>=3)r.hot[k]++})});
+  let run=0,who=-1,sc=[0,0],lt=s.t0,led=-1;s.C.forEach(c=>{if(c.w===who)run++;else{who=c.w;run=1}r.run[who]=Math.max(r.run[who],run);
+   const l=top(sc);if(l>=0)r.front[l]+=c.t-lt;lt=c.t;sc[c.w]++;const n=top(sc);if(n>=0){if(led>=0&&n!==led)r.flips++;led=n}});
+  const l=top(sc);if(l>=0)r.front[l]+=s.t1-lt;
+  [0,1].forEach(k=>{const mine=s.C.filter(c=>c.w===k),ts=[s.t0,...mine.map(c=>c.t),s.t1];for(let i=1;i<ts.length;i++)r.wait[k]=Math.max(r.wait[k],ts[i]-ts[i-1]);
+   if(!mine.length)r.skunk[k]++;
+   const sp=[];mine.forEach(c=>{if(sp.every(q=>Math.hypot(q.x-c.x,q.y-c.y)*UNIT_M>=500))sp.push(c)});if(sp.length>=3)r.expl[k]++})});
+ return r}
+const hm=m=>{m=Math.round(m/5)*5;return m<60?m+'m':Math.floor(m/60)+'h'+(m%60?' '+m%60+'m':'')};// to 5 minutes: a press is often late
+const clock=t=>{let h=Math.floor(t/60)%24,m=Math.floor(t%60);return(h%12||12)+':'+String(m).padStart(2,'0')+(h<12?' am':' pm')};
+const days=[...new Set(S.map(s=>s.day))];
+const plural=(n,w)=>n+' '+w+(n===1||w==='fish'?'':'s');
+function headline(r,what){const w=top(r.sc),gap=Math.abs(r.sc[0]-r.sc[1]);if(!r.cs.length)return'No fish this time';if(w<0)return'It\u2019s a draw';
+ const last=r.ds[r.ds.length-1];if(last&&last.sc[w]){const before=[r.sc[0]-last.sc[0],r.sc[1]-last.sc[1]];if(before[0]+before[1]&&top(before)!==w)return A[w]+' steals '+what+' on the last drift'}
+ return A[w]+(gap>=4?' runs away with ':' takes ')+what}
+
+// ---------------------------------------------------------------- the map: the whole screen, on every screen
+const $=i=>document.getElementById(i);
+const LAND={fill:'#9BD770',wood:'#6FBF4A',wet:'#8CCB8A',sand:'#F6DE8D'};
+// the built-in shapes, in the replay map's cartoon colours. Past their edges it's sea.
+const shapes=(m,w)=>`<path d="M-90000,-90000H90000V90000H-90000Z" fill="${m.wood?LAND.wood:LAND.fill}"/>${['wood','wet','sand'].map(k=>m[k]?`<path d="${m[k]}" fill="${LAND[k]}"/>`:'').join('')}<path d="${m.water}" fill="#3FB6E8" stroke="#F8F4E3" stroke-width="${w*2.6}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="${m.water}" fill="#3FB6E8" stroke="#1B4F72" stroke-width="${w}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+const PAINT=['#7440B4','#0B5FA5'];      // on the water, light blue needs to be darker
+let cam={k:1,x:0,y:0},view=null,world=null,camRaf=0,gl=null;
+// Which map lies under the marks: the shapes built in, or OpenFreeMap's tiles when we're somewhere else.
+function setGround(w){if(w===world)return;world=w;view=null;const g=w.ground;$('ground').innerHTML=!g?'':shapes(g,6);$('gl').className=g?'':gl?'on':'';if(!g)tiles()}
+function paint(){$('cam').setAttribute('transform',`translate(${view.x},${view.y}) scale(${view.k})`);
+ if(gl&&!world.ground){const x=((960-view.x)/view.k)/world.k+world.ox,y=((540-view.y)/view.k)/world.k+world.oy;
+  gl.jumpTo({center:[x*360-180,Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI],zoom:Math.log2(view.k*world.k/512)})}}
+function tiles(){if(gl){paintSoon();return}if(tiles.asked)return;tiles.asked=1;
+ const css=document.createElement('link');css.rel='stylesheet';css.href='https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css';document.head.appendChild(css);
+ const js=document.createElement('script');js.src='https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js';
+ js.onload=()=>{try{gl=new maplibregl.Map({container:'gl',style:TILE_STYLE,interactive:false,attributionControl:false,center:[150,-36],zoom:5,fadeDuration:0,pixelRatio:1});gl.on('error',()=>{});gl.on('load',()=>{if(!world.ground)$('gl').className='on'});paintSoon()}catch(e){gl=null}};
+ document.head.appendChild(js)}
+const paintSoon=()=>{if(view)paint()};
+// the replay page's cartoon map (web/replay/index.html, MAP_STYLE)
+const TILE_STYLE={version:8,sources:{omt:{type:'vector',url:'https://tiles.openfreemap.org/planet'}},layers:[
+ {id:'land',type:'background',paint:{'background-color':LAND.fill}},
+ ...[['sand',LAND.sand],['wood',LAND.wood],['wetland',LAND.wet]].map(([c,f])=>({id:c,type:'fill',source:'omt','source-layer':'landcover',filter:['==',['get','class'],c],paint:{'fill-color':f}})),
+ {id:'shore',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#F8F4E3','line-width':['interpolate',['linear'],['zoom'],8,2,14,9],'line-blur':1}},
+ {id:'water',type:'fill',source:'omt','source-layer':'water',paint:{'fill-color':'#3FB6E8'}},
+ {id:'outline',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#1B4F72','line-width':['interpolate',['linear'],['zoom'],8,1,14,3]}},
+ {id:'river',type:'line',source:'omt','source-layer':'waterway',paint:{'line-color':'#3FB6E8','line-width':['interpolate',['linear'],['zoom'],8,1,14,4]}}]};
+// put the map rectangle b=[x0,y0,x1,y1] in the middle of the screen rectangle s, gliding there from the last view
+function aim(b,s){const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1]));cam={k,x:(s[0]+s[2])/2-(b[0]+b[2])/2*k,y:(s[1]+s[3])/2-(b[1]+b[3])/2*k};cancelAnimationFrame(camRaf);
+ if(!view||calm){view={...cam};paint();return}
+ // the middle of the screen moves in a straight line on the map while the scale eases
+ const from=view,to=cam,mid=v=>[(960-v.x)/v.k,(540-v.y)/v.k],a=mid(from),z=mid(to);let t0=0;
+ const go=ts=>{if(!t0)t0=ts;const f=Math.min(1,(ts-t0)/1000),e=f<.5?4*f*f*f:1-Math.pow(2-2*f,3)/2,k=from.k*Math.pow(to.k/from.k,e),x=a[0]+(z[0]-a[0])*e,y=a[1]+(z[1]-a[1])*e;view={k,x:960-x*k,y:540-y*k};paint();if(f<1)camRaf=requestAnimationFrame(go)};
+ camRaf=requestAnimationFrame(go)}
+const px=n=>n/cam.k;                                        // a size on screen, in map units
+function box(r){const all=r.list.reduce((a,s)=>a.concat(s.P),[]),P=all.length?all:[{x:0,y:0}],lo=k=>P.reduce((m,p)=>Math.min(m,p[k]),1/0),hi=k=>P.reduce((m,p)=>Math.max(m,p[k]),-1/0);return grow([lo('x'),lo('y'),hi('x'),hi('y')],150,120)}
+// at least w by h units, with a little room around
+function grow(b,w,h){const dx=Math.max(25,(w-b[2]+b[0])/2),dy=Math.max(25,(h-b[3]+b[1])/2);return[b[0]-dx,b[1]-dy,b[2]+dx,b[3]+dy]}
+// a path through the points, lifted where the logger was off
+const line=a=>a.map((p,i)=>(i&&p.m!=='g'?'L':'M')+p.x.toFixed(1)+','+p.y.toFixed(1)).join('');
+const AREA={hero:[430,250,1490,900],right:[70,150,900,960],wide:[90,150,1300,960],low:[96,150,1824,610]};
+const popAt=(x,y,d)=>`class="pop" style="animation-delay:${d.toFixed(2)}s;transform-origin:${x}px ${y}px"`;
+// where the session began
+const START=s=>s.P.length?rampAt(s.P[0]):'';
+const rampAt=RAMP=>`<circle cx="${RAMP.x}" cy="${RAMP.y}" r="${px(11)}" fill="#fff" stroke="#14191D" stroke-width="${px(5)}"/>`;
+// o: route (draw the motoring lines), glow, dots, nums (list of drifts to number), only (one session lit), dur (seconds to draw in)
+function marks(r,o){const all=r.list.reduce((a,s)=>a+s.P.length,0);let k=0;const dur=o.dur===undefined?5:o.dur,times=o.times;let ci=0;
+ let under='',mid='',overl='';
+ r.list.forEach(s=>{const t0=k/all*dur,d=s.P.length/all*dur;k+=s.P.length;const at=i=>t0+i/s.P.length*d,off=o.only!==undefined&&o.only!==s.i;const op=off?.12:1;
+  if(o.route)under+=`<path d="${line(s.P)}" fill="none" stroke="#fff" stroke-width="${px(o.route)}" opacity="${off?.1:.8}" stroke-linejoin="round" ${dur?`pathLength="1" class="line" style="animation-duration:${d}s;animation-delay:${t0}s"`:''}/>`;
+  s.D.forEach((q,i)=>{const w=top(q.sc),n=q.sc[0]+q.sc[1],seg=s.P.slice(q.i0,q.i1+1);if(o.nodrift)return;
+   mid+=`<g opacity="${op}"><g ${popAt(q.b[0],q.b[1],at(q.i1))}><path d="${line(seg)}" fill="none" stroke="#fff" stroke-width="${px(n?22:0)}" stroke-linecap="round" stroke-linejoin="round"/><path d="${line(seg)}" fill="none" stroke="${n?w<0?'#53656E':PAINT[w]:'#fff'}" stroke-width="${px(n?14:6)}" stroke-linecap="round" stroke-linejoin="round"/></g></g>`});
+  if(o.dots)s.C.forEach(c=>{const d2=times?times(ci++):at(c.i);mid+=`<g opacity="${op}"><g ${popAt(c.x,c.y,d2)}><circle cx="${c.x}" cy="${c.y}" r="${px(34)}" fill="${PAINT[c.w]}" opacity=".3"/><circle cx="${c.x}" cy="${c.y}" r="${px(11)}" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="${px(4)}"/></g></g>`})});
+ const taken=[];(o.nums||[]).forEach((q,i)=>{const s=S[q.s],w=top(q.sc),h0=Math.atan2(q.b[0]-q.a[0],q.a[1]-q.b[1]),mx=(q.a[0]+q.b[0])/2,my=(q.a[1]+q.b[1])/2;
+  // beside its drift, moved round and out until it covers no other number
+  let x,y;for(let n=0;n<36;n++){const h=h0+n*.7,d=px(54+Math.floor(n/9)*40);x=mx+Math.cos(h)*d;y=my+Math.sin(h)*d;if(taken.every(t=>Math.hypot(t[0]-x,t[1]-y)>px(70)))break}taken.push([x,y]);
+  overl+=`<g ${popAt(x,y,o.numAt!==undefined?o.numAt+i*.3:q.i1/s.P.length*dur)}>${o.medal?`<g transform="translate(${x},${y}) scale(${px(.86)}) translate(-50,-51)">${medalG('fire')}</g>`:`<circle cx="${x}" cy="${y}" r="${px(29)}" fill="#F8F1D4" stroke="${w<0?'#53656E':PAINT[w]}" stroke-width="${px(8)}"/><text x="${x}" y="${y+px(12)}" text-anchor="middle" font-size="${px(35)}" font-weight="700" fill="#14191D">${o.rank?i+1:q.n+1}</text>`}</g>`});
+ $('lay').innerHTML=under+mid+(r.list.length?START(r.list[r.list.length-1]):'')+overl}
+// season: a flag for each place fished, moved about until none covers another, the title or the badges
+function flags(q,hero){const taken=hero?[[0,0,1920,270],[60,520,470,960],[1450,450,1860,960],[440,880,1480,960]]:[[0,0,800,290],[1500,0,1920,130],[90,610,1830,1080]];const hit=(a,b)=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
+ const scr=p=>[p.x*cam.k+cam.x,p.y*cam.k+cam.y];q.places.forEach(p=>{const[x,y]=scr(p);taken.push([x-16,y-16,x+16,y+16])});
+ $('lay').innerHTML=[...q.places].sort((a,b)=>b.n-a.n).map((p,i)=>{const w=top(p.sc),[X,Y]=scr(p),W=Math.max(250,p.name.length*20+56),H=126;let at=null;
+  for(const r of[130,190,250,320,400]){for(const a of[-90,-60,-120,-30,-150,0,180,60,120,90]){const cx=X+Math.cos(a*Math.PI/180)*(r+(W-H)/2*Math.abs(Math.cos(a*Math.PI/180))),cy=Y+Math.sin(a*Math.PI/180)*r,b=[cx-W/2-8,cy-H/2-8,cx+W/2+8,cy+H/2+8];
+   if(b[0]>20&&b[2]<1900&&b[1]>20&&b[3]<1060&&!taken.some(t=>hit(b,t))){at=[cx,cy];taken.push(b);break}}if(at)break}
+  const dot=`<circle cx="${p.x}" cy="${p.y}" r="${px(13)}" fill="${w<0?'#53656E':PAINT[w]}" stroke="#fff" stroke-width="${px(5)}"/>`;if(!at)return`<g ${popAt(p.x,p.y,.3)}>${dot}</g>`;
+  const x=(at[0]-cam.x)/cam.k,y=(at[1]-cam.y)/cam.k;
+  return`<g ${popAt(p.x,p.y,.3+i*.3)}><path d="M${p.x},${p.y}L${x},${y}" stroke="#14191D" stroke-width="${px(6)}"/>${dot}<g transform="translate(${x},${y}) scale(${px(1)}) translate(${-W/2},${-H/2})"><rect width="${W}" height="${H}" rx="22" fill="#1E262B" stroke="#E3B23C" stroke-width="4"/><text x="${W/2}" y="44" text-anchor="middle" font-size="34" font-weight="600" fill="#F8FAFC">${esc(p.name)}</text>${[0,1].map(k=>`<rect x="${W/2+(k?6:-96)}" y="60" width="90" height="50" rx="12" fill="${k?'#2FA0D8':'#7440B4'}" opacity="${w===1-k?.45:1}"/><text x="${W/2+(k?51:-51)}" y="98" text-anchor="middle" font-size="38" font-weight="700" fill="#fff">${p.sc[k]}</text>`).join('')}</g></g>`}).join('')}
+
+// ---------------------------------------------------------------- pieces on top of the map
+const delay=s=>`style="animation-delay:${s}s"`;
+const RAYS=`<svg class="rays" viewBox="-100 -100 200 200">${Array.from({length:12},(_,i)=>`<path d="M0,0L-9,-98L9,-98Z" fill="#FFE98A" opacity=".75" transform="rotate(${i*30})"/>`).join('')}</svg>`;
+const CROWN=`<svg class="crown pop" viewBox="0 0 90 60"><path d="M8,54L3,14L26,32L45,5L64,32L87,14L82,54Z" fill="#FFD04A" stroke="#14191D" stroke-width="5" stroke-linejoin="round"/><circle cx="45" cy="42" r="5" fill="#E9573F"/></svg>`;
+// a long name gets smaller letters: n of them fit at the size given
+const fit=(s,n,size)=>s.length>n?`style="font-size:${Math.floor(size*n/s.length)}px"`:'';
+const badge=(w,n,win)=>`<div class="bdg w${w} ${win===w||win<0?'':'lose'}">${win===w?`<div class="pop" style="animation-delay:1.5s">${RAYS}</div>`:''}<div class="up" ${delay(.15+w*.15)}><div class="disc"><span class="out" data-n="${n}">0</span></div><div class="plate" ${fit(A[w],8,50)}>${esc(A[w])}</div></div>${win===w?CROWN:''}</div>`;
+const duel=(r,title,facts)=>`<h1 class="big up">${esc(title)}</h1>${badge(0,r.sc[0],top(r.sc))}${badge(1,r.sc[1],top(r.sc))}<div class="facts up" ${delay(.6)}>${facts.map(f=>`<span>${esc(f)}</span>`).join('')}</div>`;
+const head=(t,s)=>`<div class="ttl up"><h1>${esc(t)}</h1>${s?`<p>${s}</p>`:''}</div>`;
+const names=`<div class="nms"><div class="tag b0" ${fit(A[0],9,44)}>${esc(A[0])}</div><div class="tag b1" ${fit(A[1],9,44)}>${esc(A[1])}</div></div>`;
+function tape(rows){const h=Math.floor(664/rows.length);return`<div class="board right">${names}${rows.map(([lb,v,f,low],i)=>{const t=top(v),win=t<0?-1:low?1-t:t,fmt=f||(x=>x),tot=v[0]+v[1],p=tot?v[0]/tot*100:50;
+ return`<div class="tr" style="height:${h}px"><div class="t1"><b class="${win===1?'':'win'}">${fmt(v[0])}</b><span>${lb}</span><b class="${win===0?'':'win'}">${fmt(v[1])}</b></div><div class="split" style="animation-delay:${.2+i*.15}s"><i class="b0 ${win===1?'dim':''}" style="width:${p}%"></i><i class="b1 ${win===0?'dim':''}" style="width:${100-p}%"></i></div></div>`}).join('')}</div>`}
+const rate=r=>[0,1].map(k=>r.sc[k]/(r.mins/60)),f1=x=>x.toFixed(1);
+const rowsS=r=>[['Fish',r.sc],['Fish an hour',rate(r),f1],['Drifts won',r.drifts],['Most on one drift',r.best],['Most in a row',r.run],['Time in front',r.front,hm],['Longest wait for a fish',r.wait,hm,1]];
+const rowsM=r=>[['Fish',r.sc],['Sessions won',r.won],['Drifts won',r.drifts],['Most on one drift',r.best],['Most in a row',r.run],['First fish of the session',r.first],['Time in front, by session',r.front,hm],['Longest wait for a fish',r.wait,hm,1]];
+const score2=sc=>{const w=top(sc);return[0,1].map(k=>`<span class="s ${w===k?'b'+k:'z'}">${sc[k]}</span>`).join('')};
+const driftList=(t,all,label)=>{const ds=all.slice(0,14),h=Math.min(100,Math.floor(690/Math.max(1,ds.length)));return`<div class="board side"><h2>${t}</h2>${ds.map((d,i)=>`<div class="dr up" style="height:${h}px;animation-delay:${.2+i*.08}s"><span class="nm">${label(d,i)}</span>${score2(d.sc)}</div>`).join('')}</div>`};
+// The boat drive: the whole session at one steady pace, motoring and drifting alike (Jason, 2026-12-26:
+// "much slower... no speed up for the motoring. That builds tension"), with the score lines growing under it.
+const DRIVE_X=60;                                           // an hour on the water takes a minute
+const FISH_S=2,PHOTO_S=4,INTRO_S=3;                         // and the clock stops this long for each fish, each photo and the start
+const RW=1728,RH=316;
+const offMins=s=>s.P.reduce((a,p,i)=>p.m==='g'?a+p.t-s.P[i-1].t:a,0);// the logger was off: skipped
+const driveSecs=s=>INTRO_S+(s.t1-s.t0-offMins(s))*60/DRIVE_X+s.C.length*FISH_S+s.F.reduce((a,f)=>a+f.l.length,0)*PHOTO_S;
+// What the camera looks at, and from when: each drift of six minutes or more close up, and each run between them whole.
+function views(s){const P=s.P;if(!P.length)return[];const cut=[];let t=s.t0;s.D.filter(d=>d.t1-d.t0>=6).forEach(d=>{if(d.t0-t>=4)cut.push([t,d.t0]);cut.push([d.t0-t>=4?d.t0:t,d.t1]);t=d.t1});
+ if(s.t1-t>=4||!cut.length)cut.push([t,s.t1]);
+ return cut.map(([a,z])=>{const p=P.filter(p=>p.t>=a-1&&p.t<=z+1),q=p.length?p:[along(P,a)],lo=k=>q.reduce((m,v)=>Math.min(m,v[k]),1/0),hi=k=>q.reduce((m,v)=>Math.max(m,v[k]),-1/0);return{t:a,b:grow([lo('x'),lo('y'),hi('x'),hi('y')],300,80)}})}
+function race(s){const L=64,R=130,B=52,mx=Math.max(...s.sc,3),span=Math.max(1,s.t1-s.t0),X=t=>L+(t-s.t0)/span*(RW-L-R),Y=n=>RH-B-n/mx*(RH-B-70);let g='';for(let n=0;n<=mx;n+=Math.ceil(mx/4))g+=`<line x1="${L}" x2="${RW-R}" y1="${Y(n)}" y2="${Y(n)}" stroke="#fff" opacity=".12" stroke-width="2"/><text x="${L-18}" y="${Y(n)+10}" text-anchor="end" font-size="28" fill="#B9C7CC">${n}</text>`;
+ const hour=[],every=span>540?120:60;for(let t=Math.ceil(s.t0/every)*every;t<s.t1;t+=every)hour.push(t);
+ return{X,Y,h:`<svg class="low board" viewBox="0 0 ${RW} ${RH}" width="${RW}" height="${RH}">${s.D.map((d,i)=>{const w=X(d.t1)-X(d.t0);return`<rect x="${X(d.t0)}" y="16" width="${w}" height="${RH-B-16}" fill="#3FB6E8" opacity=".14" rx="${Math.min(10,w/2)}"/>${w<34?'':`<text x="${(X(d.t0)+X(d.t1))/2}" y="46" text-anchor="middle" font-size="26" fill="#B9C7CC">${w<110?i+1:'Drift '+(i+1)}</text>`}`}).join('')}${g}${hour.map(t=>`<text x="${X(t)}" y="${RH-16}" text-anchor="middle" font-size="28" fill="#B9C7CC">${clock(t).replace(':00','')}</text>`).join('')}
+ <path id="r0" fill="none" stroke="#A97FE8" stroke-width="10" stroke-linejoin="round"/><path id="r1" fill="none" stroke="#4FB8EC" stroke-width="10" stroke-linejoin="round"/><line id="ph" y1="16" y2="${RH-B}" stroke="#fff" stroke-width="3" opacity=".7"/>
+ ${[0,1].map(w=>`<g id="b${w}"><circle r="33" fill="${w?'#2FA0D8':'#7440B4'}" stroke="#E3B23C" stroke-width="6"/><text y="14" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">0</text></g>`).join('')}</svg><div class="clk" id="clk"></div><div id="ban"></div><div id="pic"></div>`}}
+let raf=0,paused=false;
+const CAMERA='<path d="M-17,-9H-8L-5,-14H5L8,-9H17V13H-17Z" fill="#14191D"/><circle cy="2" r="7.5" fill="none" stroke="#fff" stroke-width="3.5"/>';
+function runRace(s,q){const P=s.P,V=views(s),svg=h=>{const g=document.createElementNS('http://www.w3.org/2000/svg','g');g.innerHTML=h;return g};paused=false;$('dots').classList.remove('wait');
+ // marks that keep their size on screen while the camera moves in and out
+ const pin=(x,y,h)=>`<g data-x="${x}" data-y="${y}">${h}</g>`;let pk=0;
+ const pins=()=>{pk=view.k;document.querySelectorAll('#lay [data-x]').forEach(e=>e.setAttribute('transform',`translate(${e.dataset.x},${e.dataset.y}) scale(${1/pk})`))};
+ const st='fill="none" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"';
+ $('lay').innerHTML=`<path d="${line(P)}" ${st} stroke="#1B4F72" stroke-width="4" opacity=".22"/><path id="trail" ${st} stroke="#fff" stroke-width="6"/><path id="tail" ${st} stroke="#fff" stroke-width="6"/><g id="hits"></g>${P.length?pin(P[0].x,P[0].y,'<circle r="11" fill="#fff" stroke="#14191D" stroke-width="5"/>'):''}<g id="boat"><path d="M26,0Q10,-12 -20,-9.5L-20,9.5Q10,12 26,0Z" fill="#fff" stroke="#14191D" stroke-width="3"/><circle cx="-8" cy="0" r="5" fill="#7440B4"/><circle cx="7" cy="0" r="5" fill="#2FA0D8"/></g>`;
+ // everything the drive stops for, in time order
+ const E=[...s.C.map(c=>({t:c.t,c})),...s.F.map(f=>({t:f.t,f}))].sort((a,b)=>a.t-b.t);
+ let ei=0,vi=0,hd=null,sc=[0,0],last=0,now=s.t0,done=0,trail='',stop=null,over=false;const got=[[],[]],queue=[];
+ const load=i=>{const e=E.slice(i).find(e=>e.f);if(e)e.f.l.forEach(p=>{if(!p.img){p.img=new Image();p.img.onerror=()=>{p.bad=1};p.img.src=p.url}})};
+ const steps=(w,t)=>{const o=w?4:-4;let p=`M${q.X(s.t0)},${q.Y(0)+o}`;got[w].forEach((e,n)=>{p+=`H${q.X(e)}V${q.Y(n+1)+o}`});$('r'+w).setAttribute('d',p+`H${q.X(t)}`)};
+ const mark=h=>{$('hits').appendChild(svg(h));pk=0};
+ const hit=c=>{sc[c.w]++;got[c.w].push(c.t);mark(pin(c.x,c.y,`<g class="pop"><circle r="46" fill="${PAINT[c.w]}" opacity=".35"/><circle r="12" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="4"/></g>`));
+  if(!calm){$('ban').innerHTML=`<span class="b${c.w}">${esc(A[c.w])}! ${sc[0]}–${sc[1]}</span>`;whistle()}};
+ const flag=f=>{const b=along(P,f.t);mark(pin(b.x,b.y,`<g class="pop"><g transform="translate(0,-34)"><rect x="-27" y="-24" width="54" height="46" rx="12" fill="#F8F1D4" stroke="#14191D" stroke-width="4"/>${CAMERA}</g></g>`))};
+ // a photo, growing out of the boat
+ const photo=p=>{const b=along(P,now),e=$('pic');if(p.bad||!p.img||!p.img.naturalWidth){e.innerHTML='';return false}const w=p.img.naturalWidth,h=p.img.naturalHeight,k=Math.min(1240/w,740/h),W=Math.round(w*k),H=Math.round(h*k),x=864-W/2,y=510-H/2;
+  e.innerHTML=`<figure style="left:${x}px;top:${y}px;width:${W+20}px;height:${H+20}px;transform-origin:${b.x*view.k+view.x-96-x}px ${b.y*view.k+view.y-y}px"><figcaption>${clock(p.at)}</figcaption></figure>`;e.firstChild.prepend(p.img);tone(900,0,.03,.06,'square');tone(500,.05,.04,.06,'square');return true};
+ const meet=e=>{if(e.c)queue.push({s:FISH_S,on:()=>hit(e.c)});else{flag(e.f);e.f.l.forEach(p=>queue.push({s:PHOTO_S,on:()=>photo(p),off:()=>{$('pic').innerHTML=''}}));load(ei+1)}};
+ const draw=dt=>{const b=along(P,now);
+  // face where the boat is generally heading (minutes on a drift, seconds under way), so GPS wobble doesn't spin it
+  const w=b.m==='d'?3:.35,p0=along(P,now-w),p1=along(P,now+w),far=Math.hypot(p1.x-p0.x,p1.y-p0.y);if(far>1.5||hd===null){const h=Math.atan2(p1.y-p0.y,p1.x-p0.x);if(hd===null)hd=h;else{const e=Math.atan2(Math.sin(h-hd),Math.cos(h-hd));hd+=e*Math.min(1,dt*4)}}
+  if(b.i>done+40||!trail||now>=s.t1){trail+=line(P.slice(done,b.i+1)).replace(/^M/,trail?'L':'M');done=b.i;$('trail').setAttribute('d',trail)}
+  $('tail').setAttribute('d',line(P.slice(done,b.i+1).map((p,i)=>i?p:{...p,m:'g'}))+(b.m==='g'?'':`L${b.x},${b.y}`));
+  if(vi+1<V.length&&V[vi+1].t<=now){while(vi+1<V.length&&V[vi+1].t<=now)vi++;aim(V[vi].b,AREA.low)}
+  if(pk!==view.k)pins();
+  $('boat').setAttribute('transform',`translate(${b.x},${b.y}) scale(${1.7/view.k}) rotate(${hd*180/Math.PI})`);$('clk').textContent=clock(now);
+  [0,1].forEach(k=>steps(k,now));$('ph').setAttribute('x1',q.X(now));$('ph').setAttribute('x2',q.X(now));
+  const near=Math.abs(q.Y(sc[0])-q.Y(sc[1]))<70,mid=(q.Y(sc[0])+q.Y(sc[1]))/2,up=sc[1]>sc[0]?1:0;[0,1].forEach(k=>{const y=Math.min(RH-40,near?Math.max(76,Math.min(RH-76,mid))+(k===up?-36:36):q.Y(sc[k]));$('b'+k).setAttribute('transform',`translate(${q.X(now)+52},${y})`);$('b'+k).lastChild.textContent=sc[k]})};
+ const next=()=>{stop=queue.shift()||null;if(stop&&stop.on()===false)next()};// a photo that won't load is passed over
+ const end=()=>{over=true;if(P.length)aim(box({list:[s]}),AREA.low);horn([.45,1.6]);if(auto)timer=setTimeout(onward,6000)};
+ const go=ts=>{if(!$('trail'))return;if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
+  if(!paused){if(stop){stop.s-=dt;if(stop.s<=0){if(stop.off)stop.off();next()}}
+   else if(!over){const b=along(P,now);now+=dt*DRIVE_X/60;if(b.m==='g'&&b.i+1<P.length)now=Math.max(now,P[b.i+1].t);// the logger was off
+    if(ei<E.length&&E[ei].t<=now){now=E[ei].t;meet(E[ei++]);next()}else if(now>=s.t1){now=s.t1;end()}}
+   draw(dt)}else if(pk!==view.k)draw(0);
+  raf=requestAnimationFrame(go)};
+ runRace.skip=t=>{now=t};
+ if(P.length)aim(V[0].b,AREA.low);
+ if(calm){s.C.forEach(hit);s.F.forEach(flag);now=s.t1;if(P.length)aim(box({list:[s]}),AREA.low);draw(1);if(auto)timer=setTimeout(onward,12000);return}
+ load(0);queue.push({s:INTRO_S,on:()=>{setTimeout(()=>horn([1.4]),300);$('ban').innerHTML=`<span class="vs"><i class="b0">${esc(A[0])}</i> v <i class="b1">${esc(A[1])}</i></span>`}});next();draw(1);raf=requestAnimationFrame(go)}
+// one bar for each fish: how far in front, and who. The fish land on the map at the same moment.
+const LEAD=4.5;
+function lead(r,multi){const W=RW,H=RH,L=30,n=r.cs.length,v=[];let q=0;r.cs.forEach(c=>{q+=c.w?-1:1;v.push(q)});
+ const mx=Math.max(3,...v.map(Math.abs)),bw=(W-2*L)/n,mid=(H-40)/2+4,un=(mid-46)/mx;let x=0;
+ const seps=r.list.map(s=>{const a=L+x*bw;x+=s.C.length;const b=L+x*bw;return`<rect x="${a+3}" y="10" width="${b-a-6}" height="${H-20}" rx="14" fill="#fff" opacity=".06"/><text x="${(a+b)/2}" y="${H-20}" text-anchor="middle" font-size="28" fill="#B9C7CC">${multi?r.list.length>14?'':s.when:s.part}</text>`}).join('');
+ return`<svg class="low board" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${seps}<line x1="${L}" x2="${W-L}" y1="${mid}" y2="${mid}" stroke="#fff" opacity=".5" stroke-width="3"/>
+ ${v.map((a,i)=>{const h=Math.abs(a)*un,X0=L+i*bw,p=Math.min(8,bw*.12),t=(i/n*LEAD).toFixed(2);return a?`<rect class="pop" style="animation-delay:${t}s;transform-origin:${X0+bw/2}px ${mid}px" x="${X0+p}" width="${bw-2*p}" y="${a>0?mid-h:mid}" height="${h}" rx="6" fill="${a>0?'#8F5BDB':'#2FA0D8'}"/>${bw>40||i===n-1||i===v.indexOf(Math.max(...v))||i===v.indexOf(Math.min(...v))?`<text class="pop" style="animation-delay:${t}s" x="${X0+bw/2}" y="${a>0?mid-h-8:mid+h+29}" text-anchor="middle" font-size="30" font-weight="700" fill="#fff">${Math.abs(a)}</text>`:''}`:`<circle cx="${X0+bw/2}" cy="${mid}" r="${Math.min(9,bw*.3)}" fill="#E3B23C" class="pop" style="animation-delay:${t}s;transform-origin:${X0+bw/2}px ${mid}px"/>`}).join('')}</svg>`}
+const leadMap=r=>marks(r,{nodrift:1,dots:1,times:i=>i/r.cs.length*LEAD});
+function sesCard(s){const w=top(s.sc);return`<button class="ses" data-ses="${s.i}"><span>${s.part}</span><small>${clock(s.t0)}</small><div class="sc">${[0,1].map(k=>`<b class="${w===k?'b'+k:''}">${s.sc[k]}</b>`).join('')}</div></button>`}
+// a column for each day, seven to a row
+const grid=()=>{const per=7,rows=Math.ceil(days.length/per),many=days.length>4;let h='';for(let r=0;r<rows;r++)h+=`<div class="days ${many?'many':''}" style="height:${Math.floor(764/rows)}px">${days.slice(r*per,r*per+per).map(d=>{const l=S.filter(x=>x.day===d);return`<div class="day"><h2>${many?l[0].name.slice(0,3):l[0].name}</h2>${l.map(sesCard).join('')}<div class="tot">${score2(sum(l).sc)}</div></div>`}).join('')}</div>`;return`<div class="board right">${h}</div>`};
+const ICON={cup:'<path d="M30,26H70V44C70,60 60,68 50,68C40,68 30,60 30,44Z M44,68H56V76H66V84H34V76H44Z" fill="#7A4B00"/><path d="M30,32H20C20,48 26,54 34,54M70,32H80C80,48 74,54 66,54" fill="none" stroke="#7A4B00" stroke-width="6"/>',
+ star:'<path d="M50,22L58,41L79,43L63,56L68,77L50,66L32,77L37,56L21,43L42,41Z" fill="#7A4B00"/>',
+ fire:'<path d="M52,18C56,34 74,42 72,60C70,76 60,82 50,82C38,82 28,74 28,60C28,50 34,46 38,38C41,44 42,46 45,48C49,40 47,28 52,18Z" fill="#7A4B00"/>',
+ comp:'<circle cx="50" cy="51" r="28" fill="none" stroke="#7A4B00" stroke-width="6"/><path d="M62,37L55,56L38,65L45,46Z" fill="#7A4B00"/>',
+ fish:'<path d="M20,50C32,30 56,30 68,46L82,36V66L68,56C56,72 32,72 20,50Z" fill="#7A4B00"/><circle cx="36" cy="47" r="4" fill="#F6C64A"/>'};
+
+const medalG=i=>`<circle cx="50" cy="51" r="46" fill="#E3A92B" stroke="#14191D" stroke-width="4"/><circle cx="50" cy="51" r="38" fill="#F6C64A"/>${ICON[i]}`;
+const medal=i=>`<svg viewBox="0 0 100 100">${medalG(i)}</svg>`;
+function medals(r){const c=top(r.sc);const M=[['cup','Trip Champion','Most fish on the trip',[c===0?1:0,c===1?1:0]],['star','Session Winner','Most fish in a session',r.won],['fire','Hot Spot','3 fish on one drift',r.hot],['comp','Explorer','3 spots 500 m apart',r.expl],['fish','Never Skunked','A fish in every session',r.skunk.map(x=>x?0:1)]];
+ const n=[0,1].map(k=>M.reduce((a,m)=>a+m[3][k],0));return{n,h:`<div class="board right"><div class="nms r"><div class="tag b0" ${fit(A[0],9,44)}>${esc(A[0])}</div><div class="tag b1" ${fit(A[1],9,44)}>${esc(A[1])}</div></div>${M.map((m,i)=>`<div class="aw up" ${delay(.3+i*.25)}>${medal(m[0])}<div class="tx"><b>${m[1]}</b><span>${m[2]}</span></div>${[0,1].map(k=>`<b class="x ${m[3][k]?'':'no'}">${m[3][k]||'–'}</b>`).join('')}</div>`).join('')}</div>`}}
+// the nearest named place within about 15 km, from the built-in list
+function placeName(lat,lon){let best='',bd=15;const c=Math.cos(lat*Math.PI/180);G.places.forEach(p=>{const d=Math.hypot((p[1]-lon)*c,p[2]-lat)*111.32;if(d<bd){bd=d;best=p[0]}});return best}
+const middle=l=>{const P=l.reduce((a,s)=>a.concat(s.P),[]);return P.length?[P.reduce((a,p)=>a+p.lat,0)/P.length,P.reduce((a,p)=>a+p.lon,0)/P.length]:null};
+const span=(a,b)=>{const m=d=>MONTHS[d.getUTCMonth()],y=b.getUTCFullYear()===DATA.now?'':' '+b.getUTCFullYear();return a.toDateString()===b.toDateString()?`${b.getUTCDate()} ${m(b)}${y}`:m(a)===m(b)?`${a.getUTCDate()} to ${b.getUTCDate()} ${m(b)}${y}`:`${a.getUTCDate()} ${m(a)} to ${b.getUTCDate()} ${m(b)}${y}`};
+let _name;function tripName(){if(_name===undefined){const m=middle(S),n=m?placeName(m[0],m[1]):'';_name=(n?n+', ':'')+span(S[0].date,S[S.length-1].date)}return _name}
+let _season;function season(){if(_season)return _season;const sc=[0,0],won=[0,0],pl=[],m=MONTHS.map(x=>[x.slice(0,3),0,0]);let draws=0;
+ DATA.season.forEach(s=>{const d=new Date((s.start+s.off*60)*1000),w=top(s.sc);[0,1].forEach(k=>{sc[k]+=s.sc[k];m[d.getUTCMonth()][k+1]+=s.sc[k]});if(w>=0)won[w]++;else draws++;
+  if(s.lat===null)return;const c=Math.cos(s.lat*Math.PI/180);let p=pl.find(q=>s.home?q.home:!q.home&&Math.hypot((q.lon-s.lon)*c,q.lat-s.lat)*111.32<15);
+  if(!p)pl.push(p={home:s.home,lat:s.lat,lon:s.lon,sc:[0,0],n:0});p.sc=add(p.sc,s.sc);p.n++});
+ const w=worldFor(pl.map(p=>[p.lon,p.lat]),150,[G.coast]);
+ pl.forEach(p=>{const q=put(w,p.lon,p.lat);p.x=q[0];p.y=q[1];p.name=p.home?'Home':placeName(p.lat,p.lon)||plural(p.n,'session')});
+ const xs=pl.map(p=>p.x),ys=pl.map(p=>p.y),b=pl.length?grow([Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)],900,220):[0,0,900,220];
+ return _season={sc,won,draws,m,places:pl,world:w,box:b,n:DATA.season.length}}
+function months(q){const W=RW,H=RH,B=48,mx=Math.max(...q.m.map(x=>Math.max(x[1],x[2]))),cw=(W-50)/12,un=(H-B-52)/mx;
+ return`<svg class="low board" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${q.m.map((x,i)=>{const X0=25+i*cw+14,b=(cw-34)/2;return(x[1]+x[2]?[0,1].map(k=>{const h=x[k+1]*un,xx=X0+k*(b+6);return`<rect class="up" ${delay(.1+i*.08)} x="${xx}" y="${H-B-h}" width="${b}" height="${Math.max(h,3)}" rx="8" fill="${k?'#2FA0D8':'#8F5BDB'}" opacity="${x[k+1]<x[2-k]?.6:1}"/><text x="${xx+b/2}" y="${H-B-h-10}" text-anchor="middle" font-size="30" font-weight="600" fill="#fff">${x[k+1]}</text>`}).join(''):'')+`<text x="${X0+b+3}" y="${H-14}" text-anchor="middle" font-size="28" fill="#B9C7CC">${x[0]}</text>`}).join('')}</svg>`}
+
+// ---------------------------------------------------------------- the screens, by level. h: what sits on the map. m: what the map does.
+let cur=DATA?DATA.cur:0,level=0,page=0,sel=-1;
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const LEVELS=['Session','Day','Trip','Season'];
+// Only the levels that say something new: a day with more than one session, a trip of more than a day, a year with more than this trip.
+const levels=()=>[0,...(S.filter(x=>x.day===S[cur].day).length>1?[1]:[]),...(days.length>1?[2]:[]),...(DATA.season.length>S.length?[3]:[])];
+const flips=n=>n===0?'The lead never changed hands':n===1?'The lead changed hands once':n===2?'The lead changed hands twice':`The lead changed hands ${n} times`;
+const credit=()=>{const l=DATA.left.length?'Not counted: '+DATA.left.map(x=>`${x[0]} ${x[1]}`).join(', ')+'. ':'';return l+'Map: OpenStreetMap, '+(world.ground?'Overture':'OpenFreeMap')};
+function screens(){const s=S[cur];const won=r=>{const w=top(r.drifts);return w<0?'Even on drifts':A[w]+' won more drifts'},fishy=l=>l.filter(d=>d.sc[0]+d.sc[1]),some=l=>l.length>12?fishy(l):l;
+ // the drive comes before the score, so nobody knows the result until full time
+ if(level===0){const r=sum([s]),q=race(s),b=box(r),ds=some(s.D);return[
+  {hold:driveSecs(s)+6,pause:1,h:()=>q.h,m:()=>runRace(s,q)},
+  {hold:10,horn:1,h:()=>duel(r,headline(r,'it'),[`${clock(s.t0)} to ${clock(s.t1)}`,plural(s.D.length,'drift'),s.km.toFixed(1)+' km']),m:()=>{aim(b,AREA.hero);marks(r,{route:5,dots:1,dur:4})}},
+  ...(ds.length?[{hold:12,h:()=>head(won(r),flips(r.flips))+driftList(ds.length<s.D.length?'Drifts with a fish':'Drift by drift',ds,d=>'Drift '+(d.n+1)),m:()=>{aim(b,AREA.wide);marks(r,{route:5,dur:4,nums:ds})}}]:[]),
+  {hold:11,h:()=>head('Head to head')+tape(rowsS(r)),m:()=>{aim(b,AREA.right);marks(r,{route:5,dots:1,dur:0})}}]}
+ if(level===1){const list=S.filter(x=>x.day===s.day),r=sum(list),b=box(r),fish=fishy(r.ds);return[
+  {hold:11,horn:1,h:()=>duel(r,headline(r,s.name),[...(list.length<4?list.map(x=>`${x.part} ${x.sc[0]}–${x.sc[1]}`):[plural(list.length,'session')]),hm(r.mins)+' on the water']),m:()=>{aim(b,AREA.hero);marks(r,{route:4,dots:1,dur:5})}},
+  ...(r.cs.length?[{hold:12,h:()=>head('Who was in front','One bar for each fish, as tall as the lead')+lead(r),m:()=>{aim(b,AREA.low);leadMap(r)}}]:[]),
+  ...(fish.length?[{hold:12,h:()=>head(won(r))+driftList('Drifts with a fish',fish,d=>S[d.s].part+' '+(d.n+1)),m:()=>{aim(b,AREA.wide);marks(r,{route:4,dots:1,dur:5})}}]:[]),
+  {hold:11,h:()=>head('Head to head')+tape(rowsM(r)),m:()=>{aim(b,AREA.right);marks(r,{dots:1,dur:0})}}]}
+ if(level===2){const r=sum(S),b=box(r),gap=Math.abs(r.sc[0]-r.sc[1]),best=fishy(r.ds).sort((x,y)=>Math.max(...y.sc)-Math.max(...x.sc)||Math.abs(y.sc[0]-y.sc[1])-Math.abs(x.sc[0]-x.sc[1])).slice(0,6),md=medals(r),mt=top(md.n);return[
+  {hold:12,horn:1,h:()=>duel(r,headline(r,'the trip'),[gap===0?'All square':`${gap===1?'One fish':plural(gap,'fish')} in it`,`Sessions won ${r.won[0]}–${r.won[1]}`,`Days won ${[0,1].map(k=>days.filter(d=>top(sum(S.filter(x=>x.day===d)).sc)===k).length).join('–')}`]),m:()=>{aim(b,AREA.hero);marks(r,{nodrift:1,dots:1,dur:6})}},
+  ...(r.cs.length?[{hold:12,h:()=>head('Who was in front','One bar for each fish, as tall as the lead')+lead(r,1),m:()=>{aim(b,AREA.low);leadMap(r)}}]:[]),
+  {hold:11,items:1,h:()=>head('Every session')+grid(),m:()=>{aim(b,AREA.right);marks(r,{route:sel>=0?5:0,only:sel>=0?sel:undefined,dur:0,dots:1,nodrift:sel<0})}},
+  ...(best.length?[{hold:12,h:()=>head('Best drifts of the trip')+driftList('Best on one drift',best,(d,i)=>`${i+1}. ${S[d.s].name.slice(0,3)} ${S[d.s].part.toLowerCase()}`),m:()=>{aim(b,AREA.wide);marks(r,{nodrift:1,dots:1,dur:0,nums:best,rank:1,numAt:.5})}}]:[]),
+  {hold:11,h:()=>head('Head to head')+tape(rowsM(r)),m:()=>{aim(b,AREA.right);marks(r,{nodrift:1,dots:1,dur:0})}},
+  {hold:12,h:()=>head(mt<0?'Even on medals':`${A[mt]} wins the medals ${md.n[mt]}–${md.n[1-mt]}`,r.hot[0]+r.hot[1]?'Flames mark the Hot Spots':'')+md.h,m:()=>{aim(b,AREA.right);marks(r,{nodrift:1,dots:1,dur:0,nums:r.ds.filter(d=>Math.max(...d.sc)>=3),medal:1,numAt:1})}}]}
+ const q=season(),w=top(q.sc),mw=[0,1].map(k=>q.m.filter(x=>top([x[1],x[2]])===k).length),t=top(mw),over=DATA.year<DATA.now;return[
+  {hold:11,horn:1,h:()=>duel(q,w<0?'All square for '+DATA.year:A[w]+(over?' won ':' leads ')+DATA.year,[plural(q.n,'session'),`Sessions won ${q.won[0]}–${q.won[1]}`,q.draws+' drawn']),m:()=>{aim(q.box,[500,420,1390,640]);flags(q,1)}},
+  {hold:11,h:()=>head(t<0?'Even on months':`${A[t]} won ${plural(mw[t],'month')} to ${mw[1-t]}`,'Fish each month')+months(q),m:()=>{aim(q.box,[330,360,1530,560]);flags(q)}}]}
+
+// ---------------------------------------------------------------- sound, made on the spot
+let ac=null,snd=true;
+const audio=()=>{try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(e){}};
+function tone(f,t,d,v,type){if(!ac||!snd||ac.state!=='running')return;const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime+t;o.type=type||'triangle';o.frequency.value=f;g.gain.setValueAtTime(0,n);g.gain.linearRampToValueAtTime(v,n+.02);g.gain.setValueAtTime(v,n+d*.7);g.gain.linearRampToValueAtTime(0,n+d);o.connect(g);g.connect(ac.destination);o.start(n);o.stop(n+d+.05)}
+// a train horn: five notes bending up into pitch. lengths = one blast each (as on the replay page)
+const on=()=>ac&&snd&&ac.state==='running';
+function horn(lengths){if(!on())return;let t=ac.currentTime+.05;for(const len of lengths||[.45,1.1]){const lp=ac.createBiquadFilter(),g=ac.createGain();lp.type='lowpass';lp.frequency.value=1600;lp.Q.value=.8;
+ g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.1,t+.09);g.gain.setValueAtTime(.1,t+len-.18);g.gain.linearRampToValueAtTime(0,t+len);lp.connect(g);g.connect(ac.destination);
+ for(const f of[311.1,370,415.3,493.9,622.3]){const o=ac.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(f*.94,t);o.frequency.exponentialRampToValueAtTime(f,t+.14);o.detune.value=(Math.random()-.5)*10;o.connect(lp);o.start(t);o.stop(t+len+.05)}
+ t+=len+.22}}
+// a referee's whistle: a high note with a fast pea rattle in its loudness
+function whistle(){if(!on())return;const t=ac.currentTime+.05,len=.32,o=ac.createOscillator(),r=ac.createOscillator(),rg=ac.createGain(),g=ac.createGain(),m=ac.createGain();
+ o.frequency.value=3100;r.frequency.value=42;rg.gain.value=.5;m.gain.value=.5;r.connect(rg);rg.connect(m.gain);
+ g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.24,t+.015);g.gain.setValueAtTime(.24,t+len-.05);g.gain.linearRampToValueAtTime(0,t+len);
+ o.connect(m);m.connect(g);g.connect(ac.destination);o.start(t);r.start(t);o.stop(t+len+.05);r.stop(t+len+.05)}
+
+// ---------------------------------------------------------------- showing and moving
+let auto=true,timer=0,tick=0;
+function show(){const L=screens();page=Math.min(page,L.length-1);const p=L[page],s=S[cur];clearInterval(tick);clearTimeout(timer);sel=-1;
+ cancelAnimationFrame(raf);setGround(level===3?season().world:WORLD);
+ $('scr').innerHTML=p.h();p.m();
+ $('tabs').innerHTML=LEVELS.map((l,i)=>!levels().includes(i)?'':`<button data-l="${i}" class="${i===level?'on':''}" tabindex="-1">${l}</button>`).join('');
+ $('when').textContent=level===0?s.dayLong+', '+s.part.toLowerCase():level===1?s.dayLong:level===2?tripName():String(DATA.year);
+ $('cr').textContent=credit();
+ $('dots').innerHTML=L.map((_,i)=>`<i class="${i===page?'on':''}"></i>`).join('');$('dots').className=auto?'auto':'';$('dots').style.setProperty('--dur',p.hold+'s');
+ help(p);
+ const ns=[...document.querySelectorAll('[data-n]')];if(ns.length){const mx=Math.max(...ns.map(e=>+e.dataset.n));if(calm)ns.forEach(e=>e.textContent=e.dataset.n);else{let k=0;const go=()=>{k++;const f=Math.min(1,k/22);ns.forEach(e=>e.textContent=Math.min(+e.dataset.n,Math.round(f*mx)));if(k%2)tone(520+f*420,0,.05,.05,'square');if(f===1){clearInterval(tick);if(p.horn)horn()}};tick=setInterval(go,60)}
+  ns.forEach(e=>{if(+e.dataset.n>99)e.parentNode.style.fontSize='132px'})}
+ if(auto&&!p.pause)timer=setTimeout(onward,p.hold*1000);
+ $('pAuto').textContent=auto?'Stop':'Play all'}
+// play all: on to the next screen, and stop after the last
+function onward(){if(!step(1)){auto=false;show()}}
+function help(p){$('help').innerHTML=touch?`Tap the sides to move, the middle to ${p.pause?'pause':auto?'stop':'play all'}`:sel>=0?'<kbd>Arrows</kbd>choose<kbd>OK</kbd>open that session<kbd>Back</kbd>leave':`<kbd>Left</kbd><kbd style="margin-left:0">Right</kbd>screens${levels().length>1?`<kbd>Up</kbd><kbd style="margin-left:0">Down</kbd>${levels().map(i=>LEVELS[i].toLowerCase()).join(', ')}`:''}<kbd>OK</kbd>${p.items?'pick one':p.pause?'pause':auto?'stop':'play all'}`}
+// next or previous screen, running on into the next level. False at the very end.
+function step(d){const n=screens().length;if(page+d>=0&&page+d<n){page+=d}else{const L=levels(),i=L.indexOf(level)+d;if(i<0||i>=L.length)return false;level=L[i];page=0;if(d<0)page=screens().length-1}tone(d>0?660:520,0,.07,.06);show();return true}
+function lvl(i){level=i;page=0;tone(780,0,.09,.06);show()}
+function pick(i){const c=[...document.querySelectorAll('[data-ses]')];sel=i;c.forEach(e=>e.classList.toggle('sel',+e.dataset.ses===i));tone(600,0,.05,.05);const p=screens()[page];p.m();help(p)}
+function open(i){cur=i;level=0;page=0;show()}
+const GRID=()=>S.map(s=>[days.indexOf(s.day),S.filter(x=>x.day===s.day&&x.i<s.i).length]);
+function key_(k){audio();const p=screens()[page];
+ if(sel>=0){const G=GRID(),[x,y]=G[sel];const to=(a,b)=>{const j=G.findIndex(q=>q[0]===a&&q[1]===b);if(j>=0)pick(j);return j>=0};
+  if(k==='ArrowLeft')to(x-1,y)||to(x-1,0);else if(k==='ArrowRight')to(x+1,y)||to(x+1,0);else if(k==='ArrowUp')to(x,y-1);else if(k==='ArrowDown')to(x,y+1);else if(k==='Enter'||k===' ')open(sel);else if(BACK.includes(k)){sel=-1;show()}return}
+ if(k==='ArrowRight'||k==='ArrowLeft'){auto=false;if(!step(k==='ArrowRight'?1:-1))show()}
+ else if(k==='ArrowUp'||k==='ArrowDown'){auto=false;const L=levels();lvl(L[(L.indexOf(level)+(k==='ArrowUp'?1:L.length-1))%L.length])}
+ else if(k==='Enter'&&p.items&&!auto)pick(cur);
+ else if((k==='Enter'||k===' ')&&p.pause){paused=!paused;$('dots').classList.toggle('wait',paused)}
+ else if(k==='Enter'||k===' '||k==='MediaPlayPause'||k==='MediaPlay'){auto=!auto;show()}
+ else if(k==='m'){snd=!snd;$('pSnd').textContent=snd?'Sound on':'Sound off'}
+ else if(k==='f')full()}
+const BACK=['Escape','Backspace','GoBack','BrowserBack','XF86Back'];
+const KEYS=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter',' ','MediaPlayPause','MediaPlay','m','f',...BACK];
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(KEYS.includes(e.key)){if(BACK.includes(e.key)&&sel<0)return;e.preventDefault();key_(e.key)}});
+function full(){const d=document,e=d.documentElement;try{const p=d.fullscreenElement?d.exitFullscreen():(e.requestFullscreen||e.webkitRequestFullscreen).call(e);if(p&&p.catch)p.catch(()=>{})}catch(x){}}
+const touch=matchMedia('(pointer:coarse)').matches;
+let tx=null,moved=false;
+$('fit').addEventListener('pointerdown',e=>{tx=[e.clientX,e.clientY];moved=false});
+$('fit').addEventListener('pointerup',e=>{if(!tx)return;const dx=e.clientX-tx[0],dy=e.clientY-tx[1];tx=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)){moved=true;key_(dx<0?'ArrowRight':'ArrowLeft')}});
+$('fit').style.touchAction='none';
+$('fit').addEventListener('click',e=>{if(moved){moved=false;return}audio();const b=e.target.closest('[data-l],[data-ses]');if(b){auto=false;if(b.dataset.l!==undefined)lvl(+b.dataset.l);else open(+b.dataset.ses);return}const r=$('fit').getBoundingClientRect(),x=(e.clientX-r.left)/r.width;if(x<.3)key_('ArrowLeft');else if(x>.7)key_('ArrowRight');else if(screens()[page].items){auto=!auto;show()}else key_('Enter')});
+$('pPrev').onclick=()=>{sel=-1;key_('ArrowLeft')};$('pNext').onclick=()=>{sel=-1;key_('ArrowRight')};$('pAuto').onclick=()=>{audio();auto=!auto;show()};$('pSnd').onclick=()=>key_('m');$('pFull').onclick=full;
+function size(){const w=$('wrap').clientWidth,h=$('wrap').clientHeight,k=Math.min(w/1920,h/1080),tall=h/w>1;document.body.classList.toggle('tall',tall);const y=tall?0:(h-1080*k)/2;$('fit').style.transform=`translate(${(w-1920*k)/2}px,${y}px) scale(${k})`;$('pad').style.top=1080*k+'px'}
+addEventListener('resize',size);audio();size();if(DATA&&S.length)show();else $('scr').innerHTML='<div id="msg"><span class="out">There\u2019s no session to show.</span></div>';
+window.review={S,sum,G,screens,levels,go:(l,p,c)=>{level=l;page=p;if(c!==undefined)cur=c;show()}};
+}
+</script></body></html>

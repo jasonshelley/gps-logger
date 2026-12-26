@@ -15,6 +15,7 @@ import '../update/app_update.dart';
 import 'sync_screen.dart';
 import 'theme.dart';
 import 'trip_screen.dart';
+import 'tv_review_screen.dart';
 import 'widgets.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -227,6 +228,11 @@ class _HomeScreenState extends State<HomeScreen> {
                             const SizedBox(width: 20),
                             Expanded(
                               child: Text('Catch Log', style: onLake(fredoka(24, color: Colors.white))),
+                            ),
+                            IconButton(
+                              tooltip: 'TV review',
+                              icon: const Icon(Icons.tv_rounded, color: Colors.white),
+                              onPressed: () => Navigator.of(context).push(TvReviewScreen.route(data.trips.first.id)),
                             ),
                             _settingsButton(colour: Colors.white),
                           ],

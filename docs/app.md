@@ -110,6 +110,7 @@ app/lib/
     photo_match.dart photos -> nearest catch by timestamp
     astro.dart       sunrise/sunset, sun altitude, moon phase (SunCalc formulas)
     conditions.dart  Open-Meteo URLs, parsing, per-catch conditions
+    review_server.dart  serves the TV review to the app and the Wi-Fi
   ble/
     protocol.dart    UUIDs, opcodes, command encoding, event decoding
     ble_link.dart    scan and GATT transport (universal_ble)
@@ -120,6 +121,7 @@ app/lib/
   data/
     database.dart    SQLite schema
     repository.dart  import, trips, queries, caches
+    tv_review.dart   what the TV review shows
   ui/              screens and widgets (Material 3)
 ```
 
@@ -203,6 +205,7 @@ Settings > Batteries shows each set of batteries the logger has run on, the curr
 - **Replay:** a layer filter (`t <= now`) reveals the route and the pins as time passes, over a faded copy of the whole route. A boat marker moves along the route, interpolated between points. Each frame changes only filters and one point, so no route geometry is re-sent. Playback speed defaults to about 40 s for the whole trip and can be changed from 30× to 1200×. A banner and a haptic tap mark each catch.
 
 - **Send replay:** shares a link that plays the session in any browser, for anglers without the app. See [replay.md](replay.md).
+- **TV review:** the score review for the big screen. See [tv-review.md](tv-review.md).
 
 ### Photos
 

@@ -23,6 +23,7 @@ import 'trip_scoreboard.dart';
 import 'theme.dart';
 import 'trip_extras.dart';
 import 'trip_map.dart';
+import 'tv_review_screen.dart';
 import 'widgets.dart';
 
 class TripScreen extends StatefulWidget {
@@ -304,6 +305,9 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     ));
   }
 
+  /// The score review for the big screen: this session, its day, trip and year.
+  void _tvReview() => Navigator.of(context).push(TvReviewScreen.route(widget.tripId));
+
   void _focusCatch(StoredCatch c) {
     HapticFeedback.selectionClick();
     if (_sheet.isAttached) {
@@ -379,6 +383,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                     tooltip: 'Fit route',
                     onTap: () => _mapKey.currentState?.fitRoute(),
                   ),
+                  const SizedBox(width: 8),
+                  _RoundButton(icon: Icons.tv_rounded, tooltip: 'TV review', onTap: _tvReview),
                   const SizedBox(width: 8),
                   _RoundButton(icon: Icons.send_rounded, tooltip: 'Send replay', onTap: _sendReplay),
                   const SizedBox(width: 8),
@@ -753,10 +759,17 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       child: Column(
         children: [
           FilledButton.icon(
+            onPressed: _tvReview,
+            icon: const Icon(Icons.tv_rounded),
+            label: const Text('TV review'),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
             onPressed: _sendReplay,
             icon: const Icon(Icons.send_rounded),
             label: const Text('Send replay'),
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(

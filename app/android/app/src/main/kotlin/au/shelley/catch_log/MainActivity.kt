@@ -7,6 +7,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AppInstaller.attach(this, flutterEngine.dartExecutor.binaryMessenger)
+        ReviewChannel.attach(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onDestroy() {

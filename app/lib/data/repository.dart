@@ -97,6 +97,9 @@ class Repository {
   /// Where raw CSV files are kept, exactly as received.
   final Directory logDir;
 
+  /// Copies of photos added to the TV review by hand (ui/tv_review_screen.dart).
+  Directory get reviewPhotoDir => Directory(p.join(logDir.parent.path, 'review_photos'));
+
   final _changes = <void Function()>[];
   void addListener(void Function() f) => _changes.add(f);
   void removeListener(void Function() f) => _changes.remove(f);
@@ -355,8 +358,8 @@ class Repository {
   /// sample), points, catches, events, power readings, received data and its
   /// copies on disk, and cached conditions. This phone also gets a new phone
   /// id, so the next sync brings the logger's whole history across again.
-  /// The anglers and other settings are kept. Photos stay in the gallery;
-  /// nothing on the logger changes.
+  /// The anglers and other settings are kept. Photos stay in the gallery (copies
+  /// added to the TV review go); nothing on the logger changes.
   Future<void> eraseAll() async {
     await db.transaction((txn) async {
       for (final t in ['trip_conditions', 'trips', 'catches', 'points', 'files', 'events', 'power', 'segments']) {
@@ -367,6 +370,7 @@ class Repository {
     });
     try {
       if (await logDir.exists()) await logDir.delete(recursive: true);
+      if (await reviewPhotoDir.exists()) await reviewPhotoDir.delete(recursive: true);
     } catch (_) {
       // A file we can't delete is harmless: nothing refers to it any more.
     }
