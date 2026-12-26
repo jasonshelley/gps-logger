@@ -167,8 +167,14 @@ function worldFor(pts,metres,layers){const L=layers.find(l=>pts.every(p=>inside(
 const put=(w,lon,lat)=>[(mercX(lon)-w.ox)*w.k,(mercY(lat)-w.oy)*w.k];
 
 // ---------------------------------------------------------------- working it out
-// Drifts from the boat's speed, the same way as the replay page (web/replay/index.html).
-const DRIFT_KMH=6,MIN_DRIFT_S=180,GAP_S=300;
+// Drifts are the slow stretches between motoring, on the water (Jason, 2026-12-26). Slow at the water's edge before the
+// first run or after the last one is launching or docking. A drift goes 1 or 2 km/h and a boat under way 8 or more, so
+// 5 km/h tells them apart. A burst of speed that covers less than 60 m isn't motoring.
+const DRIFT_KMH=5,MIN_DRIFT_S=180,GAP_S=300,BURST_M=60,RUN_M=100,SAME_PLACE_M=200,PRESS_MIN=1;
+// is this place on the water? Only known where the shapes are built in; null elsewhere
+const onWater=(()=>{let g,w;return p=>{const L=WORLD.ground;if(!L)return null;if(!g){g=document.createElement('canvas').getContext('2d');w=new Path2D(L.water)}return g.isPointInPath(w,p.x,p.y)}})();
+// stretches of points with the same mark, as [first, last]
+const stretches=(P,m)=>{const l=[];for(let k=0;k<P.length;k++)if(P[k].m===m){let j=k;while(j+1<P.length&&P[j+1].m===m)j++;l.push([k,j]);k=j}return l};
 const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const partOf=h=>h<4?'Night':h<11?'Morning':h<14?'Midday':h<17?'Afternoon':h<21?'Evening':'Night';// as the app names trips
 const unpack=s=>{const P=[];let t=0,la=0,lo=0;for(let i=0;i+2<s.pts.length;i+=3){t+=s.pts[i];la+=s.pts[i+1];lo+=s.pts[i+2];P.push({s:t,lat:la/1e5,lon:lo/1e5})}return P};
@@ -179,16 +185,25 @@ function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
  P.forEach(p=>{const q=put(WORLD,p.lon,p.lat);p.x=q[0];p.y=q[1];p.t=m0+p.s/60});
  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)*UNIT_M;
  const T=[];s.catches.forEach((v,q)=>{if(q%2)T.push((T.length?T[T.length-1]:0)+v)});
- let lo=0,hi=0;for(let k=0;k<n;k++){while(P[lo].s<P[k].s-60)lo++;while(hi<n-1&&P[hi+1].s<=P[k].s+60)hi++;const dt=P[hi].s-P[lo].s;
-  P[k].m=k>0&&P[k].s-P[k-1].s>GAP_S?'g':(dt>0?dist(P[lo],P[hi])/dt*3.6:0)>DRIFT_KMH?'m':'d'}
+ P.forEach((p,k)=>{p.m=k>0&&p.s-P[k-1].s>GAP_S?'g':'d'});
  // km/h over a few points either side, for the trace's colour
  for(let k=0;k<n;k++){let a=k,b=k;while(a>0&&k-a<2&&P[a].m!=='g')a--;while(b<n-1&&b-k<2&&P[b+1].m!=='g')b++;let d=0;for(let q=a;q<b;q++)d+=dist(P[q],P[q+1]);P[k].v=b>a?d/Math.max(1,P[b].s-P[a].s)*3.6:0}
- for(let k=0;k<n;){if(P[k].m!=='d'){k++;continue}let j=k;while(j+1<n&&P[j+1].m==='d')j++;
-  // sitting still at the ramp isn't a drift, unless there was a fish
-  const far=P.slice(k,j+1).reduce((m,p)=>Math.max(m,dist(p,P[k])),0),fish=T.some(t=>t>=P[k].s&&t<=P[j].s);
-  if(P[j].s-P[k].s>=MIN_DRIFT_S&&(far>=60||fish))D.push({n:D.length,s:i,i0:k,i1:j,t0:P[k].t,t1:P[j].t,a:[P[k].x,P[k].y],b:[P[j].x,P[j].y],sc:[0,0]});else for(let q=k;q<=j;q++)P[q].m='m';k=j+1}
+ // slow or under way, leaving out bursts that go nowhere and stops too short to fish
+ P.forEach(p=>{if(p.m!=='g'&&p.v>DRIFT_KMH)p.m='m'});const mark=(l,m)=>l.forEach(([a,b])=>{for(let q=a;q<=b;q++)P[q].m=m});
+ mark(stretches(P,'m').filter(([a,b])=>dist(P[Math.max(0,a-1)],P[Math.min(n-1,b+1)])<BURST_M),'d');mark(stretches(P,'d').filter(([a,b])=>P[b].s-P[a].s<MIN_DRIFT_S),'m');
+ // the runs on the water, then the slow stretches between the first and the last of them
+ const wet=P.map(p=>onWater(p)!==false),runs=stretches(P,'m').filter(([a,b])=>{let q=null,d=0;for(let k=a;k<=b;k++)if(wet[k]){if(q!==null)d+=dist(P[q],P[k]);q=k}return d>=RUN_M});
+ let slow=stretches(P,'d').filter(([a,b])=>{let w=0;for(let k=a;k<=b;k++)w+=wet[k];return w*2>=b-a+1&&runs.some(r=>r[1]<a)&&runs.some(r=>r[0]>b)});
+ // Away from the built-in shapes the drive to the ramp can pass for a run on the water. So there, with no fish: a stretch
+ // that stays put isn't a drift, nor is one next to where the session starts or ends slowly, nor are the first and last
+ // if they're in the same place (launching and docking).
+ if(!WORLD.ground){const fish=([a,b])=>T.some(t=>t>=P[a].s&&t<=P[b].s),near=(p,q)=>[p[0],p[1]].some(x=>[q[0],q[1]].some(y=>dist(P[x],P[y])<SAME_PLACE_M)),ends=stretches(P,'d').filter(q=>!slow.some(p=>p[0]===q[0]));
+  slow=slow.filter(p=>fish(p)||P.slice(p[0],p[1]+1).some(q=>dist(q,P[p[0]])>=30)&&!ends.some(q=>near(p,q)));
+  const a=slow[0],b=slow[slow.length-1];if(slow.length>1&&near(a,b)&&!fish(a)&&!fish(b)&&dist(P[a[1]],P[b[0]])<SAME_PLACE_M)slow=slow.slice(1,-1)}
+ slow.forEach(([a,b])=>D.push({n:D.length,s:i,i0:a,i1:b,t0:P[a].t,t1:P[b].t,a:[P[a].x,P[a].y],b:[P[b].x,P[b].y],sc:[0,0]}));
+ // a fish counts for the drift it was caught on, or just before or after it. Caught anywhere else it still counts in the score.
  let ct=0;for(let q=0;q+1<s.catches.length;q+=2){ct+=s.catches[q+1];const c={w:s.catches[q],t:m0+ct/60,s:i,d:-1,i:0};
-  const p=along(P,c.t);c.i=p.i;c.x=p.x;c.y=p.y;let bd=10;D.forEach((d,z)=>{const g=c.t<d.t0?d.t0-c.t:c.t>d.t1?c.t-d.t1:0;if(g<=bd){bd=g;c.d=z}});
+  const p=along(P,c.t);c.i=p.i;c.x=p.x;c.y=p.y;let bd=PRESS_MIN;D.forEach((d,z)=>{const g=c.t<d.t0?d.t0-c.t:c.t>d.t1?c.t-d.t1:0;if(g<=bd){bd=g;c.d=z}});
   if(c.d>=0)D[c.d].sc[c.w]++;C.push(c)}
  // Left on after the boat was put away: over 10 minutes still at the end with no fish, in a session that went somewhere.
  // Time stops a minute into it, so the drive doesn't end on a parked boat. Half the session or more is fishing, not parking.
@@ -224,7 +239,7 @@ const clock=t=>{let h=Math.floor(t/60)%24,m=Math.floor(t%60);return(h%12||12)+':
 const days=[...new Set(S.map(s=>s.day))];
 const plural=(n,w)=>n+' '+w+(n===1||w==='fish'?'':'s');
 function headline(r,what){const w=top(r.sc),gap=Math.abs(r.sc[0]-r.sc[1]);if(!r.cs.length)return'No fish this time';if(w<0)return'It\u2019s a draw';
- const last=r.ds[r.ds.length-1];if(last&&last.sc[w]){const before=[r.sc[0]-last.sc[0],r.sc[1]-last.sc[1]];if(before[0]+before[1]&&top(before)!==w)return A[w]+' steals '+what+' on the last drift'}
+ const last=r.ds[r.ds.length-1];if(last&&last.sc[w]&&!r.cs.some(c=>c.d<0)){const before=[r.sc[0]-last.sc[0],r.sc[1]-last.sc[1]];if(before[0]+before[1]&&top(before)!==w)return A[w]+' steals '+what+' on the last drift'}
  return A[w]+(gap>=4?' runs away with ':' takes ')+what}
 
 // ---------------------------------------------------------------- the map: the whole screen, on every screen

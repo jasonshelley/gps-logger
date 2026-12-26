@@ -36,7 +36,7 @@ It plays through by itself. Arrows move between screens and levels, OK pauses th
 
 **The rules** are the game's ([game.md](game.md)): no points, no shared totals, awards to each angler. The winner is whoever has the most fish. Only what the logger records is used. Durations are rounded to 5 minutes, because a press is often late. Two anglers play: those with the most fish, in button order. Anyone else is named with their fish at the bottom.
 
-**Drifts** follow the replay's rule ([replay.md](replay.md#pace)), except that sitting within 60 m with no fish (at the ramp, say) isn't one.
+**Drifts** are the slow stretches between motoring, and only on the water. Jason, 2026-12-26: "They are the slow moving sections between motoring, and must be on the water. At the start and end at the waters edge it is not a drift but docking and undocking." Slow is under 5 km/h for three minutes or more: at Bemm the boat drifts at 1 to 2 km/h and motors at 8 or more, with little between. Only what lies between the first and the last run on the water can be a drift, so launching, docking and the drive to the ramp never are. The built-in shapes say what's water. Elsewhere it goes by the place: slow stretches where the session starts and ends are the ramp. A fish caught outside a drift still counts in the score, but for no drift. The phone replay page still has its older rule ([replay.md](replay.md#pace)).
 
 **A trip** is the sessions away from home (over 100 km from it) within 100 km of each other and no more than 3 days apart, up to two weeks either side. At home, a trip is a day.
 
