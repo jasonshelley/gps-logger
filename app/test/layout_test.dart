@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:catch_log/ble/protocol.dart';
 import 'package:catch_log/core/crc32.dart';
@@ -18,6 +19,7 @@ import 'package:catch_log/ui/old_trips_screen.dart';
 import 'package:catch_log/ui/sync_screen.dart';
 import 'package:catch_log/ui/theme.dart';
 import 'package:catch_log/ui/trip_screen.dart';
+import 'package:catch_log/ui/tv_review_screen.dart';
 import 'package:catch_log/ui/widgets.dart';
 import 'package:catch_log/core/astro.dart';
 import 'package:catch_log/core/meter.dart';
@@ -569,6 +571,58 @@ void main() {
         await settle();
       }
       expect(find.text('On this phone'), findsNothing);
+      await tester.runAsync(() => repo.db.close());
+    });
+
+    sweep('the TV review setup fits at font ×$scale, and takes added photos', (tester) async {
+      _useS21(tester);
+      final tmp = Directory.systemTemp.createTempSync('catchlog');
+      final repo = await tester.runAsync(() => _repoWithFixtures(tmp));
+      final trip = (await tester.runAsync(() => repo!.trips()))!.firstWhere((t) => t.stats.pointCount > 1);
+      final services = AppServices(repo: repo!, httpClient: MockClient((_) async => http.Response('', 500)));
+      Future<void> settle() async {
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+      }
+
+      final at = trip.stats.start.toLocal();
+      String two(int n) => n.toString().padLeft(2, '0');
+      final name = '${at.year}${two(at.month)}${two(at.day)}_${two(at.hour)}${two(at.minute)}${two(at.second)}.jpg';
+      await tester.pumpWidget(_app(
+          services,
+          TvReviewScreen(tripId: trip.id, findPhotos: false, pickPhotos: () async => [
+                XFile.fromData(Uint8List(4), name: name, path: name),
+                XFile.fromData(Uint8List(4), name: '20010101_000000.jpg', path: '20010101_000000.jpg'),
+              ]),
+          scale));
+      for (var i = 0; i < 20 && !tester.any(find.text('Start')); i++) {
+        await settle();
+      }
+      expect(find.text('Start'), findsOneWidget);
+      expect(find.textContaining('no photos'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'setup');
+      final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+      await tester.scrollUntilVisible(find.text('Add photos'), 100, scrollable: list);
+      await tester.ensureVisible(find.text('Add photos'));
+      await tester.pump();
+      await tester.tap(find.text('Add photos'));
+      for (var i = 0; i < 10 && !tester.any(find.textContaining('Left out')); i++) {
+        await settle();
+      }
+      expect(find.textContaining('1 photo not taken during these sessions'), findsOneWidget);
+      expect(await tester.runAsync(() => repo.reviewPhotoDir.list().length), 1);
+      await tester.scrollUntilVisible(find.text('Remove 1 added'), 50, scrollable: list);
+      expect(_overflows(tester), isEmpty, reason: 'photo added');
+      await tester.ensureVisible(find.text('Remove 1 added'));
+      await tester.pump();
+      // the message about the photo left out may still cover the button
+      tester.widget<TextButton>(find.widgetWithText(TextButton, 'Remove 1 added')).onPressed!();
+      for (var i = 0; i < 10 && tester.any(find.text('Remove 1 added')); i++) {
+        await settle();
+      }
+      expect(await tester.runAsync(() => repo.reviewPhotoDir.list().length), 0);
       await tester.runAsync(() => repo.db.close());
     });
 

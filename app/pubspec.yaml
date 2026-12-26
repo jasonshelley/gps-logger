@@ -23,6 +23,8 @@ dependencies:
   sqflite: ^2.4.6
   universal_ble: ^3.3.0
   url_launcher: ^6.3.3
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
   xml: ^7.1.0
 
 dev_dependencies:
@@ -43,6 +45,9 @@ flutter:
     # coins' symbols (tools/make_coins.py), for the cabin look (lib/ui/cabin.dart).
     - assets/backgrounds/
     - assets/coins/
+    # The TV score review (docs/tv-review.md): its page, and its built-in maps
+    # and place names from tools/make_review_ground.py.
+    - assets/review/
   fonts:
     # Fredoka (SIL Open Font License, assets/fonts/Fredoka-OFL.txt), the logger's font.
     - family: Fredoka

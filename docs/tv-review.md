@@ -1,0 +1,72 @@
+# TV score review
+
+A video game style look back at the fishing, made for the TV after a session. **TV review** in Catch Log opens it, from the trip screen or from the TV button at the top of the home screen (the latest session). Jason asked for it on 2026-12-26: like the replay, but with more data and stats, per session, per day and for the trip, with the map as the centrepiece everywhere.
+
+## What it shows
+
+The map fills the screen on every page, with the scores and stats on top.
+
+| Level | Screens |
+|---|---|
+| Session | the boat drive, the final score, drift by drift, head to head |
+| Day (with two sessions or more) | the whole day replayed (when there's no longer trip), the score, who was in front, drifts with a fish, head to head |
+| Trip (over a day) | the whole trip replayed, the score, who was in front, every session (pick one to open it), best drifts, head to head, medals |
+| Season (with more sessions that year) | the score and places fished on the coast, fish each month |
+
+It plays through by itself. Arrows move between screens and levels, OK pauses the drive or starts and stops playing, `m` mutes and `f` fills the screen. On a phone, tap the sides to move and the middle to pause or play.
+
+**The boat drive** runs at one steady 40× (`DRIVE_X`): an hour on the water takes a minute and a half, motoring and drifting alike. Jason, 2026-12-26: "much slower as well with no speed up for the motoring. That builds tension." At 60× Jason found it "a bit fast" on the TV. It comes before the score, so nobody knows the result until full time. The camera moves in for drifts of six minutes or more and out for the runs between. It stops 2 s for each fish (one whistle) and 4 s for each photo. A gap of over 5 minutes (logger off) is skipped. A train horn starts and ends it. If the logger stayed on after the boat was put away, the session ends there: over 10 minutes still at the end, with no fish, in a session that went somewhere.
+
+**The trace** behind the boat is coloured by speed, in the app's own colours (`speedRamp` in `theme.dart`): indigo when drifting to yellow at 35 km/h.
+
+**Hotspots** glow where fish are caught, and grow and get brighter with each one. Fish within 200 m of each other share a hotspot. It has no number on it, because fish are never added up across the boat.
+
+**The whole trip** replays every session one after another on one map, with the hotspots building up and each new session's name and the score so far between them. It runs at 120× (`WHOLE_X`), or faster to keep a long trip's boat time to 10 minutes. The stops are shorter: 1 s for a fish and one photo at each photo stop. A session fished from one spot stays still.
+
+**The sun and the light** follow the real time and place, in the drive and the whole-trip replay. The sun goes round the edge of the map on the side it really lies, low sun warms the map, and dusk and night darken it, with the moon when it's up. The track, hotspots and scores keep their brightness, and the track's edge turns white in the dark. The boat's shadow points away from the sun and grows as it sinks. The sky is always clear. `rocks_sky.js` works out where the sun and moon are, with no network.
+
+**Fishing from one spot**, off the rocks say, has no boat to drive, so the sun moves instead. The review stands the two anglers on a cartoon 3D shore facing the sunset (or sunrise), and the sun, moon, shadows and light follow the session's real time and place. The strip along the bottom has the score lines over the colour of the sky at each moment, with sunset marked. Same pace, stops and photos as the drive. Jason, 2026-12-26: "Moving sun and lighting (we often fish as the sun goes down)."
+
+- It's used when the logger spent 80% of a session of 20 minutes or more within 60 m of one spot, and that spot is at the water's edge on the map: no more than 25 m out (that's a boat at anchor) or 60 m inland. Otherwise, or if the map can't be loaded or the browser can't draw it, the boat drive plays.
+- The shoreline is the map's: the built-in one at Bemm River, OpenFreeMap's anywhere else, so away from Bemm River it needs the internet. The far shore is the built-in coast. The map has no heights, so how the rocks, grass and trees rise is made up, and so are the anglers' exact places and casts.
+- The sky is always clear: the logger doesn't record cloud.
+- The later screens leave out drifts, and give the score after sunset instead.
+
+**Photos** come up when the boat reaches the time they were taken. They're placed by time, never by the photo's own location, which can be far out. Photos within 90 s of each other are one stop, of four at most, and each stop leaves a camera on the map. They come from the phone's gallery (with photo access), and **Add photos** copies in ones the gallery no longer has, such as those in OneDrive. An added photo's time comes from its file name (`20230224_065417.jpg`), else its EXIF date. Photos from 5 minutes before a session to 30 minutes after it count.
+
+**The rules** are the game's ([game.md](game.md)): no points, no shared totals, awards to each angler. The winner is whoever has the most fish. Only what the logger records is used. Durations are rounded to 5 minutes, because a press is often late. Two anglers play: those with the most fish, in button order. Anyone else is named with their fish at the bottom.
+
+**Drifts** are the slow stretches between motoring, and only on the water. Jason, 2026-12-26: "They are the slow moving sections between motoring, and must be on the water. At the start and end at the waters edge it is not a drift but docking and undocking." Slow is under 5 km/h for three minutes or more: at Bemm the boat drifts at 1 to 2 km/h and motors at 8 or more, with little between. Only what lies between the first and the last run on the water can be a drift, so launching, docking and the drive to the ramp never are. The built-in shapes say what's water. Elsewhere it goes by the place: slow stretches where the session starts and ends are the ramp. A fish caught outside a drift still counts in the score, but for no drift. The phone replay page still has its older rule ([replay.md](replay.md#pace)).
+
+**A trip** is the sessions away from home (over 100 km from it) within 100 km of each other and no more than 3 days apart, up to two weeks either side. At home, a trip is a day.
+
+## Getting it on the TV
+
+- **Chromecast:** **Cast to the TV** opens Google Home, where **Cast my screen** mirrors the phone. Samsung's own Smart View leaves Chromecasts out. The phone is then the remote.
+- **No Chromecast:** **Show the address** gives an address to type into the web browser of a TV or laptop on the same Wi-Fi. The phone serves the page itself, so its screen has to stay open.
+
+`ReviewServer` (`app/lib/core/review_server.dart`) serves the page and photos to the app's own web view at `127.0.0.1`, and to other devices only while the address is showing. The address ends in a four-digit code, and 30 wrong codes stop the sharing. Nothing goes to the internet. It's plain http inside the Wi-Fi, so anyone on it who has the address can watch.
+
+## How it's built
+
+- `app/assets/review/index.html` is the whole page. `reviewPage` (`app/lib/data/tv_review.dart`) fills in its three marks: the font, the built-in maps and the data. `reviewData` says what the data is.
+- `app/assets/review/rocks.js` is the one-spot drive: it finds the shoreline and plays the session. `rocks_scene.js` draws it with three.js (`three.module.min.js`, r170, MIT licence, unchanged from npm), and `rocks_sky.js` works out where the sun and moon are, with no network. The page loads them with `import()` only when it needs them, and `ReviewServer.scripts` lists what the phone serves.
+- `app/assets/review/ground.json` is the built-in map: Sydenham Inlet, the coast from the South Australian border to the mid north coast of NSW, and place names. It works offline. `tools/make_review_ground.py` makes it from Overture Maps (OpenStreetMap data, credited on screen). Anywhere else the page uses MapLibre and OpenFreeMap's tiles, which need the internet.
+- `app/lib/ui/tv_review_screen.dart` has the setup screen and the full-screen player. `ReviewChannel.kt` opens Google Home and keeps the screen on.
+
+## Keeping it smooth
+
+The phone draws the review and encodes it for the cast at the same time, so the drive leaves it plenty of room. b220 stuttered badly on the phone and the TV because it redrew big parts of the map as the boat went. The rules since:
+
+- Nothing the size of the screen is redrawn while the boat drives. The land, the light, the trace, each fish and the boat are pictures of their own (`will-change: transform`) that only slide, grow or fade.
+- When the camera moves, the land and the trace aren't redrawn on the way either: the old picture slides out and the new one fades in.
+- The trace's last stretch is a small canvas that goes along with the boat. It joins the big picture every few seconds.
+- Chrome draws a layer with `will-change: transform` at the screen's full sharpness, ignoring the scale of the page around it. The big layers are laid out at their true size (`fitPane`), or they'd have several times too many pixels.
+- Only write to the page when something changed (`css`).
+- Screens faster than 60 Hz get every second frame (`due`).
+
+To check a change, record a trace in Chrome with the CPU slowed 6x. During a drive there should be almost no raster tasks.
+
+## Tests
+
+`app/test/tv_review_test.dart` covers the trips, the two anglers, the data, photo times and the server, with made-up sessions. `layout_test.dart` covers the setup screen. The page was checked in Chromium at 1920×1080 and as a phone on its side: real and made-up sessions, no fish, long names, 19 sessions and a place outside the built-in maps. The one-spot drive was checked there too, with made-up shores facing each way, sunset, sunrise and midday, no network, a boat at anchor, reduced motion, and phone and 4:3 screens. OpenFreeMap's tiles were stood in for, because the test machine can't reach them. It hasn't been seen on a real TV, a TV's browser or a Chromecast yet.
