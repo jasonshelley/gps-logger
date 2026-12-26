@@ -155,6 +155,13 @@ void main() {
     ]);
   });
 
+  test('pins dropped without a GPS fix are left out and counted', () {
+    final gpx = madeUpGpx(morning, pins: {'Jase': 7}).replaceFirst('<trk>', '<wpt lat="0" lon="0"><name>Matt</name></wpt><trk>');
+    final t = parseGpx([('a.gpx', gpx)]).single;
+    expect(t.catchesByAngler, {'Jase': 1});
+    expect(t.lostPins, 1);
+  });
+
   test('says why GPX files cannot be used', () {
     Matcher says(String text) => throwsA(isA<MyMapsException>().having((e) => e.message, 'message', contains(text)));
     expect(() => parseGpx([('a.jpg', 'xx')]), says("Couldn't read a.jpg"));

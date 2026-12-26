@@ -248,6 +248,8 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
                 trip.fromGpx
                     ? 'Is the start time right? Old loggers sometimes had the wrong clock.'
                     : 'My Maps doesn\'t keep the time of each point, so catch times and speeds will be estimates.',
+                if (trip.lostPins > 0)
+                  '${trip.lostPins} ${trip.lostPins == 1 ? 'pin has' : 'pins have'} no GPS position, so the app leaves ${trip.lostPins == 1 ? 'it' : 'them'} out.',
                 if (f.copy case final c?) 'This replaces ${c.title}, which is already here.',
               ].join('\n'),
               style: t.bodySmall,
