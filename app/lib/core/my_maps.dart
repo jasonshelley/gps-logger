@@ -105,7 +105,10 @@ class OldPin {
 }
 
 class OldTrip {
-  const OldTrip({required this.mid, required this.title, required this.tracks, required this.pins});
+  const OldTrip({required this.mid, required this.title, required this.tracks, required this.pins, this.lostPins = 0});
+
+  /// Pins left out because they have no position (0, 0: dropped before the GPS had a fix).
+  final int lostPins;
 
   /// The map's id, or [gpxPrefix] and a checksum for GPX files.
   final String mid;
@@ -248,6 +251,7 @@ OldTrip parseMyMap(String kml, {required String mid}) {
 List<OldTrip> parseGpx(List<(String, String)> files) {
   final found = <(OldTrack, String, List<OldPin>)>[];
   final loosePins = <OldPin>[];
+  final lost = <OldTrack, int>{};
   var untimed = false;
   for (final (name, text) in files) {
     final XmlElement root;
@@ -291,6 +295,10 @@ List<OldTrip> parseGpx(List<(String, String)> files) {
       final at = _latLon(e);
       final pin = _clean(_child(e, 'name') ?? '');
       if (at == null || _endpoint.hasMatch(pin)) continue;
+      if (at == (0.0, 0.0)) {
+        if (tracks.isNotEmpty) lost[tracks.first] = (lost[tracks.first] ?? 0) + 1;
+        continue;
+      }
       pins.add(OldPin(pin.isEmpty ? 'Catch' : pin, at.$1, at.$2, tracks.length == 1 ? tracks.single : _nearest(tracks, at),
           time: DateTime.tryParse(_child(e, 'time') ?? '')?.toUtc()));
     }
@@ -322,6 +330,7 @@ List<OldTrip> parseGpx(List<(String, String)> files) {
         title: group.first.$2.isEmpty ? 'Old trip' : group.first.$2,
         tracks: tracks,
         pins: [for (final g in group) ...g.$3],
+        lostPins: group.fold(0, (n, g) => n + (lost[g.$1] ?? 0)),
       ));
     }
     group = [];
