@@ -35,7 +35,7 @@ It plays through by itself. Arrows move between screens and levels, OK pauses th
 ## How it's built
 
 - `app/assets/review/index.html` is the whole page. `reviewPage` (`app/lib/data/tv_review.dart`) fills in its three marks: the font, the built-in maps and the data. `reviewData` says what the data is.
-- `app/assets/review/ground.json` is the built-in map: Sydenham Inlet, the coast from Melbourne to the south of NSW, and place names. It works offline. `tools/make_review_ground.py` makes it from Overture Maps (OpenStreetMap data, credited on screen). Anywhere else the page uses MapLibre and OpenFreeMap's tiles, which need the internet.
+- `app/assets/review/ground.json` is the built-in map: Sydenham Inlet, the coast from the South Australian border to the mid north coast of NSW, and place names. It works offline. `tools/make_review_ground.py` makes it from Overture Maps (OpenStreetMap data, credited on screen). Anywhere else the page uses MapLibre and OpenFreeMap's tiles, which need the internet.
 - `app/lib/ui/tv_review_screen.dart` has the setup screen and the full-screen player. `ReviewChannel.kt` opens Google Home and keeps the screen on.
 
 ## Tests
