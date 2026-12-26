@@ -22,7 +22,7 @@ Jason picked these on 2026-12-21, from a round of ideas for making the replay th
 
 ## Pace
 
-Pace is decided by speed. Speed is measured over about a minute either side of each point. Over 6 km/h counts as motoring. Slow runs of 3 minutes or more are drifts, and shorter ones count as motoring. A gap over 5 minutes (logger off) is skipped. The replay plays about 0.16 s per minute while drifting and 0.035 s per minute while motoring, and pauses 1.2 s on each catch. The pace is then scaled so the whole session plays in 25 to 60 seconds.
+One steady pace, drifting or motoring: 60× real time, so an hour on the water plays in a minute. Jason chose it on 2026-12-26 ("much slower … that builds tension"), in place of the fast-motoring pace from 2026-12-11. The TV review uses the same pace. A gap over 5 minutes (logger off) still skips by. Each fish holds at least 2 s, and longer while its line is spoken. A 3-hour session plays in about 3½ minutes, and a 5-hour one in about 5½. Making a video takes the same time, because it records in real time. Drifts still come from speed (over 6 km/h is motoring, and slow runs of 3 minutes or more are drifts), and they're used for the drift chapters and the full-time card.
 
 ## The link
 

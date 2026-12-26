@@ -94,7 +94,9 @@ const MAP_STYLE={version:8,
   {id:'river',type:'line',source:'omt','source-layer':'waterway',paint:{'line-color':'#2A93D5','line-width':['interpolate',['linear'],['zoom'],8,1,14,4]}},
   {id:'water-name',type:'symbol',source:'omt','source-layer':'water_name',filter:['==',['geometry-type'],'Point'],layout:{'text-field':['get','name'],'text-font':['Noto Sans Bold'],'text-size':13,'text-letter-spacing':.1},paint:{'text-color':'#1B4F72','text-halo-color':'#A8E6FA','text-halo-width':1.5}}]};
 const DRIFT_KMH=6,MIN_DRIFT_S=180,GAP_S=300;
-const PACE={d:.16/60,m:.035/60,g:.002/60};// screen seconds per session second
+// One steady pace, drifting or motoring: an hour on the water plays in a minute (Jason, 2026-12-26:
+// "much slower … that builds tension"). The same as the TV review. Gaps with the logger off still skip by.
+const SPEED=60,GAP_SPEED=30000;// session seconds per screen second
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -125,10 +127,8 @@ function prepare(R){
  const T=Math.max(P.length?P[n-1].t:0,...R.C.map(c=>c.t),1);
  R.C.forEach(c=>{let best=-1,bd=600;D.forEach((x,i)=>{const g=c.t<x.a?x.a-c.t:c.t>x.b?c.t-x.b:0;if(g<=bd){bd=g;best=i}});c.d=best});
  // scale the pace so a long day still plays in about a minute and a short one isn't over in a blink
- let raw=0;for(let k=1;k<n;k++)raw+=(P[k].t-P[k-1].t)*PACE[P[k].m];
- const sc=raw>60?60/raw:raw<25&&raw>0?25/raw:1;
  let km=0;for(let k=1;k<n;k++)if(P[k].m!=='g')km+=dist(P[k-1],P[k])/1000;
- Object.assign(R,{D,T,sc,km})}
+ Object.assign(R,{D,T,km})}
 
 // ---- Commentary: one line at each moment that matters, spoken on the page and captioned in the video ----
 const pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -166,7 +166,7 @@ function boot(R){
  <div class="ctl"><button class="go" id="play">Play replay</button><button id="snd" aria-pressed="true">Sound on</button></div>
  <div class="ctl"><button id="vid"${canRecord?'':' disabled'}>Make a video</button><button id="skip">Skip to end</button></div>
  <div class="vbox" id="vbox"></div>
- <p class="foot">Motoring plays fast, drifts play slower, and each fish gets a moment. Where a fish shows is where the boat was when the button was pressed.</p>`;
+ <p class="foot">The day plays at one steady pace, a minute for every hour on the water, and each fish gets a moment. Where a fish shows is where the boat was when the button was pressed.</p>`;
  const P=R.P,C=R.C,D=R.D,T=R.T;
  const lats=P.map(p=>p.lat),lons=P.map(p=>p.lon);
  const bb=P.length?[[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]]:[[150,-34],[151,-33]];
@@ -203,7 +203,7 @@ function boot(R){
   g.strokeStyle='rgba(248,250,252,.85)';g.lineWidth=2;g.setLineDash([6,6]);g.stroke(pm);g.setLineDash([]);g.strokeStyle='#F8FAFC';g.lineWidth=3.5;g.stroke(pd);
   // a solid marker on each glow, so a light player colour still shows on blue water
   C.forEach(c=>{if(c.t>now)return;const p=at(c.t,XY);g.beginPath();g.arc(p.x,p.y,5.5,0,7);g.fillStyle=col(c.w);g.fill();g.lineWidth=2;g.strokeStyle='#14191D';g.stroke()});
-  C.forEach(c=>{const age=now-c.t,life=T*.04;if(age<0||age>life)return;const p=at(c.t,XY),k=age/life;g.strokeStyle=col(c.w);g.globalAlpha=1-k;g.lineWidth=3;for(const o of[0,.35]){g.beginPath();g.arc(p.x,p.y,8+k*60+o*40,0,7);g.stroke()}g.globalAlpha=1});
+  C.forEach(c=>{const age=now-c.t,life=SPEED*1.5;if(age<0||age>life)return;const p=at(c.t,XY),k=age/life;g.strokeStyle=col(c.w);g.globalAlpha=1-k;g.lineWidth=3;for(const o of[0,.35]){g.beginPath();g.arc(p.x,p.y,8+k*60+o*40,0,7);g.stroke()}g.globalAlpha=1});
   if(P.length){const b=at(now,XY);g.save();g.translate(b.x,b.y);g.rotate(steer(v,b));g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(2,3,17,7,0,0,7);g.fill();
    g.fillStyle='#F8FAFC';g.strokeStyle='#14191D';g.lineWidth=2;g.beginPath();g.moveTo(18,0);g.quadraticCurveTo(7,-8,-14,-6.5);g.lineTo(-14,6.5);g.quadraticCurveTo(7,8,18,0);g.fill();g.stroke();
    A.slice(0,3).forEach((a,w)=>{g.fillStyle=col(w);g.beginPath();g.arc(-2-w*6,w%2?2.5:-2.5,3,0,7);g.fill()});g.restore()}}
@@ -258,7 +258,7 @@ function boot(R){
  function catchHit(c){const i=ci;const L=tally(c),el=$('n'+c.w);el.textContent=score[c.w];el.classList.add('pop');setTimeout(()=>el.classList.remove('pop'),180);
   const [tpl,v,lvl]=lineFor(c,i);if(L!==-1)lineFor.lastLeader=L;
   const b=$('ban');b.style.background=col(c.w);b.textContent=`${A[c.w]} +1  ·  ${sc(score)}`;b.classList.add('on');setTimeout(()=>b.classList.remove('on'),1100);ban={w:c.w,text:b.textContent,t0:performance.now()};
-  $('lead').textContent=leadText();whistle(1);hold=Math.max(1.2,say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)})));if(navigator.vibrate)navigator.vibrate(30)}
+  $('lead').textContent=leadText();whistle(1);hold=Math.max(2,say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)})));if(navigator.vibrate)navigator.vibrate(30)}
  function ui(){const b=at(now,live.XY);$('clock').textContent=fmt(now);$('spd').textContent=now>=T?'Finished':b.m==='d'&&b.d>=0?'Drifting':'Motoring ▸▸';
   if(b.d!==lastD&&b.d>=0){lastD=b.d;$('drift').textContent=`Drift ${b.d+1} of ${D.length}`;const ch=$('chap');ch.textContent=`Drift ${b.d+1}`;ch.style.opacity=1;clearTimeout(ui.t);ui.t=setTimeout(()=>ch.style.opacity=0,1800);chap={text:ch.textContent,t0:performance.now()};
    // a word at the start of a drift, only when nothing else is being said
@@ -280,7 +280,7 @@ function boot(R){
   const tpl=pick(r.mx===0?LINES.none:r.tied||r.L<0?LINES.draw:LINES.win);say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)}));
   if(rec)rec.endAt=performance.now()+5500}
  function frame(ts){if(!playing)return;const dt=Math.min(.25,(ts-last)/1000);last=ts;
-  if(hold>0)hold-=dt;else{const b=at(now,live.XY);now+=dt/(PACE[b.m==='d'&&b.d<0?'m':b.m]*R.sc);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
+  if(hold>0)hold-=dt;else{const b=at(now,live.XY);now+=dt*(b.m==='g'?GAP_SPEED:SPEED);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
   if(now>=T){finish();return}
   live.fdt=dt;if(rec&&rec.v)rec.v.fdt=dt;draw();ui();requestAnimationFrame(frame)}
  function reset(){now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;ban=chap=cap=null;ended=false;
