@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:catch_log/ble/protocol.dart';
@@ -13,18 +14,23 @@ import 'package:catch_log/ui/anglers_screen.dart';
 import 'package:catch_log/ui/home_screen.dart';
 import 'package:catch_log/ui/meter_cards.dart';
 import 'package:catch_log/ui/settings_screen.dart';
+import 'package:catch_log/ui/old_trips_screen.dart';
 import 'package:catch_log/ui/sync_screen.dart';
 import 'package:catch_log/ui/theme.dart';
 import 'package:catch_log/ui/trip_screen.dart';
 import 'package:catch_log/ui/widgets.dart';
 import 'package:catch_log/core/astro.dart';
 import 'package:catch_log/core/meter.dart';
+import 'package:catch_log/core/my_maps.dart';
 import 'package:catch_log/core/conditions.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'support/my_map.dart';
 
 /// Renders each screen at the Galaxy S21's size (1080 x 2400 px at 480 dpi,
 /// so 360 x 800 dp) with font scales from normal up to the largest Android
@@ -493,6 +499,76 @@ void main() {
       expect(find.text('Try it with the demo session'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'empty home');
       await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => repo.db.close());
+    });
+
+    sweep('the Old trips screen finds a map, adds it and lists it at font ×$scale', (tester) async {
+      _useS21(tester);
+      final tmp = Directory.systemTemp.createTempSync('catchlog');
+      final repo = await tester.runAsync(() => _repoWithFixtures(tmp));
+      final services = AppServices(
+          repo: repo!, httpClient: MockClient((_) async => http.Response(madeUpMap, 200)));
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+      }
+
+      await tester.pumpWidget(_app(services, OldTripsScreen(pickFiles: () async => [
+            XFile.fromData(utf8.encode(madeUpGpx(DateTime.utc(2023, 2, 25, 6, 40), pins: {'Jase': 2})), name: 'day.gpx'),
+          ]), scale));
+      await settle();
+      final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+      await tester.enterText(find.byType(TextField), 'not a link');
+      await tester.ensureVisible(find.text('Find trip'));
+      await tester.pump();
+      await tester.tap(find.text('Find trip'));
+      await settle();
+      await tester.scrollUntilVisible(find.textContaining("isn't a My Maps link"), 100, scrollable: list);
+      expect(_overflows(tester), isEmpty, reason: 'error');
+
+      await tester.scrollUntilVisible(find.byType(TextField), -100, scrollable: list);
+      await tester.enterText(find.byType(TextField), 'https://www.google.com/maps/d/edit?mid=abc');
+      await tester.ensureVisible(find.text('Find trip'));
+      await tester.pump();
+      await tester.tap(find.text('Find trip'));
+      await settle();
+      await tester.scrollUntilVisible(find.text('Add trip'), 100, scrollable: list);
+      expect(find.text('Made-up Day'), findsOneWidget);
+      expect(find.text('Catches: Jase 2, Matt 1'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'preview');
+
+      await tester.scrollUntilVisible(find.text('Pick GPX files'), -100, scrollable: list);
+      await tester.ensureVisible(find.text('Pick GPX files'));
+      await tester.pump();
+      await tester.tap(find.text('Pick GPX files'));
+      await settle();
+      await tester.scrollUntilVisible(find.text('Change start'), 100, scrollable: list);
+      expect(find.text('Made-up Day'), findsNothing);
+      expect(find.text('Catches: Jase 1'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'GPX preview');
+
+      // Added straight to the repository: "Add trip" goes on to the trip
+      // screen, whose map is a platform view.
+      await tester.runAsync(() async => repo.addOldTrip(await fetchMyMap(services.httpClient, 'abc')));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_app(services, const Scaffold(body: Column(children: [OldTripNote(OldSource.gpx), Expanded(child: OldTripsScreen())])), scale));
+      await settle();
+      await tester.scrollUntilVisible(find.byTooltip('Remove Made-up Day'), 100,
+          scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+      await tester.ensureVisible(find.byTooltip('Remove Made-up Day'));
+      await tester.pump();
+      expect(_overflows(tester), isEmpty, reason: 'listed');
+      await tester.tap(find.byTooltip('Remove Made-up Day'));
+      await settle();
+      expect(_overflows(tester), isEmpty, reason: 'remove dialog');
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await settle();
+      for (var i = 0; i < 20 && tester.any(find.text('On this phone')); i++) {
+        await settle();
+      }
+      expect(find.text('On this phone'), findsNothing);
       await tester.runAsync(() => repo.db.close());
     });
 

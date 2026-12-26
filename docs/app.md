@@ -18,9 +18,17 @@ The code is in [`app/`](../app).
 
 **Anglers on the buttons** (Settings) says who is on each catch button, with a name. Whoever is on button 1 is purple and on button 2 light blue, everywhere in the app and on the logger; anyone after them picks one of the logger's six colours. The logger stores the list and writes each catch with the button, the person's permanent id and their name, so a button can change hands over the years without mixing anyone's catches up. Pick someone the logger already knows from the person button beside the name, so they keep their id. A change is saved on the phone and sent at the next sync (protocol `SET_PERSON`); until then the screen says it's waiting. If the logger refuses it (a bad name, two the same), the sync carries on and the change stays queued. Renaming someone renames all their catches. The logger has 2 buttons, so a third or fourth angler shows on its screen but can't log a catch yet.
 
-**Settings** (the gear at the top of the home screen) holds everything else, in three groups. **Logger:** anglers on the buttons, home, logger firmware. **Data:** Demo and Start fresh. **App:** updates, about and Dev.
+**Settings** (the gear at the top of the home screen) holds everything else, in three groups. **Logger:** anglers on the buttons, home, logger firmware. **Data:** Demo, Old trips and Start fresh. **App:** updates, about and Dev.
 
 **Demo** (Settings, Data) is one switch for the Bemm River sample session, in the app and on the logger together ([game.md](game.md#demo-mode)). On, the app loads the session (dated 52 weeks back so it can't clash with real logs) and the logger's screen plays it at the next sync (protocol `SET_DEMO`); while it's on, catch presses on the logger play on the made-up session and nothing is recorded, so switch it off before fishing for real. Off removes the session from the app and puts the logger back on the real one at the next sync. The app offers to sync straight away. The button on the empty home screen switches it on too.
+
+**Old trips** (Settings, Data) brings in trips from before this logger, from GPX files or from Google My Maps.
+
+**GPX files** are the better source, because every point has its own time and often its speed. Pick all of a trip's files together (the old logger wrote one an hour): the app joins them, skips empty ones, and splits them into trips at breaks of more than 45 minutes. A pin without a time takes the time of the nearest point, which for the old logger's pins is the very point it was dropped on. The old logger's files (named "JPI4 Track" inside) hold local time marked as UTC, with the date a day late until midnight UTC, and the app corrects both. Pins at 0, 0 were dropped before the GPS had a fix: they can't be placed, so they're left out and the preview says how many.
+
+**My Maps:** paste a map's link; the app downloads its KML, shows the date, times and catch pins it found, and adds it as a trip. The map has to be shared by link, because the app never signs in to Google. My Maps doesn't keep the time of each point, only when a track started and how long it took, so the app spreads the points evenly over that and gives each pin the time of the nearest point on its track. Catch times and speeds are therefore estimates, and the trip says so.
+
+Either way, any named pin other than a track's start or end counts as a catch by that name. **Change start** moves the whole trip when its date or time is wrong. Adding a trip that's already here (the same file or map, or one starting at exactly the same spot, such as the GPX files a map was made from) replaces it. Old trips count in **All time** but never in the trip meter, can't be added on top of another trip, and can be removed one at a time.
 
 **Start fresh** (Settings, Data) clears out old or test data from the phone and the logger together, after two confirmations: a list of what goes, then typing FRESH. The phone is cleared at once (every trip, catch, event, battery reading, the received data, cached weather and tides, the trip meter's reset) and Demo is switched off. At the start of the next sync, before anything is sent, the logger moves everything it has logged into an archive folder on its card and starts its trip from zero ([ble-protocol.md](ble-protocol.md#start-fresh)), so nothing old can sync back. The anglers, home and other settings stay, photos stay in the gallery, and the archive can still be read off the card on a PC. A logger on firmware from before this stops the sync with a message to update it first.
 
@@ -95,7 +103,8 @@ app/lib/
     crc32.dart       CRC-32 (zlib), the same as the firmware and web page
     streams.dart     the data streams' rows, the check column, dating undated rows
     catch_events.dart  catches from the events stream, less undos
-    log_csv.dart     the old single-file CSV (sample trips only) -> TrackPoint / CatchEvent
+    log_csv.dart     the old single-file CSV (sample and old trips) -> TrackPoint / CatchEvent
+    my_maps.dart     old trips from GPX files or a Google My Maps link
     trips.dart       trip splitting, route segments, stats, replay interpolation
     gpx.dart         GPX 1.1 export (matches the web page's output)
     photo_match.dart photos -> nearest catch by timestamp
