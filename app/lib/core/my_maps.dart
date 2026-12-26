@@ -257,6 +257,7 @@ List<OldTrip> parseGpx(List<(String, String)> files) {
       throw MyMapsException("Couldn't read $name.");
     }
     if (root.localName != 'gpx') throw MyMapsException("$name isn't a GPX file.");
+    final oldLogger = _child(root, 'name') == 'JPI4 Track';
     double? number(XmlElement e, String tag) => double.tryParse(_child(e, tag) ?? '');
 
     final tracks = <OldTrack>[];
@@ -264,8 +265,9 @@ List<OldTrip> parseGpx(List<(String, String)> files) {
       final pts = <(DateTime, (double, double), double?, double?, double?)>[];
       for (final e in trk.descendantElements.where((e) => e.localName == 'trkpt')) {
         final at = _latLon(e);
-        final t = DateTime.tryParse(_child(e, 'time') ?? '');
+        var t = DateTime.tryParse(_child(e, 'time') ?? '');
         if (at == null) continue;
+        if (t != null && oldLogger) t = oldLoggerTime(t);
         if (t == null) {
           untimed = true;
           continue;
@@ -338,6 +340,17 @@ List<OldTrip> parseGpx(List<(String, String)> files) {
   close();
   if (out.isEmpty) throw const MyMapsException('There are no tracks in what you picked.');
   return out;
+}
+
+/// The real time of a point from Jason's old logger ("JPI4 Track" files).
+/// It wrote local time marked as UTC, and until midnight UTC (11 am in
+/// daylight saving, 10 am otherwise) a date one day late. Worked out from
+/// phone photos taken within metres of the track, and from a file whose date
+/// steps back a day at 11:00. The phone's zone is taken as the logger's.
+DateTime oldLoggerTime(DateTime t) {
+  final local = DateTime(t.year, t.month, t.day, t.hour, t.minute, t.second);
+  final late = Duration(hours: t.hour, minutes: t.minute, seconds: t.second) < local.timeZoneOffset;
+  return (late ? DateTime(t.year, t.month, t.day - 1, t.hour, t.minute, t.second) : local).toUtc();
 }
 
 OldTrack? _nearest(List<OldTrack> tracks, (double, double) at) {

@@ -94,16 +94,14 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
     });
   }
 
-  /// Shows [trips] to check. One that's already here keeps the date it was
-  /// given there, if that was changed.
+  /// Shows [trips] to check. The same file or map again keeps the start it was
+  /// given before, if that was changed.
   Future<void> _show(List<OldTrip> trips) async {
     final found = <_Found>[];
     for (final t in trips) {
       final copy = await _services.repo.sameOldTrip(t);
-      var shift = copy?.start?.difference(t.start) ?? Duration.zero;
-      // A map's start is only to the minute, so it's a little off the file's.
-      if (copy?.mid != t.mid) shift = Duration(minutes: (shift.inSeconds / 300).round() * 5);
-      found.add(_Found(t, copy, shift));
+      final again = copy?.mid == t.mid;
+      found.add(_Found(t, copy, again ? copy!.start?.difference(t.start) ?? Duration.zero : Duration.zero));
     }
     if (mounted) setState(() => _found = found);
   }

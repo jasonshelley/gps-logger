@@ -182,4 +182,24 @@ void main() {
     await expectLater(repo.addOldTrip(gpx, shift: const Duration(days: 2)), throwsA(isA<MyMapsException>()));
     expect(await repo.trips(), hasLength(2));
   });
+
+  test("the old logger's clock is put right: local time, a day late until midnight UTC", () {
+    // Its label for a local time: that time marked UTC, a day on before 11 am (10 am outside daylight saving).
+    DateTime label(DateTime local) {
+      final early = Duration(hours: local.hour, minutes: local.minute) < local.timeZoneOffset;
+      return DateTime.utc(local.year, local.month, local.day + (early ? 1 : 0), local.hour, local.minute, local.second);
+    }
+
+    for (final local in [
+      DateTime(2023, 2, 24, 6, 40, 36), DateTime(2023, 2, 24, 14, 46), DateTime(2023, 3, 4, 10, 59, 54), //
+      DateTime(2023, 3, 4, 11), DateTime(2023, 7, 1, 9, 59), DateTime(2023, 7, 1, 10),
+    ]) {
+      expect(oldLoggerTime(label(local)), local.toUtc(), reason: '$local');
+    }
+    // Only for its own files.
+    final file = madeUpGpx(DateTime.utc(2023, 2, 24, 23, 0));
+    expect(parseGpx([('a.gpx', file)]).single.start, DateTime.utc(2023, 2, 24, 23, 0));
+    final old = file.replaceFirst('<trk>', '<name>JPI4 Track</name><trk>');
+    expect(parseGpx([('a.gpx', old)]).single.start, oldLoggerTime(DateTime.utc(2023, 2, 24, 23, 0)));
+  });
 }
