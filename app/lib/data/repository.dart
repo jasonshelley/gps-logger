@@ -20,12 +20,13 @@ import '../core/trips.dart';
 import 'trip_game.dart';
 
 class Trip {
-  const Trip(this.id, this.stats, {this.old = false});
+  const Trip(this.id, this.stats, {this.source});
   final int id;
   final TripStats stats;
 
-  /// Brought in from Google My Maps: its times are estimates.
-  final bool old;
+  /// Where an old trip was brought in from; null for the logger's own.
+  final OldSource? source;
+  bool get old => source != null;
 }
 
 class TripData {
@@ -49,13 +50,21 @@ class StoredCatch {
   DateTime? get time => event.time;
 }
 
-/// A trip brought in from Google My Maps, as listed in Settings.
+/// Where an old trip came from: a GPX file has every point's time, a My Maps
+/// map only each track's start and length.
+enum OldSource { myMaps, gpx }
+
+/// A trip brought in from a GPX file or Google My Maps, as listed in Settings.
 class OldTripFile {
-  const OldTripFile(this.fileId, {required this.mid, required this.title, required this.start});
+  const OldTripFile(this.fileId, {required this.mid, required this.title, required this.start, this.end, this.from});
   final int fileId;
   final String mid;
   final String title;
   final DateTime? start;
+  final DateTime? end;
+
+  /// The first point, which says whether another file is the same trip.
+  final (double lat, double lon)? from;
 }
 
 class ImportResult {
@@ -260,43 +269,66 @@ class Repository {
     _notify();
   }
 
-  // --- Old trips from Google My Maps (core/my_maps.dart) --------------------
+  // --- Old trips from GPX files and Google My Maps (core/my_maps.dart) ------
   //
-  // Each is a file named 'mymaps-<map id>~<title>.csv'. They count in the
+  // Each is a file named 'mymaps-<map id>~<title>.csv', or
+  // 'mymaps-gpx-<checksum>~<title>.csv' from GPX files. They count in the
   // all-time totals but never in the trip meter, and can be removed one by one.
 
   static const oldTripPrefix = 'mymaps-';
 
-  Future<List<OldTripFile>> oldTrips() async => [
-        for (final f in await db.query('files',
-            where: 'name LIKE ?', whereArgs: ['$oldTripPrefix%'], orderBy: 'id'))
-          if ((f['name'] as String) case final name)
-            OldTripFile(
-              f['id'] as int,
-              mid: name.substring(oldTripPrefix.length, name.indexOf('~')),
-              title: name.substring(name.indexOf('~') + 1, name.length - '.csv'.length),
-              start: switch (Sqflite.firstIntValue(
-                  await db.rawQuery('SELECT MIN(t) FROM points WHERE file_id = ?', [f['id']]))) {
-                final t? => _utcMs(t),
-                null => null,
-              },
-            ),
-      ];
-
-  /// Adds [trip], its dates moved by [shift]. Refuses one that would land on
-  /// top of something already here, so a real trip can never be changed by it.
-  Future<ImportResult> addOldTrip(OldTrip trip, {Duration shift = Duration.zero}) async {
-    if ((await oldTrips()).any((t) => t.mid == trip.mid)) {
-      throw const MyMapsException('This map is already here.');
+  Future<List<OldTripFile>> oldTrips() async {
+    final out = <OldTripFile>[];
+    for (final f in await db.query('files',
+        where: 'name LIKE ?', whereArgs: ['$oldTripPrefix%'], orderBy: 'id')) {
+      final name = f['name'] as String;
+      final id = f['id'] as int;
+      Future<Map<String, Object?>?> edge(String dir) async => (await db.query('points',
+              columns: ['t', 'lat', 'lon'], where: 'file_id = ?', whereArgs: [id], orderBy: 't $dir', limit: 1))
+          .firstOrNull;
+      final first = await edge('ASC'), last = await edge('DESC');
+      out.add(OldTripFile(
+        id,
+        mid: name.substring(oldTripPrefix.length, name.indexOf('~')),
+        title: name.substring(name.indexOf('~') + 1, name.length - '.csv'.length),
+        start: first == null ? null : _utcMs(first['t'] as int),
+        end: last == null ? null : _utcMs(last['t'] as int),
+        from: first == null ? null : (first['lat'] as double, first['lon'] as double),
+      ));
     }
+    return out;
+  }
+
+  /// The old trip already here that [trip] is another copy of (the same map
+  /// or file, or one that starts at exactly the same spot), or null.
+  Future<OldTripFile?> sameOldTrip(OldTrip trip) async {
+    final (lat, lon) = trip.tracks.first.points.first;
+    for (final t in await oldTrips()) {
+      if (t.mid == trip.mid) return t;
+      // About a centimetre: the two copies are rounded differently.
+      if (t.from case (final a, final b) when (a - lat).abs() < 1e-7 && (b - lon).abs() < 1e-7) return t;
+    }
+    return null;
+  }
+
+  /// Adds [trip], its times moved by [shift], in place of the copy already
+  /// here if there is one ([sameOldTrip]). Refuses one that would land on top
+  /// of anything else, so a real trip can never be changed by it.
+  Future<ImportResult> addOldTrip(OldTrip trip, {Duration shift = Duration.zero}) async {
+    final copy = await sameOldTrip(trip);
     final gap = tripGap.inMilliseconds;
     final from = trip.start.add(shift).millisecondsSinceEpoch - gap;
     final to = trip.end.add(shift).millisecondsSinceEpoch + gap;
-    if ((await trips()).any((t) => t.stats.startMs <= to && t.stats.endMs >= from)) {
-      throw const MyMapsException('There is already a trip at that date and time.');
+    final a = copy?.start?.millisecondsSinceEpoch, b = copy?.end?.millisecondsSinceEpoch;
+    for (final t in await trips()) {
+      if (t.old && a != null && b != null && t.stats.startMs >= a && t.stats.endMs <= b) continue;
+      if (t.stats.startMs <= to && t.stats.endMs >= from) {
+        throw const MyMapsException('There is already a trip at that date and time.');
+      }
     }
     final bytes = trip.toCsv(shift: shift);
     final title = trip.title.replaceAll(RegExp(r'[/\\~:*?"<>|]'), ' ').trim();
+    if (copy != null) await removeOldTrip(copy.fileId);
     return importLog('$oldTripPrefix${trip.mid}~$title.csv', bytes, Crc32.of(bytes));
   }
 
@@ -304,13 +336,15 @@ class Repository {
   Future<void> removeOldTrip(int fileId) async => _removeFiles(await db.query('files',
       where: 'id = ? AND name LIKE ?', whereArgs: [fileId, '$oldTripPrefix%']));
 
-  /// The trips that came from My Maps. A trip's id is its first point's time.
-  Future<Set<int>> _oldTripIds() async => {
+  /// The trips that were brought in, and from where. A trip's id is its first point's time.
+  Future<Map<int, OldSource>> _oldTripIds() async => {
         for (final r in await db.rawQuery(
-            'SELECT t FROM points WHERE t IN (SELECT id FROM trips) '
-            'AND file_id IN (SELECT id FROM files WHERE name LIKE ?)',
+            'SELECT points.t AS t, files.name AS name FROM points JOIN files ON files.id = points.file_id '
+            'WHERE points.t IN (SELECT id FROM trips) AND files.name LIKE ?',
             ['$oldTripPrefix%']))
-          r['t'] as int
+          r['t'] as int: (r['name'] as String).startsWith('$oldTripPrefix${OldTrip.gpxPrefix}')
+              ? OldSource.gpx
+              : OldSource.myMaps,
       };
 
   /// Settings that are data rather than preferences: "Erase all data"
@@ -462,7 +496,7 @@ class Repository {
         'max_lon': s.bounds?.maxLon,
       };
 
-  Trip _tripFromRow(Map<String, Object?> r, Set<int> old) {
+  Trip _tripFromRow(Map<String, Object?> r, Map<int, OldSource> old) {
     final b = r['min_lat'] == null
         ? null
         : GeoBounds(r['min_lat'] as double, r['min_lon'] as double, r['max_lat'] as double,
@@ -479,7 +513,7 @@ class Repository {
         catchesByAngler: (jsonDecode(r['catches'] as String) as Map).cast<String, int>(),
         bounds: b,
       ),
-      old: old.contains(r['id']),
+      source: old[r['id']],
     );
   }
 

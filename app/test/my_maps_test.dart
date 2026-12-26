@@ -113,7 +113,7 @@ void main() {
 
     final listed = (await repo.oldTrips()).single;
     expect((listed.mid, listed.title, listed.start), ('abc_1-2', 'Made-up Day', DateTime.utc(2023, 2, 25, 6, 40)));
-    await expectLater(repo.addOldTrip(map()), throwsA(isA<MyMapsException>()));
+    expect(trips.last.source, OldSource.myMaps);
 
     await repo.removeSamples(); // Demo off doesn't take it
     expect(await repo.oldTrips(), hasLength(1));
@@ -127,9 +127,59 @@ void main() {
   test('the date can be moved, but not onto another trip', () async {
     await repo.addOldTrip(map(), shift: const Duration(days: -1));
     expect((await repo.trips()).single.stats.start, DateTime.utc(2023, 2, 24, 6, 40));
-    final other = parseMyMap(madeUpMap, mid: 'other');
+    final other = parseMyMap(madeUpMap.replaceAll('149.0,', '149.0001,'), mid: 'other');
     await expectLater(repo.addOldTrip(other, shift: const Duration(days: -1)), throwsA(isA<MyMapsException>()));
     await repo.addOldTrip(other);
+    expect(await repo.trips(), hasLength(2));
+  });
+
+  final morning = DateTime.utc(2023, 2, 25, 6, 40, 36);
+
+  test('GPX files keep their own times, speeds and headings, and join up', () {
+    final trips = parseGpx([
+      ('b.gpx', madeUpGpx(morning.add(const Duration(seconds: 66)), lat: -37.01, pins: {'Matt': 3})),
+      ('empty.gpx', '\ufeff<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg></trkseg></trk></gpx>'),
+      ('Day 5.gpx', madeUpGpx(morning, pins: {'Jase': 7})),
+      ('later.gpx', madeUpGpx(morning.add(const Duration(hours: 8)))),
+    ]);
+    expect([for (final t in trips) (t.title, t.pointCount, t.fromGpx)], [('Day 5', 22, true), ('later', 11, true)]);
+    final log = parseLogCsv(latin1.decode(trips.first.toCsv()));
+    expect(log.badLines, 0);
+    expect(log.points.first.time, morning);
+    expect(log.points[7].time, morning.add(const Duration(seconds: 42)));
+    expect((log.points[7].speedKmh, log.points[7].courseDeg, log.points.first.courseDeg), (7, 90, null));
+    // Each pin gets the time of the point it was dropped on.
+    expect([for (final c in log.catches) (c.angler, c.time)], [
+      ('Jase', morning.add(const Duration(seconds: 42))),
+      ('Matt', morning.add(const Duration(seconds: 66 + 18))),
+    ]);
+  });
+
+  test('says why GPX files cannot be used', () {
+    Matcher says(String text) => throwsA(isA<MyMapsException>().having((e) => e.message, 'message', contains(text)));
+    expect(() => parseGpx([('a.jpg', 'xx')]), says("Couldn't read a.jpg"));
+    expect(() => parseGpx([('a.kml', '<kml/>')]), says("isn't a GPX file"));
+    expect(() => parseGpx([('a.gpx', '<gpx/>')]), says('no tracks'));
+    expect(() => parseGpx([('a.gpx', madeUpGpx(morning).replaceAll(RegExp('<time>.*?</time>'), ''))]), says('no times'));
+  });
+
+  test("a map's GPX files replace it, and re-adding moves it, without a duplicate", () async {
+    await repo.addOldTrip(map(), shift: const Duration(days: -1));
+    final gpx = parseGpx([('Day 5.gpx', madeUpGpx(morning, pins: {'Jase': 7}))]).single;
+    expect((await repo.sameOldTrip(gpx))!.title, 'Made-up Day');
+    await repo.addOldTrip(gpx, shift: const Duration(days: -1));
+    var trip = (await repo.trips()).single;
+    expect((trip.source, trip.stats.pointCount, trip.stats.start),
+        (OldSource.gpx, 11, morning.subtract(const Duration(days: 1))));
+    await repo.addOldTrip(gpx);
+    trip = (await repo.trips()).single;
+    expect(trip.stats.start, morning);
+    expect((await repo.oldTrips()).single.title, 'Day 5');
+    expect((await repo.totals()).catches, 1);
+
+    // Another trip in the way: refused, and the copy already here stays.
+    await repo.addOldTrip(parseGpx([('x.gpx', madeUpGpx(morning.add(const Duration(days: 2)), lon: 150))]).single);
+    await expectLater(repo.addOldTrip(gpx, shift: const Duration(days: 2)), throwsA(isA<MyMapsException>()));
     expect(await repo.trips(), hasLength(2));
   });
 }

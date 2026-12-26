@@ -122,7 +122,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ListTile(
                 leading: const Icon(Icons.history_rounded),
                 title: const Text('Old trips'),
-                subtitle: const Text('Bring in trips from Google My Maps'),
+                subtitle: const Text('Bring in trips from GPX files or Google My Maps'),
                 onTap: () async {
                   await Navigator.of(context).push(OldTripsScreen.route());
                   _reload();

@@ -1,4 +1,10 @@
-/// Old trips from Google My Maps: reads the KML Google gives for a map made
+/// Old trips from GPX files or Google My Maps.
+///
+/// A GPX file has the time of every point, so it's used as it is (parseGpx).
+/// Its pins have no time, but a pin dropped by the logger sits exactly on a
+/// logged point, so that point's time is the catch's.
+///
+/// My Maps: reads the KML Google gives for a map made
 /// from GPX tracks and turns it into the logger's CSV, so it imports like any
 /// other log (docs/app.md, "Old trips").
 ///
@@ -15,7 +21,9 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
+import 'crc32.dart';
 import 'geo.dart';
+import 'trips.dart' show tripGap;
 
 /// Something about the link or the map that the person can act on.
 class MyMapsException implements Exception {
@@ -55,31 +63,54 @@ Future<OldTrip> fetchMyMap(http.Client client, String mid) async {
 }
 
 class OldTrack {
-  const OldTrack(this.start, this.duration, this.points);
+  const OldTrack(this.start, this.duration, this.points)
+      : times = null,
+        speedsKmh = null,
+        courses = null,
+        alts = null;
+
+  /// From a GPX file: every point's own time, and what else it recorded.
+  OldTrack.timed(this.points, List<DateTime> this.times, {this.speedsKmh, this.courses, this.alts})
+      : start = times.first,
+        duration = times.last.difference(times.first);
+
   final DateTime start; // UTC
   final Duration duration;
   final List<(double lat, double lon)> points;
+  final List<DateTime>? times;
+  final List<double?>? speedsKmh;
+  final List<double?>? courses;
+  final List<double?>? alts;
 
-  /// Estimated: the points are taken as evenly spaced in time.
-  DateTime timeOf(int i) => points.length < 2
+  /// The point's own time, or an estimate: the points taken as evenly spaced.
+  DateTime timeOf(int i) => times != null
+      ? times![i]
+      : points.length < 2
       ? start
       : start.add(Duration(seconds: (duration.inSeconds * i / (points.length - 1)).round()));
 }
 
 /// A named pin that isn't a track's start or end: taken as a catch by [name].
 class OldPin {
-  const OldPin(this.name, this.lat, this.lon, this.track);
+  const OldPin(this.name, this.lat, this.lon, this.track, {this.time});
   final String name;
   final double lat;
   final double lon;
 
   /// The track in the pin's own layer, or null if the layer has none.
   final OldTrack? track;
+
+  /// When it was dropped, if the file says.
+  final DateTime? time;
 }
 
 class OldTrip {
   const OldTrip({required this.mid, required this.title, required this.tracks, required this.pins});
+
+  /// The map's id, or [gpxPrefix] and a checksum for GPX files.
   final String mid;
+  static const gpxPrefix = 'gpx-';
+  bool get fromGpx => mid.startsWith(gpxPrefix);
   final String title;
   final List<OldTrack> tracks; // by start time
   final List<OldPin> pins;
@@ -98,7 +129,7 @@ class OldTrip {
 
   /// The trip as a logger CSV, moved by [shift] (to correct a wrong date).
   Uint8List toCsv({Duration shift = Duration.zero}) {
-    final rows = <String>['type,time_utc,lat,lon,speed_kmh,hdop,comment'];
+    final rows = <String>['type,time_utc,lat,lon,alt_m,speed_kmh,course_deg,hdop,comment'];
     String stamp(DateTime t) => '${t.add(shift).toIso8601String().split('.').first}Z';
 
     // Whole seconds, always going forward: one track can start in the same
@@ -109,6 +140,7 @@ class OldTrip {
       final times = <DateTime>[];
       for (var i = 0; i < tr.points.length; i++) {
         var t = tr.timeOf(i);
+        t = DateTime.fromMillisecondsSinceEpoch(t.millisecondsSinceEpoch ~/ 1000 * 1000, isUtc: true);
         if (prev != null && !t.isAfter(prev)) t = prev.add(const Duration(seconds: 1));
         times.add(t);
         prev = t;
@@ -116,7 +148,7 @@ class OldTrip {
       timed[tr] = times;
       for (var i = 0; i < times.length; i++) {
         final (lat, lon) = tr.points[i];
-        // Speed over a few points either side, from the estimated times.
+        // The recorded speed, or one worked out over a few points either side.
         // HDOP isn't known; 1.0 (a good fix) lets the movement rule count it.
         final a = math.max(0, i - 2), b = math.min(times.length - 1, i + 2);
         var m = 0.0;
@@ -124,8 +156,9 @@ class OldTrip {
           m += haversineM(tr.points[j].$1, tr.points[j].$2, tr.points[j + 1].$1, tr.points[j + 1].$2);
         }
         final s = times[b].difference(times[a]).inSeconds;
-        final kmh = s == 0 ? 0.0 : m / s * 3.6;
-        rows.add('track,${stamp(times[i])},$lat,$lon,${kmh.toStringAsFixed(1)},1.0,');
+        final kmh = tr.speedsKmh?[i] ?? (s == 0 ? 0.0 : m / s * 3.6);
+        rows.add('track,${stamp(times[i])},$lat,$lon,${tr.alts?[i]?.toStringAsFixed(1) ?? ''},'
+            '${kmh.toStringAsFixed(1)},${tr.courses?[i]?.toStringAsFixed(1) ?? ''},1.0,');
       }
     }
 
@@ -133,6 +166,10 @@ class OldTrip {
     for (final p in pins) {
       var best = double.infinity;
       late DateTime at;
+      if (p.time case final own?) {
+        at = DateTime.fromMillisecondsSinceEpoch(own.millisecondsSinceEpoch ~/ 1000 * 1000, isUtc: true);
+        best = -1;
+      }
       for (final tr in p.track != null ? [p.track!] : tracks) {
         for (var i = 0; i < tr.points.length; i++) {
           final d = haversineM(p.lat, p.lon, tr.points[i].$1, tr.points[i].$2);
@@ -145,7 +182,7 @@ class OldTrip {
       while (!used.add((p.name, at))) {
         at = at.add(const Duration(seconds: 1));
       }
-      rows.add('catch,${stamp(at)},${p.lat},${p.lon},,,${p.name} catch');
+      rows.add('catch,${stamp(at)},${p.lat},${p.lon},,,,,${p.name} catch');
     }
     return latin1.encode('${rows.join('\n')}\n');
   }
@@ -203,6 +240,127 @@ OldTrip parseMyMap(String kml, {required String mid}) {
   tracks.sort((a, b) => a.start.compareTo(b.start));
   final title = _clean(root.getElement('name')?.innerText ?? '');
   return OldTrip(mid: mid, title: title.isEmpty ? 'Old trip' : title, tracks: tracks, pins: pins);
+}
+
+/// Reads GPX [files] (name, text) picked together, split into trips wherever
+/// there's a break of more than [tripGap]: the old logger wrote a file an hour.
+/// Files with no points in them are skipped.
+List<OldTrip> parseGpx(List<(String, String)> files) {
+  final found = <(OldTrack, String, List<OldPin>)>[];
+  final loosePins = <OldPin>[];
+  var untimed = false;
+  for (final (name, text) in files) {
+    final XmlElement root;
+    try {
+      root = XmlDocument.parse(text.replaceFirst('\ufeff', '').trim()).rootElement;
+    } on XmlException {
+      throw MyMapsException("Couldn't read $name.");
+    }
+    if (root.localName != 'gpx') throw MyMapsException("$name isn't a GPX file.");
+    double? number(XmlElement e, String tag) => double.tryParse(_child(e, tag) ?? '');
+
+    final tracks = <OldTrack>[];
+    for (final trk in root.descendantElements.where((e) => e.localName == 'trk')) {
+      final pts = <(DateTime, (double, double), double?, double?, double?)>[];
+      for (final e in trk.descendantElements.where((e) => e.localName == 'trkpt')) {
+        final at = _latLon(e);
+        final t = DateTime.tryParse(_child(e, 'time') ?? '');
+        if (at == null) continue;
+        if (t == null) {
+          untimed = true;
+          continue;
+        }
+        // GPX 1.0's own speed is in m/s. The old logger wrote km/h, and a
+        // course of 0 when it had none.
+        final ms = number(e, 'speed');
+        final course = number(e, 'trueCourse') ?? number(e, 'course');
+        pts.add((
+          t.toUtc(), at, number(e, 'speedKmh') ?? (ms == null ? null : ms * 3.6), //
+          course == 0 ? null : course, number(e, 'ele'),
+        ));
+      }
+      if (pts.isEmpty) continue;
+      pts.sort((a, b) => a.$1.compareTo(b.$1));
+      tracks.add(OldTrack.timed([for (final p in pts) p.$2], [for (final p in pts) p.$1],
+          speedsKmh: [for (final p in pts) p.$3], courses: [for (final p in pts) p.$4], alts: [for (final p in pts) p.$5]));
+    }
+    final pins = <OldPin>[];
+    for (final e in root.childElements.where((e) => e.localName == 'wpt')) {
+      final at = _latLon(e);
+      final pin = _clean(_child(e, 'name') ?? '');
+      if (at == null || _endpoint.hasMatch(pin)) continue;
+      pins.add(OldPin(pin.isEmpty ? 'Catch' : pin, at.$1, at.$2, tracks.length == 1 ? tracks.single : _nearest(tracks, at),
+          time: DateTime.tryParse(_child(e, 'time') ?? '')?.toUtc()));
+    }
+    if (tracks.isEmpty) loosePins.addAll(pins);
+    final title = _clean(name.replaceFirst(RegExp(r'\.(gpx|xml)$', caseSensitive: false), ''));
+    for (final t in tracks) {
+      found.add((t, title, [for (final p in pins) if (p.track == t) p]));
+    }
+  }
+  if (found.isEmpty) {
+    throw MyMapsException(untimed
+        ? "These tracks have no times, so the app can't place them."
+        : 'There are no tracks in what you picked.');
+  }
+  if (loosePins.isNotEmpty) {
+    throw const MyMapsException('One of the files has pins but no track. Pick it together with its track in one file.');
+  }
+  found.sort((a, b) => a.$1.start.compareTo(b.$1.start));
+  final out = <OldTrip>[];
+  var group = <(OldTrack, String, List<OldPin>)>[];
+  void close() {
+    // One track point on its own isn't a trip.
+    if (group.fold(0, (n, g) => n + g.$1.points.length) > 1) {
+      final tracks = [for (final g in group) g.$1];
+      final (lat, lon) = tracks.first.points.first;
+      final id = Crc32.of(utf8.encode('${tracks.first.start.toIso8601String()} $lat $lon'));
+      out.add(OldTrip(
+        mid: '${OldTrip.gpxPrefix}${id.toRadixString(16).padLeft(8, '0')}',
+        title: group.first.$2.isEmpty ? 'Old trip' : group.first.$2,
+        tracks: tracks,
+        pins: [for (final g in group) ...g.$3],
+      ));
+    }
+    group = [];
+  }
+
+  DateTime? end;
+  for (final f in found) {
+    if (end != null && f.$1.start.difference(end) > tripGap) {
+      close();
+      end = null;
+    }
+    group.add(f);
+    final e = f.$1.start.add(f.$1.duration);
+    if (end == null || e.isAfter(end)) end = e;
+  }
+  close();
+  if (out.isEmpty) throw const MyMapsException('There are no tracks in what you picked.');
+  return out;
+}
+
+OldTrack? _nearest(List<OldTrack> tracks, (double, double) at) {
+  OldTrack? best;
+  var bestM = double.infinity;
+  for (final t in tracks) {
+    for (final (lat, lon) in t.points) {
+      final d = haversineM(at.$1, at.$2, lat, lon);
+      if (d < bestM) {
+        bestM = d;
+        best = t;
+      }
+    }
+  }
+  return best;
+}
+
+String? _child(XmlElement e, String tag) =>
+    e.childElements.where((c) => c.localName == tag).firstOrNull?.innerText.trim();
+
+(double, double)? _latLon(XmlElement e) {
+  final lat = double.tryParse(e.getAttribute('lat') ?? ''), lon = double.tryParse(e.getAttribute('lon') ?? '');
+  return lat == null || lon == null ? null : (lat, lon);
 }
 
 final _endpoint = RegExp(r'^(start|end) of ', caseSensitive: false);

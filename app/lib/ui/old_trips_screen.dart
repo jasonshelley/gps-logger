@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../core/my_maps.dart';
@@ -6,10 +9,15 @@ import '../main.dart';
 import 'format.dart';
 import 'trip_screen.dart';
 
-/// Settings > Old trips: paste a Google My Maps link, check what's in it, add
-/// it as a trip. Each one can be removed again on its own.
+/// Settings > Old trips: pick GPX files or paste a Google My Maps link, check
+/// what's in it, add it as a trip. Each one can be removed again on its own.
 class OldTripsScreen extends StatefulWidget {
-  const OldTripsScreen({super.key});
+  const OldTripsScreen({super.key, this.pickFiles = _pick});
+
+  /// Opens the phone's file picker. No type filter: phones disagree on what a
+  /// GPX file is. Tests pass their own.
+  final Future<List<XFile>> Function() pickFiles;
+  static Future<List<XFile>> _pick() => openFiles();
 
   static Route<void> route() => MaterialPageRoute(builder: (_) => const OldTripsScreen());
 
@@ -25,11 +33,8 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
   bool _busy = false;
   String? _error;
 
-  /// The map found, waiting for "Add trip", and the days its date is moved by.
-  OldTrip? _found;
-  int _shiftDays = 0;
-
-  Duration get _shift => Duration(days: _shiftDays);
+  /// The trips found, each waiting for "Add trip".
+  List<_Found> _found = [];
 
   @override
   void didChangeDependencies() {
@@ -68,45 +73,70 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
 
   Future<void> _find() async {
     FocusScope.of(context).unfocus();
-    setState(() => _found = null);
+    setState(() => _found = []);
     await _run(() async {
       final mid = myMapsId(_link.text);
       if (mid == null) {
         throw const MyMapsException("That isn't a My Maps link. It should start with google.com/maps/d/ and have mid= in it.");
       }
-      final trip = await fetchMyMap(_services.httpClient, mid);
-      if (mounted) {
-        setState(() {
-          _found = trip;
-          _shiftDays = 0;
-        });
-      }
+      await _show([await fetchMyMap(_services.httpClient, mid)]);
     });
   }
 
-  Future<void> _changeDate() async {
-    final was = _found!.start.toLocal();
+  Future<void> _pickGpx() async {
+    setState(() => _found = []);
+    await _run(() async {
+      final files = await widget.pickFiles();
+      if (files.isEmpty) return;
+      await _show(parseGpx([
+        for (final f in files) (f.name, utf8.decode(await f.readAsBytes(), allowMalformed: true)),
+      ]));
+    });
+  }
+
+  /// Shows [trips] to check. One that's already here keeps the date it was
+  /// given there, if that was changed.
+  Future<void> _show(List<OldTrip> trips) async {
+    final found = <_Found>[];
+    for (final t in trips) {
+      final copy = await _services.repo.sameOldTrip(t);
+      var shift = copy?.start?.difference(t.start) ?? Duration.zero;
+      // A map's start is only to the minute, so it's a little off the file's.
+      if (copy?.mid != t.mid) shift = Duration(minutes: (shift.inSeconds / 300).round() * 5);
+      found.add(_Found(t, copy, shift));
+    }
+    if (mounted) setState(() => _found = found);
+  }
+
+  /// Asks for the day, then the time, the trip really started.
+  Future<void> _changeStart(_Found f) async {
+    final was = f.trip.start.add(f.shift).toLocal();
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final day = await showDatePicker(
       context: context,
-      initialDate: was.add(_shift),
+      helpText: 'Day the trip started',
+      initialDate: was,
       firstDate: DateTime(2000),
       lastDate: now.isAfter(was) ? now : was,
     );
-    if (picked == null || !mounted) return;
-    // Counted in UTC days, so daylight saving can't make a day 23 hours.
-    setState(() => _shiftDays = DateTime.utc(picked.year, picked.month, picked.day)
-        .difference(DateTime.utc(was.year, was.month, was.day))
-        .inDays);
+    if (day == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      helpText: 'Time the trip started',
+      initialTime: TimeOfDay.fromDateTime(was),
+    );
+    if (time == null || !mounted) return;
+    setState(() => f.shift = DateTime(day.year, day.month, day.day, time.hour, time.minute, was.second)
+        .difference(f.trip.start.toLocal()));
   }
 
-  Future<void> _add() => _run(() async {
-        final r = await _services.repo.addOldTrip(_found!, shift: _shift);
+  Future<void> _add(_Found f) => _run(() async {
+        final r = await _services.repo.addOldTrip(f.trip, shift: f.shift);
         await _reload();
         if (!mounted) return;
         setState(() {
-          _found = null;
-          _link.clear();
+          _found = [for (final x in _found) if (x != f) x];
+          if (_found.isEmpty) _link.clear();
         });
         if (r.tripIds.isNotEmpty) {
           await Navigator.of(context).push(TripScreen.route(r.tripIds.reduce((a, b) => a < b ? a : b)));
@@ -118,7 +148,7 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
       context: context,
       builder: (c) => AlertDialog(
         title: Text('Remove ${f.title}?'),
-        content: const Text('It goes from this phone only. The map in Google My Maps stays, so you can add it again.'),
+        content: const Text('It goes from this app only. The file or map it came from stays, so you can add it again.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove')),
@@ -143,10 +173,20 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
         padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
         children: [
           Text(
-            'Paste the link to a Google My Maps map made from GPS tracks. The map must be shared by link.',
+            'Pick a trip\'s GPX files, all together if it has more than one.',
             style: t.bodyMedium,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: _busy ? null : _pickGpx,
+            child: const Text('Pick GPX files'),
+          ),
+          const SizedBox(height: 24),
+          Text(
+            'Or paste a Google My Maps link. The map must be shared by link.',
+            style: t.bodyMedium,
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: _link,
             decoration: const InputDecoration(labelText: 'My Maps link', border: OutlineInputBorder()),
@@ -155,7 +195,7 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
             onSubmitted: _busy ? null : (_) => _find(),
           ),
           const SizedBox(height: 12),
-          FilledButton(
+          OutlinedButton(
             onPressed: _busy ? null : _find,
             child: const Text('Find trip'),
           ),
@@ -165,7 +205,7 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
               padding: const EdgeInsets.only(top: 16),
               child: Text(_error!, style: t.bodyMedium?.copyWith(color: cs.error)),
             ),
-          if (_found != null) _preview(_found!),
+          for (final f in _found) _preview(f),
           if (have != null && have.isNotEmpty) ...[
             const SizedBox(height: 28),
             Text('On this phone', style: t.titleMedium),
@@ -173,7 +213,7 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(f.title),
-                subtitle: f.start == null ? null : Text(Fmt.date(f.start!)),
+                subtitle: f.start == null ? null : Text('${Fmt.date(f.start!)}, ${Fmt.time(f.start!)}'),
                 trailing: IconButton(
                   tooltip: 'Remove ${f.title}',
                   icon: const Icon(Icons.delete_outline_rounded),
@@ -186,9 +226,10 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
     );
   }
 
-  Widget _preview(OldTrip trip) {
+  Widget _preview(_Found f) {
+    final trip = f.trip;
     final t = Theme.of(context).textTheme;
-    final start = trip.start.add(_shift), end = trip.end.add(_shift);
+    final start = trip.start.add(f.shift), end = trip.end.add(f.shift);
     final catches = trip.catchesByAngler.entries.map((e) => '${e.key} ${e.value}').join(', ');
     return Card(
       margin: const EdgeInsets.only(top: 16),
@@ -205,7 +246,12 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
             Text(catches.isEmpty ? 'No catch pins' : 'Catches: $catches', style: t.bodyMedium),
             const SizedBox(height: 8),
             Text(
-              'My Maps doesn\'t keep the time of each point, so catch times and speeds will be estimates.',
+              [
+                trip.fromGpx
+                    ? 'Is the start time right? Old loggers sometimes had the wrong clock.'
+                    : 'My Maps doesn\'t keep the time of each point, so catch times and speeds will be estimates.',
+                if (f.copy case final c?) 'This replaces ${c.title}, which is already here.',
+              ].join('\n'),
               style: t.bodySmall,
             ),
             const SizedBox(height: 12),
@@ -213,8 +259,8 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                FilledButton(onPressed: _busy ? null : _add, child: const Text('Add trip')),
-                TextButton(onPressed: _busy ? null : _changeDate, child: const Text('Change date')),
+                FilledButton(onPressed: _busy ? null : () => _add(f), child: Text(f.copy == null ? 'Add trip' : 'Replace trip')),
+                TextButton(onPressed: _busy ? null : () => _changeStart(f), child: const Text('Change start')),
               ],
             ),
           ],
@@ -222,4 +268,13 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
       ),
     );
   }
+}
+
+/// A trip found, the copy of it already in the app if there is one, and how
+/// far its times are moved.
+class _Found {
+  _Found(this.trip, this.copy, this.shift);
+  final OldTrip trip;
+  final OldTripFile? copy;
+  Duration shift;
 }

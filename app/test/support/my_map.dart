@@ -21,3 +21,19 @@ String _layer(String at, double lat, List<String> pins) {
       '<br>Distance: 1.1 miles<br>Duration: 10 minutes and 0 seconds<br>Average Speed: 6.6 mph]]></description>'
       '<LineString><tessellate>1</tessellate><coordinates>\n   $line\n</coordinates></LineString></Placemark></Folder>';
 }
+
+/// A made-up hour from the old logger: a point every 6 s heading east, with a
+/// byte order mark, km/h speeds, a course of 0 for none, and untimed pins.
+String madeUpGpx(DateTime start, {int points = 11, double lat = -37, double lon = 149, Map<String, int> pins = const {}}) {
+  String at(int i) => 'lat="$lat" lon="${lon + i * 0.002}"';
+  return '\ufeff<?xml version="1.0" encoding="UTF-8"?>\n'
+      '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">'
+      '${[for (final e in pins.entries) '<wpt ${at(e.value)}><name>${e.key}</name></wpt>'].join()}'
+      '<trk><name>The Track</name><trkseg>'
+      '${[
+    for (var i = 0; i < points; i++)
+      '<trkpt ${at(i)}><time>${start.add(Duration(seconds: 6 * i)).toIso8601String()}</time>'
+          '<trueCourse>${i == 0 ? 0 : 90}</trueCourse><speedKmh>${i.toDouble()}</speedKmh></trkpt>'
+  ].join()}'
+      '</trkseg></trk></gpx>';
+}
