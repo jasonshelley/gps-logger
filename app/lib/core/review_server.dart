@@ -10,12 +10,17 @@ import 'dart:typed_data';
 /// Everything sits behind a four-digit code in the address, so someone else on
 /// the Wi-Fi can't just open it, and [_maxWrong] wrong codes switch sharing off.
 class ReviewServer {
-  ReviewServer._(this._server, this.code, this._page, this._photo);
+  ReviewServer._(this._server, this.code, this._page, this._photo, this._script);
 
   final HttpServer _server;
   final String code;
   final String Function() _page;
   final Future<Uint8List?> Function(int index) _photo;
+  final Future<Uint8List> Function(String name) _script;
+
+  /// The page's own scripts, which it loads only for a session fished from one
+  /// spot on the shore. Nothing else is given out by name.
+  static const scripts = {'rocks.js', 'rocks_scene.js', 'rocks_sky.js', 'three.module.min.js'};
 
   /// Answer other devices on the Wi-Fi too.
   bool shared = false;
@@ -25,6 +30,7 @@ class ReviewServer {
   static Future<ReviewServer> start({
     required String Function() page,
     required Future<Uint8List?> Function(int index) photo,
+    required Future<Uint8List> Function(String name) script,
     int port = 8080,
   }) async {
     HttpServer server;
@@ -33,7 +39,7 @@ class ReviewServer {
     } on SocketException {
       server = await HttpServer.bind(InternetAddress.anyIPv4, 0); // something else has it
     }
-    final s = ReviewServer._(server, '${1000 + Random.secure().nextInt(9000)}', page, photo);
+    final s = ReviewServer._(server, '${1000 + Random.secure().nextInt(9000)}', page, photo, script);
     server.listen((r) => unawaited(s._answer(r)), onError: (_) {});
     return s;
   }
@@ -63,6 +69,10 @@ class ReviewServer {
           ..contentType = ContentType.html
           ..set(HttpHeaders.cacheControlHeader, 'no-store');
         res.write(_page());
+      } else if (path.length == 2 && scripts.contains(path[1])) {
+        final bytes = await _script(path[1]);
+        res.headers.contentType = ContentType('text', 'javascript', charset: 'utf-8');
+        res.add(bytes);
       } else {
         final i = path.length == 3 && path[1] == 'p' ? int.tryParse(path[2]) : null;
         final bytes = i == null ? null : await _photo(i);

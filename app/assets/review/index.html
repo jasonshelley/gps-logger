@@ -5,7 +5,7 @@
 <!--
   The TV score review: a video game style look back at a session, its day, its
   trip and its year, on a map that fills the screen (docs/tv-review.md).
-  Catch Log fills in the three @@ marks (app/lib/core/tv_review.dart) and shows
+  Catch Log fills in the three @@ marks (app/lib/data/tv_review.dart) and shows
   the page in a WebView; the same page is what it serves to a TV or laptop.
   Laid out for 1920x1080 and scaled to fit. Old TV browsers may open it, so
   keep to CSS and JavaScript from about 2020.
@@ -20,7 +20,8 @@ html,body{margin:0;height:100%;background:#0b1214;color:var(--ink);font:500 30px
 /* the map runs past the 16:9 frame, so a longer phone screen has no black sides */
 #gl{position:absolute;left:-400px;top:-200px;width:2720px;height:1480px;opacity:0;transition:opacity .6s}
 #gl.on{opacity:1}
-#map{position:absolute;left:0;top:0;width:1920px;height:1080px;display:block;overflow:visible}
+/* land, light and marks are layers of their own, so a moving boat doesn't redraw the land */
+.map{position:absolute;left:0;top:0;width:1920px;height:1080px;display:block;overflow:visible;will-change:transform}
 /* 5% safe area all round: many TVs still crop the edges */
 #top{position:absolute;left:96px;right:96px;top:50px;height:72px;display:flex;align-items:center;justify-content:space-between}
 #tabs{display:flex}
@@ -111,6 +112,7 @@ svg text{font-family:Fredoka,sans-serif}
 #pic figcaption{position:absolute;left:24px;bottom:22px;background:rgba(20,25,29,.88);border-radius:22px;padding:8px 24px 12px;font:600 40px/1 Fredoka,sans-serif}
 @keyframes pic{from{opacity:.3;transform:scale(.05)}}
 #dots.wait i.on::after{animation-play-state:paused}
+.dark #trail,.dark #tail{stroke:#F8FAFC}.dark .faint{stroke:#CFE3EE;opacity:.3}
 .hot{transform:scale(0);opacity:0;transition:transform .9s cubic-bezier(.3,1.7,.5,1),opacity .5s}
 .spd{position:absolute;left:0;top:134px;background:rgba(20,25,29,.88);border-radius:26px;padding:14px 28px;font-size:28px}.spd b{display:block;font-size:44px;line-height:1.2}
 .spd i{display:inline-block;width:200px;height:16px;border-radius:8px;margin:0 10px}
@@ -125,7 +127,7 @@ svg text{font-family:Fredoka,sans-serif}
 button:focus{outline:none}button:focus-visible{outline:6px solid #fff;outline-offset:3px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
-<div id="wrap"><div id="fit"><div id="gl"></div><svg id="map" viewBox="0 0 1920 1080"><g id="cam"><g id="ground"></g><g id="lay"></g></g></svg>
+<div id="wrap"><div id="fit"><div id="gl"></div><svg class="map" viewBox="0 0 1920 1080"><g id="cam"><g id="ground"></g></g></svg><svg class="map" viewBox="0 0 1920 1080"><g id="light"></g></svg><svg class="map" viewBox="0 0 1920 1080"><g id="cam2"><g id="lay"></g></g></svg><div id="sun"></div>
 <div id="top"><div id="tabs"></div><div id="when"></div></div>
 <div id="scr"></div>
 <div id="bot"><div id="help"></div><div id="dots"></div><div id="cr"></div></div></div></div>
@@ -173,7 +175,7 @@ function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
  // Left on after the boat was put away: over 10 minutes still at the end with no fish, in a session that went somewhere.
  // Time stops a minute into it, so the drive doesn't end on a parked boat. Half the session or more is fishing, not parking.
  let end=n?P[n-1].t:m0;if(n){let k=n-1;while(k>0&&dist(P[k-1],P[n-1])<60)k--;const still=end-P[k].t;
-  if(still>10&&still<(end-m0)/2&&P.some(p=>dist(p,P[0])>=500)&&!T.some(t=>t>=P[k].s))end=P[k].t+1}
+  if(still>10&&still<(end-m0)/2&&P.some(p=>dist(p,P[0])>=500)&&!T.some(t=>t>=P[k].s)&&!spot({P}))end=P[k].t+1}
  const t1=Math.max(end,...C.map(c=>c.t)),h=at0.getUTCHours(),y=at0.getUTCFullYear(),wd=DAYS[at0.getUTCDay()];
  return{i,P,D,C,F:shots(s.photos||[],m0,t1),t0:m0,t1,km:s.km,mins:s.water?s.water/60:t1-m0,sc:[0,1].map(w=>C.filter(c=>c.w===w).length),
   day:at0.toISOString().slice(0,10),date:at0,name:wd,part:partOf(h),dayLong:`${wd} ${at0.getUTCDate()} ${MONTHS[at0.getUTCMonth()]}`+(y===DATA.now?'':' '+y),
@@ -216,7 +218,7 @@ const PAINT=['#7440B4','#0B5FA5'];      // on the water, light blue needs to be 
 let cam={k:1,x:0,y:0},view=null,world=null,camRaf=0,gl=null;
 // Which map lies under the marks: the shapes built in, or OpenFreeMap's tiles when we're somewhere else.
 function setGround(w){if(w===world)return;world=w;view=null;const g=w.ground;$('ground').innerHTML=!g?'':shapes(g,6);$('gl').className=g?'':gl?'on':'';if(!g)tiles()}
-function paint(){$('cam').setAttribute('transform',`translate(${view.x},${view.y}) scale(${view.k})`);
+function paint(){['cam','cam2'].forEach(i=>$(i).setAttribute('transform',`translate(${view.x},${view.y}) scale(${view.k})`));
  if(gl&&!world.ground){const x=((960-view.x)/view.k)/world.k+world.ox,y=((540-view.y)/view.k)/world.k+world.oy;
   gl.jumpTo({center:[x*360-180,Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI],zoom:Math.log2(view.k*world.k/512)})}}
 function tiles(){if(gl){paintSoon();return}if(tiles.asked)return;tiles.asked=1;
@@ -303,7 +305,8 @@ const driveSecs=s=>INTRO_S+(s.t1-s.t0-offMins(s))*60/(s.x||DRIVE_X)+s.C.length*(
 // the time between sessions left out. Each photo stop shows one photo.
 const wholes={};
 function whole(list){const id=list.map(s=>s.i).join();if(wholes[id])return wholes[id];const w={P:[],C:[],F:[],D:[],heads:[],t0:0,t1:0,sc:[0,0],list,fishS:1};
- list.forEach(s=>{const o=w.t1-s.t0;s.P.filter(p=>p.t<=s.t1).forEach((p,k)=>w.P.push({...p,t:p.t+o,m:k||!w.P.length?p.m:'g',cut:!k}));
+ list.forEach(s=>{const o=w.t1-s.t0,c=spot(s),still=c&&put(WORLD,c.lon,c.lat);// off the rocks, one place rather than the GPS's wobble
+  s.P.filter(p=>p.t<=s.t1).forEach((p,k)=>w.P.push({...p,...(still&&Math.hypot(p.x-still[0],p.y-still[1])*UNIT_M<60?{x:still[0],y:still[1],v:0}:{}),t:p.t+o,m:k||!w.P.length?p.m:'g',cut:!k}));
   s.C.forEach(c=>w.C.push({...c,t:c.t+o}));s.F.forEach(f=>w.F.push({...f,t:f.t+o,l:f.l.slice(0,1)}));w.heads.push({t:w.t1,s,o});w.t1+=s.t1-s.t0;w.D.push({t0:s.t0+o,t1:w.t1,name:s.when});w.sc=add(w.sc,s.sc)});
  w.x=Math.max(WHOLE_X,(w.t1-offMins(w))*60/WHOLE_MAX_S);return wholes[id]=w}
 // What the camera looks at, and from when: each drift of six minutes or more close up, and each run between them whole.
@@ -325,6 +328,27 @@ function race(s){const L=64,R=130,B=52,mx=Math.max(...s.sc,3),span=Math.max(1,s.
  return{X,Y,h:`<svg class="low board" viewBox="0 0 ${RW} ${RH}" width="${RW}" height="${RH}">${s.D.map((d,i)=>{const w=X(d.t1)-X(d.t0);return`<rect x="${X(d.t0)}" y="16" width="${w}" height="${RH-B-16}" fill="#3FB6E8" opacity=".14" rx="${Math.min(10,w/2)}"/>${w<(d.name?90:34)?'':`<text x="${(X(d.t0)+X(d.t1))/2}" y="46" text-anchor="middle" font-size="26" fill="#B9C7CC">${d.name||(w<110?i+1:'Drift '+(i+1))}</text>`}`}).join('')}${g}${hour.map(t=>`<text x="${X(t)}" y="${RH-16}" text-anchor="middle" font-size="28" fill="#B9C7CC">${clock(t).replace(':00','')}</text>`).join('')}
  <path id="r0" fill="none" stroke="#A97FE8" stroke-width="10" stroke-linejoin="round"/><path id="r1" fill="none" stroke="#4FB8EC" stroke-width="10" stroke-linejoin="round"/><line id="ph" y1="16" y2="${RH-B}" stroke="#fff" stroke-width="3" opacity=".7"/>
  ${[0,1].map(w=>`<g id="b${w}"><circle r="33" fill="${w?'#2FA0D8':'#7440B4'}" stroke="#E3B23C" stroke-width="6"/><text y="14" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">0</text></g>`).join('')}</svg><div class="spd">${s.heads?`<b>${days.length>1?'The whole trip':'The whole day'}</b>`:''}<span>slow <i style="background:linear-gradient(90deg,${SPEEDS.map(e=>`${e[1]} ${e[0]/SPEEDS[SPEEDS.length-1][0]*100}%`).join()})"></i> fast</span></div><div class="clk" id="clk"></div><div id="ban"></div><div id="pic"></div>`}}
+// ---------------------------------------------------------------- the sun over the map
+// The light at a moment on the water. The sun goes round the edge of the map the way it really lies (east on the right,
+// north at the top), low sun warms the map from its side, and dusk and night darken the map but nothing drawn on it.
+// Where the sun and moon are comes from rocks_sky.js; without it (a page opened as a file) it's always day.
+let sky=null,lit=null;
+import('./rocks_sky.js').then(m=>{sky=m}).catch(()=>{});
+// the sun's height, then the tint over the map and how strong, and the glow from the sun's side and how strong
+const TINTS=[[24,'#FFC25A',0,'#FFE28A',.25],[12,'#FFB648',.1,'#FFD870',.5],[5,'#FF9A3C',.2,'#FFC04A',.75],[0,'#E0603C',.3,'#FF8A2E',.9],[-4,'#6A3A78',.42,'#F2623F',.65],[-8,'#25306E',.56,'#B84F62',.3],[-13,'#0C1640',.66,'#4A3F70',0]];
+const hex=(a,b,u)=>'rgb('+[1,3,5].map(k=>{const x=parseInt(a.slice(k,k+2),16);return Math.round(x+(parseInt(b.slice(k,k+2),16)-x)*u)}).join()+')';
+function unlight(){lit=null;$('light').innerHTML='';$('fit').classList.remove('dark')}
+function light(ms,p){if(!sky||!p)return null;if(lit&&Math.abs(ms-lit.ms)<15000&&$('tint'))return lit;const s=sky.sunAt(ms,p.lat,p.lon),m=sky.moonAt(ms,p.lat,p.lon),at=az=>{const x=960+Math.sin(az*Math.PI/180)*860;// clear of the boxes in the corners and the chart
+  return[x,Math.max(170+Math.max(0,Math.min(1,(Math.abs(x-960)-330)/130))*160,Math.min(585,430-Math.cos(az*Math.PI/180)*250))]};
+ let i=0;while(i<TINTS.length-2&&s.alt<TINTS[i+1][0])i++;const a=TINTS[i],b=TINTS[i+1],u=Math.max(0,Math.min(1,(a[0]-s.alt)/(a[0]-b[0]))),mix=k=>a[k]+(b[k]-a[k])*u;
+ if(!$('tint'))$('light').innerHTML=`<defs><radialGradient id="glow"><stop id="g0" offset="0"/><stop id="g1" offset="1" stop-opacity="0"/></radialGradient></defs><rect id="tint" x="-400" y="-200" width="2720" height="1480"/><circle id="shine" r="1100" fill="url(#glow)"/><g id="moon"><circle r="34" fill="#F4F1DC" stroke="#14191D" stroke-width="5"/><circle cx="-10" cy="-8" r="7" fill="#D9D4B8"/><circle cx="11" cy="9" r="9" fill="#D9D4B8"/></g><g id="sun1">${Array.from({length:12},(_,i)=>`<path d="M-7,-46L0,-66L7,-46Z" fill="#FFC928" stroke="#14191D" stroke-width="4" stroke-linejoin="round" transform="rotate(${i*30})"/>`).join('')}<circle r="40" stroke="#14191D" stroke-width="5"/></g>`;
+ const[x,y]=at(s.az),[mx,my]=at(m.az);$('tint').setAttribute('fill',hex(a[1],b[1],u));$('tint').setAttribute('opacity',mix(2));['g0','g1'].forEach(g=>$(g).setAttribute('stop-color',hex(a[3],b[3],u)));
+ $('shine').setAttribute('transform',`translate(${x},${y})`);$('shine').setAttribute('opacity',mix(4));
+ $('sun1').setAttribute('transform',`translate(${x},${y})`);$('sun1').setAttribute('opacity',Math.max(0,Math.min(1,(s.alt+2.5)/2)));$('sun1').lastChild.setAttribute('fill',s.alt>8?'#FFE04A':s.alt>2?'#FFC23A':'#FF8A2E');
+ $('moon').setAttribute('transform',`translate(${mx},${my})`);$('moon').setAttribute('opacity',Math.max(0,Math.min(1,(-s.alt-3)/4))*Math.max(0,Math.min(1,(m.alt+1)/3)));
+ $('fit').classList.toggle('dark',s.alt<-3);
+ // the boat's shadow: which way, and how long on screen
+ const d=s.alt>1?Math.min(38,9/Math.tan(s.alt*Math.PI/180)):0,z=s.az*Math.PI/180;return lit={ms,shade:[-Math.sin(z)*d,Math.cos(z)*d]}}
 let raf=0,paused=false;
 const CAMERA='<path d="M-17,-9H-8L-5,-14H5L8,-9H17V13H-17Z" fill="#14191D"/><circle cy="2" r="7.5" fill="none" stroke="#fff" stroke-width="3.5"/>';
 function runRace(s,q){const P=s.P,V=views(s),svg=h=>{const g=document.createElementNS('http://www.w3.org/2000/svg','g');g.innerHTML=h;return g};paused=false;$('dots').classList.remove('wait');
@@ -333,10 +357,10 @@ function runRace(s,q){const P=s.P,V=views(s),svg=h=>{const g=document.createElem
  const pins=()=>{pk=view.k;document.querySelectorAll('#lay [data-x]').forEach(e=>e.setAttribute('transform',`translate(${e.dataset.x},${e.dataset.y}) scale(${1/pk})`))};
  const st='fill="none" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"';
  const H=hotspots(s.C);
- $('lay').innerHTML=`<defs><radialGradient id="hot"><stop offset="0" stop-color="#FFF3A0"/><stop offset=".3" stop-color="#FFC23A" stop-opacity=".95"/><stop offset=".62" stop-color="#F2662B" stop-opacity=".7"/><stop offset="1" stop-color="#E0342B" stop-opacity="0"/></radialGradient></defs><path d="${line(P)}" ${st} stroke="#1B4F72" stroke-width="4" opacity=".22"/><g id="old" opacity=".35"></g><g id="cur"><path id="trail" ${st} stroke="#14191D" stroke-width="12"/><path id="tail" ${st} stroke="#14191D" stroke-width="12"/><g id="runs" ${st.replace(' vector-effect="non-scaling-stroke"','')} stroke-width="7"></g><g id="tailrun" ${st.replace(' vector-effect="non-scaling-stroke"','')} stroke-width="7"></g></g>${H.map((q,i)=>pin(q.x,q.y,`<circle id="h${i}" class="hot" r="100" fill="url(#hot)"/>`)).join('')}<g id="hits"></g>${P.length?pin(P[0].x,P[0].y,'<circle r="11" fill="#fff" stroke="#14191D" stroke-width="5"/>'):''}<g id="boat"><path d="M26,0Q10,-12 -20,-9.5L-20,9.5Q10,12 26,0Z" fill="#fff" stroke="#14191D" stroke-width="3"/><circle cx="-8" cy="0" r="5" fill="#7440B4"/><circle cx="7" cy="0" r="5" fill="#2FA0D8"/></g>`;
+ $('lay').innerHTML=`<defs><radialGradient id="hot"><stop offset="0" stop-color="#FFF3A0"/><stop offset=".3" stop-color="#FFC23A" stop-opacity=".95"/><stop offset=".62" stop-color="#F2662B" stop-opacity=".7"/><stop offset="1" stop-color="#E0342B" stop-opacity="0"/></radialGradient></defs><path d="${line(P)}" ${st} stroke="#1B4F72" stroke-width="4" opacity=".22" class="faint"/><g id="old" opacity=".35"></g><g id="cur"><path id="trail" ${st} stroke="#14191D" stroke-width="12"/><path id="tail" ${st} stroke="#14191D" stroke-width="12"/><g id="runs" ${st.replace(' vector-effect="non-scaling-stroke"','')} stroke-width="7"></g><g id="tailrun" ${st.replace(' vector-effect="non-scaling-stroke"','')} stroke-width="7"></g></g>${H.map((q,i)=>pin(q.x,q.y,`<circle id="h${i}" class="hot" r="100" fill="url(#hot)"/>`)).join('')}<g id="hits"></g>${P.length?pin(P[0].x,P[0].y,'<circle r="11" fill="#fff" stroke="#14191D" stroke-width="5"/>'):''}<g id="shade"><path d="M26,0Q10,-12 -20,-9.5L-20,9.5Q10,12 26,0Z" fill="#0A1A2A" opacity=".38"/></g><g id="boat"><path d="M26,0Q10,-12 -20,-9.5L-20,9.5Q10,12 26,0Z" fill="#fff" stroke="#14191D" stroke-width="3"/><circle cx="-8" cy="0" r="5" fill="#7440B4"/><circle cx="7" cy="0" r="5" fill="#2FA0D8"/></g>`;
  // everything the drive stops for, in time order
  const E=[...(s.heads||[]).map(q=>({t:q.t,q})),...s.C.map(c=>({t:c.t,c})),...s.F.map(f=>({t:f.t,f}))].sort((a,b)=>a.t-b.t);
- let ei=0,vi=0,hd=null,sc=[0,0],last=0,now=s.t0,done=0,trail='',stop=null,over=false,from=s.t0,to=s.heads?s.t0:s.t1,at=t=>clock(t);const got=[[],[]],queue=[];
+ let ei=0,vi=0,hd=null,sc=[0,0],last=0,now=s.t0,done=0,trail='',stop=null,over=false,from=s.t0,to=s.heads?s.t0:s.t1,at=t=>clock(t),ms=t=>(DATA.sessions[(s.list?s.list[0]:s).i].start+(t-s.t0)*60)*1000;const got=[[],[]],queue=[];
  const load=i=>{const e=E.slice(i).find(e=>e.f);if(e)e.f.l.forEach(p=>{if(!p.img){p.img=new Image();p.img.onerror=()=>{p.bad=1};p.img.src=p.url}})};
  const steps=(w,t)=>{const o=w?4:-4;let p=`M${q.X(s.t0)},${q.Y(0)+o}`;got[w].forEach((e,n)=>{p+=`H${q.X(e)}V${q.Y(n+1)+o}`});$('r'+w).setAttribute('d',p+`H${q.X(t)}`)};
  const mark=h=>{$('hits').appendChild(svg(h));pk=0};
@@ -344,7 +368,7 @@ function runRace(s,q){const P=s.P,V=views(s),svg=h=>{const g=document.createElem
  const heat=q=>{const e=$('h'+H.indexOf(q));q.now++;e.style.transform=`scale(${Math.min(1.7,.35+.3*Math.sqrt(q.now))})`;e.style.opacity=Math.min(1,.6+.08*q.now)};
  H.forEach(q=>{q.now=0});
  // the next session of the trip: its name and the score so far, while the last one's trace fades back
- const title=({t,s:n,o})=>{while($('runs').firstChild)$('old').appendChild($('runs').firstChild);$('tailrun').innerHTML='';$('tail').setAttribute('d','');trail='';hd=null;from=t;to=t+n.t1-n.t0;at=x=>n.name.slice(0,3)+' '+clock(x-o);done=Math.max(0,P.findIndex(p=>p.cut&&p.t>=t-1e-9&&p.t<=to));
+ const title=({t,s:n,o})=>{while($('runs').firstChild)$('old').appendChild($('runs').firstChild);$('tailrun').innerHTML='';$('tail').setAttribute('d','');trail='';hd=null;from=t;to=t+n.t1-n.t0;at=x=>n.name.slice(0,3)+' '+clock(x-o);ms=x=>(DATA.sessions[n.i].start+(x-o-n.t0)*60)*1000;done=Math.max(0,P.findIndex(p=>p.cut&&p.t>=t-1e-9&&p.t<=to));
   if(!calm)$('ban').innerHTML=`<span class="vs">${n.name} ${n.part.toLowerCase()} <i class="b0">${sc[0]}</i><i class="b1">${sc[1]}</i></span>`};
  const hit=c=>{sc[c.w]++;heat(c.hot);got[c.w].push(c.t);mark(pin(c.x,c.y,`<g class="pop"><circle r="12" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="4"/></g>`));
   if(!calm){$('ban').innerHTML=`<span class="b${c.w}">${esc(A[c.w])}! ${sc[0]}–${sc[1]}</span>`;whistle()}};
@@ -360,7 +384,9 @@ function runRace(s,q){const P=s.P,V=views(s),svg=h=>{const g=document.createElem
   $('tail').setAttribute('d',line(P.slice(done,b.i+1).map((p,i)=>i?p:{...p,m:'g'}))+(b.m==='g'?'':`L${b.x},${b.y}`));$('tailrun').innerHTML=trace([...P.slice(done,b.i+1),...(b.m==='g'?[]:[{...b,v:(P[b.i+1]||P[b.i]||{}).v}])]).replace(/<path/g,`<path ${st}`);
   if(vi+1<V.length&&V[vi+1].t<=now){while(vi+1<V.length&&V[vi+1].t<=now)vi++;aim(V[vi].b,AREA.low)}
   if(pk!==view.k)pins();
-  $('boat').setAttribute('transform',`translate(${b.x},${b.y}) scale(${1.7/view.k}) rotate(${hd*180/Math.PI})`);$('clk').textContent=at(now);
+  $('boat').setAttribute('transform',`translate(${b.x},${b.y}) scale(${1.7/view.k}) rotate(${hd*180/Math.PI})`);
+  const L=light(ms(now),P[b.i]);if(L){const[x,y]=L.shade;$('shade').setAttribute('transform',`translate(${b.x+x/view.k},${b.y+y/view.k}) scale(${1.7/view.k}) rotate(${hd*180/Math.PI})`)}$('shade').setAttribute('opacity',L&&(L.shade[0]||L.shade[1])?1:0);
+  $('clk').textContent=at(now);
   [0,1].forEach(k=>steps(k,now));$('ph').setAttribute('x1',q.X(now));$('ph').setAttribute('x2',q.X(now));
   const near=Math.abs(q.Y(sc[0])-q.Y(sc[1]))<70,mid=(q.Y(sc[0])+q.Y(sc[1]))/2,up=sc[1]>sc[0]?1:0;[0,1].forEach(k=>{const y=Math.min(RH-40,near?Math.max(76,Math.min(RH-76,mid))+(k===up?-36:36):q.Y(sc[k]));$('b'+k).setAttribute('transform',`translate(${q.X(now)+52},${y})`);$('b'+k).lastChild.textContent=sc[k]})};
  const next=()=>{stop=queue.shift()||null;if(stop&&stop.on()===false)next()};// a photo that won't load is passed over
@@ -375,6 +401,16 @@ function runRace(s,q){const P=s.P,V=views(s),svg=h=>{const g=document.createElem
  if(P.length)aim(V[0].b,AREA.low);
  if(calm){E.forEach(e=>{if(e.q){now=e.t;title(e.q)}else{if(s.heads){now=e.t;draw(0)}if(e.c)hit(e.c);else flag(e.f)}});now=s.t1;if(P.length)aim(box({list:s.list||[s]}),AREA.low);draw(1);if(auto)timer=setTimeout(onward,12000);return}
  load(0);queue.push({s:INTRO_S,on:()=>{setTimeout(()=>horn([1.4]),300);$('ban').innerHTML=`<span class="vs"><i class="b0">${esc(A[0])}</i> v <i class="b1">${esc(A[1])}</i></span>`}});next();draw(1);raf=requestAnimationFrame(go)}
+// Fished from one spot: over 20 minutes, and 80% of the time within 60 m of the middle (the walk in is on the track
+// too). Then the drive is the sun going over instead (rocks.js), as long as the spot turns out to be on the shore.
+function spot(s){const P=s.P,T=[];for(let i=1;i<P.length;i++)if(P[i].m!=='g')T.push([P[i],P[i].t-P[i-1].t]);const all=T.reduce((a,e)=>a+e[1],0);if(all<20)return null;
+ const mid=k=>{const l=[...T].sort((a,b)=>a[0][k]-b[0][k]);let v=0;for(const e of l){v+=e[1];if(v>=all/2)return e[0][k]}},c={lat:mid('lat'),lon:mid('lon')};
+ const m=p=>Math.hypot((p.lon-c.lon)*Math.cos(c.lat*Math.PI/180),p.lat-c.lat)*111320;return T.reduce((a,e)=>a+(m(e[0])<=60?e[1]:0),0)>=all*.8?c:null}
+function runStay(s,q){const c=s.away?null:spot(s),me={};runStay.me=me;const boat=()=>{s.away=1;$('scr').innerHTML=q.h;view=null;runRace(s,q)};if(!c){runRace(s,q);return}
+ const D=DATA.sessions[s.i];paused=false;$('dots').classList.remove('wait');$('scr').innerHTML='';$('lay').innerHTML='';view=null;aim(box({list:[s]}),AREA.low);const alive=()=>runStay.me===me;
+ import('./rocks.js').then(m=>alive()&&m.play({s,...c,t0:s.t0,t1:s.t1,ms:t=>(D.start+(t-s.t0)*60)*1000,ground:WORLD.ground,coast:G.coast,map:()=>gl,alive,names:A,esc,clock,calm,DRIVE_X,FISH_S,PHOTO_S,INTRO_S,
+  paused:()=>paused,whistle,click:()=>{tone(900,0,.03,.06,'square');tone(500,.05,.04,.06,'square')},intro:()=>setTimeout(()=>horn([1.4]),300),
+  end:()=>{if(!calm)horn([.45,1.6]);if(auto)timer=setTimeout(onward,calm?12000:6000)}}).then(ok=>{if(alive()){paint();if(!ok)boat()}})).catch(()=>{if(alive())boat()})}
 // one bar for each fish: how far in front, and who. The fish land on the map at the same moment.
 const LEAD=4.5;
 function lead(r,multi){const W=RW,H=RH,L=30,n=r.cs.length,v=[];let q=0;r.cs.forEach(c=>{q+=c.w?-1:1;v.push(q)});
@@ -420,13 +456,15 @@ const LEVELS=['Session','Day','Trip','Season'];
 const levels=()=>[0,...(S.filter(x=>x.day===S[cur].day).length>1?[1]:[]),...(days.length>1?[2]:[]),...(DATA.season.length>S.length?[3]:[])];
 const flips=n=>n===0?'The lead never changed hands':n===1?'The lead changed hands once':n===2?'The lead changed hands twice':`The lead changed hands ${n} times`;
 const credit=()=>{const l=DATA.left.length?'Not counted: '+DATA.left.map(x=>`${x[0]} ${x[1]}`).join(', ')+'. ':'';return l+'Map: OpenStreetMap, '+(world.ground?'Overture':'OpenFreeMap')};
+// level or behind at sunset, and ahead at the end
+const lateWin=(s,dark)=>{const w=top(s.sc);return w>=0&&s.sc[w]-dark[w]<=s.sc[1-w]-dark[1-w]};
 function screens(){const s=S[cur];const won=r=>{const w=top(r.drifts);return w<0?'Even on drifts':A[w]+' won more drifts'},fishy=l=>l.filter(d=>d.sc[0]+d.sc[1]),some=l=>l.length>12?fishy(l):l;
  // the drive comes before the score, so nobody knows the result until full time
- if(level===0){const r=sum([s]),q=race(s),b=box(r),ds=some(s.D);return[
-  {hold:driveSecs(s)+6,pause:1,h:()=>q.h,m:()=>runRace(s,q)},
-  {hold:10,horn:1,h:()=>duel(r,headline(r,'it'),[`${clock(s.t0)} to ${clock(s.t1)}`,plural(s.D.length,'drift'),s.km.toFixed(1)+' km']),m:()=>{aim(b,AREA.hero);marks(r,{route:5,dots:1,dur:4})}},
+ if(level===0){const r=sum([s]),q=race(s),b=box(r),K=s.rocks,ds=K?[]:some(s.D),dark=K&&K.ev?[0,1].map(w=>s.C.filter(c=>c.w===w&&c.t>K.ev.t).length):null;return[
+  {hold:driveSecs(s)+6,pause:1,h:()=>q.h,m:()=>runStay(s,q)},
+  {hold:10,horn:1,h:()=>duel(r,dark&&lateWin(s,dark)?A[top(s.sc)]+' wins it after '+K.ev.name.toLowerCase():headline(r,'it'),[`${clock(s.t0)} to ${clock(s.t1)}`,...(dark?[`After ${K.ev.name.toLowerCase()} ${dark[0]}–${dark[1]}`]:K?[]:[plural(s.D.length,'drift'),s.km.toFixed(1)+' km'])]),m:()=>{aim(b,AREA.hero);marks(r,{route:5,dots:1,dur:4})}},
   ...(ds.length?[{hold:12,h:()=>head(won(r),flips(r.flips))+driftList(ds.length<s.D.length?'Drifts with a fish':'Drift by drift',ds,d=>'Drift '+(d.n+1)),m:()=>{aim(b,AREA.wide);marks(r,{route:5,dur:4,nums:ds})}}]:[]),
-  {hold:11,h:()=>head('Head to head')+tape(rowsS(r)),m:()=>{aim(b,AREA.right);marks(r,{route:5,dots:1,dur:0})}}]}
+  {hold:11,h:()=>head('Head to head')+tape(K?rowsS(r).filter(x=>!/drift/i.test(x[0])):rowsS(r)),m:()=>{aim(b,AREA.right);marks(r,{route:5,dots:1,dur:0})}}]}
  // the replay of everything comes first on the trip, or on the day when that's all there was
  const all=()=>{const w=whole(S),q=race(w);return{hold:driveSecs(w)+6,pause:1,h:()=>q.h,m:()=>runRace(w,q)}};
  if(level===1){const list=S.filter(x=>x.day===s.day),r=sum(list),b=box(r),fish=fishy(r.ds);return[...(days.length===1?[all()]:[]),
@@ -464,7 +502,7 @@ function whistle(){if(!on())return;const t=ac.currentTime+.05,len=.32,o=ac.creat
 // ---------------------------------------------------------------- showing and moving
 let auto=true,timer=0,tick=0;
 function show(){const L=screens();page=Math.min(page,L.length-1);const p=L[page],s=S[cur];clearInterval(tick);clearTimeout(timer);sel=-1;
- cancelAnimationFrame(raf);setGround(level===3?season().world:WORLD);
+ cancelAnimationFrame(raf);runStay.me=null;$('sun').innerHTML='';unlight();setGround(level===3?season().world:WORLD);
  $('scr').innerHTML=p.h();p.m();
  $('tabs').innerHTML=LEVELS.map((l,i)=>!levels().includes(i)?'':`<button data-l="${i}" class="${i===level?'on':''}" tabindex="-1">${l}</button>`).join('');
  $('when').textContent=level===0?s.dayLong+', '+s.part.toLowerCase():level===1?s.dayLong:level===2?tripName():String(DATA.year);
