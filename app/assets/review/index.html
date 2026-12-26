@@ -20,8 +20,22 @@ html,body{margin:0;height:100%;background:#0b1214;color:var(--ink);font:500 30px
 /* the map runs past the 16:9 frame, so a longer phone screen has no black sides */
 #gl{position:absolute;left:-400px;top:-200px;width:2720px;height:1480px;opacity:0;transition:opacity .6s}
 #gl.on{opacity:1}
-/* land, light and marks are layers of their own, so a moving boat doesn't redraw the land */
-.map{position:absolute;left:0;top:0;width:1920px;height:1080px;display:block;overflow:visible;will-change:transform}
+/* Smooth on a phone that is also casting its screen: whatever moves is a picture of its own that only slides about,
+   and nothing the size of the screen is drawn again while the boat drives (docs/tv-review.md, Keeping it smooth). */
+.map,.pic{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+.map{width:1920px;height:1080px;display:block;overflow:visible}
+.pic{overflow:visible;visibility:hidden}.pic.on{visibility:visible}
+#land .pic,#trail .pic{will-change:transform,opacity}
+#light>*{position:absolute;left:0;top:0;will-change:transform,opacity}
+#tint{left:-400px!important;top:-200px!important;width:2720px;height:1480px}
+#shine{width:2200px;height:2200px;margin:-1100px 0 0 -1100px}
+#light svg{width:140px;height:140px;margin:-70px 0 0 -70px;overflow:visible}
+#boat,#shade,#tail{position:absolute;left:0;top:0;width:120px;height:120px;margin:-60px 0 0 -60px;will-change:transform;visibility:hidden}
+#tail{width:480px;height:480px;margin:-240px 0 0 -240px}
+#boat.on,#shade.on,#tail.on{visibility:visible}
+#spots>*{position:absolute;left:0;top:0;width:0;height:0;will-change:transform}
+#spots canvas{position:absolute;left:-100px;top:-100px;width:200px;height:200px;transform:scale(0);opacity:0;transition:transform .9s cubic-bezier(.3,1.7,.5,1),opacity .5s}
+#spots svg{position:absolute;left:-40px;top:-70px;width:80px;height:110px;transform-origin:40px 70px}
 /* 5% safe area all round: many TVs still crop the edges */
 #top{position:absolute;left:96px;right:96px;top:50px;height:72px;display:flex;align-items:center;justify-content:space-between}
 #tabs{display:flex}
@@ -112,8 +126,12 @@ svg text{font-family:Fredoka,sans-serif}
 #pic figcaption{position:absolute;left:24px;bottom:22px;background:rgba(20,25,29,.88);border-radius:22px;padding:8px 24px 12px;font:600 40px/1 Fredoka,sans-serif}
 @keyframes pic{from{opacity:.3;transform:scale(.05)}}
 #dots.wait i.on::after{animation-play-state:paused}
-.dark #trail,.dark #tail{stroke:#F8FAFC}.dark .faint{stroke:#CFE3EE;opacity:.3}
-.hot{transform:scale(0);opacity:0;transition:transform .9s cubic-bezier(.3,1.7,.5,1),opacity .5s}
+/* the score chart: a still picture, with the moving ends of its lines laid over it */
+.low.race .board{position:absolute;left:0;top:0;width:1728px;height:316px;will-change:transform}
+#ends{position:absolute;left:0;top:0;transform-origin:0 0}
+#ends>*{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+#ends .e{width:1728px;height:10px;margin-top:-5px}#ends .ph{width:3px;background:#fff;opacity:.7}
+#ends .n{width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:50%;border:6px solid #E3B23C;color:#fff;font:700 40px/60px Fredoka,sans-serif;text-align:center}
 .spd{position:absolute;left:0;top:134px;background:rgba(20,25,29,.88);border-radius:26px;padding:14px 28px;font-size:28px}.spd b{display:block;font-size:44px;line-height:1.2}
 .spd i{display:inline-block;width:200px;height:16px;border-radius:8px;margin:0 10px}
 .clk{position:absolute;right:0;top:134px;background:rgba(20,25,29,.88);border-radius:26px;padding:16px 32px 20px;font:700 54px/1 Fredoka,sans-serif}
@@ -127,7 +145,7 @@ svg text{font-family:Fredoka,sans-serif}
 button:focus{outline:none}button:focus-visible{outline:6px solid #fff;outline-offset:3px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
-<div id="wrap"><div id="fit"><div id="gl"></div><svg class="map" viewBox="0 0 1920 1080"><g id="cam"><g id="ground"></g></g></svg><svg class="map" viewBox="0 0 1920 1080"><g id="light"></g></svg><svg class="map" viewBox="0 0 1920 1080"><g id="cam2"><g id="lay"></g></g></svg><div id="sun"></div>
+<div id="wrap"><div id="fit"><div id="gl"></div><div id="land"><svg class="pic" viewBox="0 0 1920 1080"><g></g></svg><svg class="pic" viewBox="0 0 1920 1080"><g></g></svg><svg class="pic" viewBox="0 0 1920 1080"><g></g></svg></div><div id="light"></div><div id="trail"><svg class="pic" viewBox="0 0 1920 1080"><g></g></svg><svg class="pic" viewBox="0 0 1920 1080"><g></g></svg></div><canvas id="tail"></canvas><div id="spots"></div><div id="shade"></div><div id="boat"></div><svg class="map" id="marks" viewBox="0 0 1920 1080"><g id="cam"><g id="lay"></g></g></svg><div id="sun"></div>
 <div id="top"><div id="tabs"></div><div id="when"></div></div>
 <div id="scr"></div>
 <div id="bot"><div id="help"></div><div id="dots"></div><div id="cr"></div></div></div></div>
@@ -212,19 +230,34 @@ function headline(r,what){const w=top(r.sc),gap=Math.abs(r.sc[0]-r.sc[1]);if(!r.
 // ---------------------------------------------------------------- the map: the whole screen, on every screen
 const $=i=>document.getElementById(i);
 const LAND={fill:'#9BD770',wood:'#6FBF4A',wet:'#8CCB8A',sand:'#F6DE8D'};
-// the built-in shapes, in the replay map's cartoon colours. Past their edges it's sea.
-const shapes=(m,w)=>`<path d="M-90000,-90000H90000V90000H-90000Z" fill="${m.wood?LAND.wood:LAND.fill}"/>${['wood','wet','sand'].map(k=>m[k]?`<path d="${m[k]}" fill="${LAND[k]}"/>`:'').join('')}<path d="${m.water}" fill="#3FB6E8" stroke="#F8F4E3" stroke-width="${w*2.6}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="${m.water}" fill="#3FB6E8" stroke="#1B4F72" stroke-width="${w}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
 const PAINT=['#7440B4','#0B5FA5'];      // on the water, light blue needs to be darker
-let cam={k:1,x:0,y:0},view=null,world=null,camRaf=0,gl=null;
+let cam={k:1,x:0,y:0},view=null,world=null,camRaf=0,camStep=null,camF=1,gl=null;
 // Which map lies under the marks: the shapes built in, or OpenFreeMap's tiles when we're somewhere else.
-function setGround(w){if(w===world)return;world=w;view=null;const g=w.ground;$('ground').innerHTML=!g?'':shapes(g,6);$('gl').className=g?'':gl?'on':'';if(!g)tiles()}
-function paint(){['cam','cam2'].forEach(i=>$(i).setAttribute('transform',`translate(${view.x},${view.y}) scale(${view.k})`));
+function setGround(w){if(w===world)return;world=w;view=null;const g=w.ground;land.forEach(c=>show1(c,0));$('gl').className=g?'':gl?'on':'';if(!g)tiles()}
+// The part of the stage that shows (longer phones show past its sides), and the sharpness of what's drawn on a canvas.
+const pane={x:0,y:0,w:1920,h:1080,q:1,up:''},land=[...document.querySelectorAll('#land svg')],trails=[...document.querySelectorAll('#trail svg')];
+function fitPane(k,w,h){const r=k*(window.devicePixelRatio||1),W=Math.min(2720,Math.ceil(w/k)),H=Math.min(1480,Math.ceil(h/k));Object.assign(pane,{w:W,h:H,x:-(W-1920)/2,y:-(H-1080)/2,q:Math.min(1,r),up:` scale(${1/k})`});
+ // Chrome draws a layer that moves at the screen's full sharpness whatever the page's own scale is, which here would be
+ // several times too many pixels: so the big ones are laid out at their true size and scaled up to the stage.
+ [$('marks'),...land,...trails].forEach(e=>{e.style.width=1920*k+'px';e.style.height=1080*k+'px'});$('tail').width=$('tail').height=Math.ceil(480*pane.q);
+ camStep=null;cancelAnimationFrame(camRaf);if(view){view={...cam};still();paint()}}
+// the built-in shapes, in the replay map's cartoon colours. Past their edges it's sea.
+const shapes=m=>`<path d="M-90000,-90000H90000V90000H-90000Z" fill="${m.wood?LAND.wood:LAND.fill}"/>${['wood','wet','sand'].map(k=>m[k]?`<path d="${m[k]}" fill="${LAND[k]}"/>`:'').join('')}${['#F8F4E3','#1B4F72'].map(c=>`<path d="${m.water}" fill="#3FB6E8" stroke="${c}" stroke-linejoin="round"/>`).join('')}`;
+const aimAt=(c,v)=>{c.v=v;c.firstChild.setAttribute('transform',`translate(${v.x},${v.y}) scale(${v.k})`)};
+function drawLand(c,v){const g=c.firstChild;if(c.world!==world){c.world=world;g.innerHTML=shapes(world.ground)}aimAt(c,v);g.lastChild.setAttribute('stroke-width',6/v.k);g.lastChild.previousSibling.setAttribute('stroke-width',15.6/v.k)}
+const show1=(c,o)=>{if(c.seen!==o){c.seen=o;c.classList.toggle('on',o>0);c.style.opacity=o}};
+// the camera is still: one sharp picture of the land
+function still(){if(!world.ground)return;drawLand(land[1],view);show1(land[0],0);show1(land[1],1);show1(land[2],0)}
+const slide=(from,to)=>{const r=to.k/from.k;return`translate(${to.x-from.x*r}px,${to.y-from.y*r}px) scale(${r})`};
+function paint(){if(world.ground)land.forEach(c=>{if(c.v&&c.classList.contains('on'))c.style.transform=slide(c.v,view)+pane.up});$('marks').style.transform=slide(cam,view)+pane.up;
  if(gl&&!world.ground){const x=((960-view.x)/view.k)/world.k+world.ox,y=((540-view.y)/view.k)/world.k+world.oy;
   gl.jumpTo({center:[x*360-180,Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI],zoom:Math.log2(view.k*world.k/512)})}}
+// Half of the frames on a 120 Hz screen: the TV can't show more, and the phone has the casting to do as well.
+let frameAt=-1e9;const due=ts=>{if(ts===frameAt)return true;if(ts-frameAt<10)return false;frameAt=ts;return true};
 function tiles(){if(gl){paintSoon();return}if(tiles.asked)return;tiles.asked=1;
  const css=document.createElement('link');css.rel='stylesheet';css.href='https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css';document.head.appendChild(css);
  const js=document.createElement('script');js.src='https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js';
- js.onload=()=>{try{gl=new maplibregl.Map({container:'gl',style:TILE_STYLE,interactive:false,attributionControl:false,center:[150,-36],zoom:5,fadeDuration:0,pixelRatio:1});gl.on('error',()=>{});gl.on('load',()=>{if(!world.ground)$('gl').className='on'});paintSoon()}catch(e){gl=null}};
+ js.onload=()=>{try{gl=new maplibregl.Map({container:'gl',style:TILE_STYLE,interactive:false,attributionControl:false,center:[150,-36],zoom:5,fadeDuration:0,pixelRatio:pane.q});gl.on('error',()=>{});gl.on('load',()=>{if(!world.ground)$('gl').className='on'});paintSoon()}catch(e){gl=null}};
  document.head.appendChild(js)}
 const paintSoon=()=>{if(view)paint()};
 // the replay page's cartoon map (web/replay/index.html, MAP_STYLE)
@@ -236,12 +269,23 @@ const TILE_STYLE={version:8,sources:{omt:{type:'vector',url:'https://tiles.openf
  {id:'outline',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#1B4F72','line-width':['interpolate',['linear'],['zoom'],8,1,14,3]}},
  {id:'river',type:'line',source:'omt','source-layer':'waterway',paint:{'line-color':'#3FB6E8','line-width':['interpolate',['linear'],['zoom'],8,1,14,4]}}]};
 // put the map rectangle b=[x0,y0,x1,y1] in the middle of the screen rectangle s, gliding there from the last view
-function aim(b,s){const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1]));cam={k,x:(s[0]+s[2])/2-(b[0]+b[2])/2*k,y:(s[1]+s[3])/2-(b[1]+b[3])/2*k};cancelAnimationFrame(camRaf);
- if(!view||calm){view={...cam};paint();return}
+function aim(b,s){const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1]));cam={k,x:(s[0]+s[2])/2-(b[0]+b[2])/2*k,y:(s[1]+s[3])/2-(b[1]+b[3])/2*k};cancelAnimationFrame(camRaf);camStep=null;
+ $('cam').setAttribute('transform',`translate(${cam.x},${cam.y}) scale(${k})`);
+ if(!view||calm){view={...cam};still();paint();return}
  // the middle of the screen moves in a straight line on the map while the scale eases
  const from=view,to=cam,mid=v=>[(960-v.x)/v.k,(540-v.y)/v.k],a=mid(from),z=mid(to);let t0=0;
- const go=ts=>{if(!t0)t0=ts;const f=Math.min(1,(ts-t0)/1000),e=f<.5?4*f*f*f:1-Math.pow(2-2*f,3)/2,k=from.k*Math.pow(to.k/from.k,e),x=a[0]+(z[0]-a[0])*e,y=a[1]+(z[1]-a[1])*e;view={k,x:960-x*k,y:540-y*k};paint();if(f<1)camRaf=requestAnimationFrame(go)};
- camRaf=requestAnimationFrame(go)}
+ const at=f=>{const e=f<.5?4*f*f*f:1-Math.pow(2-2*f,3)/2,k=from.k*Math.pow(to.k/from.k,e),x=a[0]+(z[0]-a[0])*e,y=a[1]+(z[1]-a[1])*e;return{k,x:960-x*k,y:540-y*k}};
+ // The land isn't drawn again on the way. A picture of everything the camera passes over lies at the bottom, the
+ // view we leave fades out over it, and the view we're going to fades in.
+ const g=world.ground,[wide,old]=land;let next=land[2],n=0;
+ if(g){const B=[1/0,1/0,-1/0,-1/0];for(let i=0;i<=10;i++){const v=at(i/10),x0=(pane.x-v.x)/v.k,y0=(pane.y-v.y)/v.k;B[0]=Math.min(B[0],x0);B[1]=Math.min(B[1],y0);B[2]=Math.max(B[2],x0+pane.w/v.k);B[3]=Math.max(B[3],y0+pane.h/v.k)}
+  const u=Math.min(pane.w/(B[2]-B[0]),pane.h/(B[3]-B[1]));drawLand(wide,{k:u,x:pane.x+pane.w/2-(B[0]+B[2])/2*u,y:pane.y+pane.h/2-(B[1]+B[3])/2*u});show1(wide,1);show1(next,0)}
+ const go=ts=>{if(!t0)t0=ts;const f=camF=Math.min(1,(ts-t0)/1000);view=at(f);
+  if(g){if(++n===4||(f===1&&n<4))drawLand(next,to);show1(old,Math.max(0,1-f/.4));if(n>=4||f===1)show1(next,Math.max(0,Math.min(1,(f-.55)/.35)));
+   if(f===1){show1(wide,0);land[1]=next;land[2]=old}}
+  paint();if(f===1){camStep=null;return}};
+ camStep=go;const loop=ts=>{if(camStep!==go)return;if(due(ts))go(ts);if(camStep===go)camRaf=requestAnimationFrame(loop)};
+ camRaf=requestAnimationFrame(loop)}
 const px=n=>n/cam.k;                                        // a size on screen, in map units
 function box(r){const all=r.list.reduce((a,s)=>a.concat(s.P),[]),P=all.length?all:[{x:0,y:0}],lo=k=>P.reduce((m,p)=>Math.min(m,p[k]),1/0),hi=k=>P.reduce((m,p)=>Math.max(m,p[k]),-1/0);return grow([lo('x'),lo('y'),hi('x'),hi('y')],150,120)}
 // at least w by h units, with a little room around
@@ -254,11 +298,13 @@ const popAt=(x,y,d)=>`class="pop" style="animation-delay:${d.toFixed(2)}s;transf
 const START=s=>s.P.length?rampAt(s.P[0]):'';
 const rampAt=RAMP=>`<circle cx="${RAMP.x}" cy="${RAMP.y}" r="${px(11)}" fill="#fff" stroke="#14191D" stroke-width="${px(5)}"/>`;
 // o: route (draw the motoring lines), glow, dots, nums (list of drifts to number), only (one session lit), dur (seconds to draw in)
+// a track with the points left out that wouldn't show, so that a long day stays quick to draw
+function thin(a){const d=px(1.5);let q=null;return a.filter((p,i)=>{if(!q||i===a.length-1||p.m==='g'||Math.hypot(p.x-q.x,p.y-q.y)>=d){q=p;return true}return false})}
 function marks(r,o){const all=r.list.reduce((a,s)=>a+s.P.length,0);let k=0;const dur=o.dur===undefined?5:o.dur,times=o.times;let ci=0;
  let under='',mid='',overl='';
  r.list.forEach(s=>{const t0=k/all*dur,d=s.P.length/all*dur;k+=s.P.length;const at=i=>t0+i/s.P.length*d,off=o.only!==undefined&&o.only!==s.i;const op=off?.12:1;
-  if(o.route)under+=`<path d="${line(s.P)}" fill="none" stroke="#fff" stroke-width="${px(o.route)}" opacity="${off?.1:.8}" stroke-linejoin="round" ${dur?`pathLength="1" class="line" style="animation-duration:${d}s;animation-delay:${t0}s"`:''}/>`;
-  s.D.forEach((q,i)=>{const w=top(q.sc),n=q.sc[0]+q.sc[1],seg=s.P.slice(q.i0,q.i1+1);if(o.nodrift)return;
+  if(o.route)under+=`<path d="${line(thin(s.P))}" fill="none" stroke="#fff" stroke-width="${px(o.route)}" opacity="${off?.1:.8}" stroke-linejoin="round" ${dur?`pathLength="1" class="line" style="animation-duration:${d}s;animation-delay:${t0}s"`:''}/>`;
+  s.D.forEach((q,i)=>{const w=top(q.sc),n=q.sc[0]+q.sc[1],seg=thin(s.P.slice(q.i0,q.i1+1));if(o.nodrift)return;
    mid+=`<g opacity="${op}"><g ${popAt(q.b[0],q.b[1],at(q.i1))}><path d="${line(seg)}" fill="none" stroke="#fff" stroke-width="${px(n?22:0)}" stroke-linecap="round" stroke-linejoin="round"/><path d="${line(seg)}" fill="none" stroke="${n?w<0?'#53656E':PAINT[w]:'#fff'}" stroke-width="${px(n?14:6)}" stroke-linecap="round" stroke-linejoin="round"/></g></g>`});
   if(o.dots)s.C.forEach(c=>{const d2=times?times(ci++):at(c.i);mid+=`<g opacity="${op}"><g ${popAt(c.x,c.y,d2)}><circle cx="${c.x}" cy="${c.y}" r="${px(34)}" fill="${PAINT[c.w]}" opacity=".3"/><circle cx="${c.x}" cy="${c.y}" r="${px(11)}" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="${px(4)}"/></g></g>`})});
  const taken=[];(o.nums||[]).forEach((q,i)=>{const s=S[q.s],w=top(q.sc),h0=Math.atan2(q.b[0]-q.a[0],q.a[1]-q.b[1]),mx=(q.a[0]+q.b[0])/2,my=(q.a[1]+q.b[1])/2;
@@ -318,16 +364,18 @@ const SPEEDS=[[0,"#6366F1"],[5,"#0EA5E9"],[14,"#22D3EE"],[24,"#A3E635"],[35,"#FD
 const speedStep=v=>Math.round(Math.min(SPEEDS[SPEEDS.length-1][0],v)/2)*2;
 function speedColour(v){let i=1;while(i<SPEEDS.length-1&&SPEEDS[i][0]<v)i++;const[a,c]=SPEEDS[i-1],[b,d]=SPEEDS[i],u=Math.max(0,Math.min(1,(v-a)/(b-a))),n=(x,k)=>parseInt(x.slice(1+k*2,3+k*2),16);
  return'rgb('+[0,1,2].map(k=>Math.round(n(c,k)+(n(d,k)-n(c,k))*u)).join()+')'}
-// the points as lines, a new one wherever the colour changes or the logger was off
-function trace(a){let h='',run=[],c=null;const out=()=>{if(run.length>1)h+=`<path d="${line(run.map((p,i)=>i?p:{...p,m:'d'}))}" stroke="${speedColour(c)}"/>`};
- for(let i=1;i<a.length;i++){const v=speedStep(a[i].v||0);if(a[i].m==='g'){out();run=[];c=null;continue}if(v!==c){out();run=[a[i-1]];c=v}run.push(a[i])}out();return h}
+// Points i0 to i1 as path data: all of it, and a [speed, path] for each stretch at the same speed. Points closer
+// together than d are passed over.
+function trace(P,i0,i1,d){const at=p=>p.x.toFixed(2)+','+p.y.toFixed(2);let all='',run=null,c=null,q=P[i0];const runs=[];
+ for(let i=i0+1;i<=i1;i++){const p=P[i];if(p.m==='g'){q=p;run=null;continue}if(i<i1&&P[i+1].m!=='g'&&Math.hypot(p.x-q.x,p.y-q.y)<d)continue;
+  const s=speedStep(p.v||0);if(!run||s!==c){if(!run)all+='M'+at(q);runs.push(run=[c=s,'M'+at(q)])}const l='L'+at(p);run[1]+=l;all+=l;q=p}
+ return{all,runs}}
 // Hotspots: fish within 200 m of each other make one patch, which grows with each fish.
 function hotspots(C){const H=[];C.forEach(c=>{let b=null,bd=200/UNIT_M;H.forEach(q=>{const d=Math.hypot(q.x-c.x,q.y-c.y);if(d<bd){bd=d;b=q}});if(!b)H.push(b={x:c.x,y:c.y,n:0,now:0});b.x+=(c.x-b.x)/++b.n;b.y+=(c.y-b.y)/b.n;c.hot=b});return H}
 function race(s){const L=64,R=130,B=52,mx=Math.max(...s.sc,3),span=Math.max(1,s.t1-s.t0),X=t=>L+(t-s.t0)/span*(RW-L-R),Y=n=>RH-B-n/mx*(RH-B-70);let g='';for(let n=0;n<=mx;n+=Math.ceil(mx/4))g+=`<line x1="${L}" x2="${RW-R}" y1="${Y(n)}" y2="${Y(n)}" stroke="#fff" opacity=".12" stroke-width="2"/><text x="${L-18}" y="${Y(n)+10}" text-anchor="end" font-size="28" fill="#B9C7CC">${n}</text>`;
  const hour=[],every=span>540?120:60;if(!s.heads)for(let t=Math.ceil(s.t0/every)*every;t<s.t1;t+=every)hour.push(t);
- return{X,Y,h:`<svg class="low board" viewBox="0 0 ${RW} ${RH}" width="${RW}" height="${RH}">${s.D.map((d,i)=>{const w=X(d.t1)-X(d.t0);return`<rect x="${X(d.t0)}" y="16" width="${w}" height="${RH-B-16}" fill="#3FB6E8" opacity=".14" rx="${Math.min(10,w/2)}"/>${w<(d.name?90:34)?'':`<text x="${(X(d.t0)+X(d.t1))/2}" y="46" text-anchor="middle" font-size="26" fill="#B9C7CC">${d.name||(w<110?i+1:'Drift '+(i+1))}</text>`}`}).join('')}${g}${hour.map(t=>`<text x="${X(t)}" y="${RH-16}" text-anchor="middle" font-size="28" fill="#B9C7CC">${clock(t).replace(':00','')}</text>`).join('')}
- <path id="r0" fill="none" stroke="#A97FE8" stroke-width="10" stroke-linejoin="round"/><path id="r1" fill="none" stroke="#4FB8EC" stroke-width="10" stroke-linejoin="round"/><line id="ph" y1="16" y2="${RH-B}" stroke="#fff" stroke-width="3" opacity=".7"/>
- ${[0,1].map(w=>`<g id="b${w}"><circle r="33" fill="${w?'#2FA0D8':'#7440B4'}" stroke="#E3B23C" stroke-width="6"/><text y="14" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">0</text></g>`).join('')}</svg><div class="spd">${s.heads?`<b>${days.length>1?'The whole trip':'The whole day'}</b>`:''}<span>slow <i style="background:linear-gradient(90deg,${SPEEDS.map(e=>`${e[1]} ${e[0]/SPEEDS[SPEEDS.length-1][0]*100}%`).join()})"></i> fast</span></div><div class="clk" id="clk"></div><div id="ban"></div><div id="pic"></div>`}}
+ return{X,Y,h:`<div class="low race"><svg class="board" viewBox="0 0 ${RW} ${RH}" width="${RW}" height="${RH}">${s.D.map((d,i)=>{const w=X(d.t1)-X(d.t0);return`<rect x="${X(d.t0)}" y="16" width="${w}" height="${RH-B-16}" fill="#3FB6E8" opacity=".14" rx="${Math.min(10,w/2)}"/>${w<(d.name?90:34)?'':`<text x="${(X(d.t0)+X(d.t1))/2}" y="46" text-anchor="middle" font-size="26" fill="#B9C7CC">${d.name||(w<110?i+1:'Drift '+(i+1))}</text>`}`}).join('')}${g}${hour.map(t=>`<text x="${X(t)}" y="${RH-16}" text-anchor="middle" font-size="28" fill="#B9C7CC">${clock(t).replace(':00','')}</text>`).join('')}
+ <path id="r0" fill="none" stroke="#A97FE8" stroke-width="10" stroke-linejoin="round"/><path id="r1" fill="none" stroke="#4FB8EC" stroke-width="10" stroke-linejoin="round"/></svg><div id="ends"><i class="e" id="e0" style="background:#A97FE8"></i><i class="e" id="e1" style="background:#4FB8EC"></i><i class="ph" id="ph" style="top:16px;height:${RH-B-16}px"></i>${[0,1].map(w=>`<b class="n b${w}" id="b${w}">0</b>`).join('')}</div></div><div class="spd">${s.heads?`<b>${days.length>1?'The whole trip':'The whole day'}</b>`:''}<span>slow <i style="background:linear-gradient(90deg,${SPEEDS.map(e=>`${e[1]} ${e[0]/SPEEDS[SPEEDS.length-1][0]*100}%`).join()})"></i> fast</span></div><div class="clk" id="clk"></div><div id="ban"></div><div id="pic"></div>`}}
 // ---------------------------------------------------------------- the sun over the map
 // The light at a moment on the water. The sun goes round the edge of the map the way it really lies (east on the right,
 // north at the top), low sun warms the map from its side, and dusk and night darken the map but nothing drawn on it.
@@ -337,42 +385,71 @@ import('./rocks_sky.js').then(m=>{sky=m}).catch(()=>{});
 // the sun's height, then the tint over the map and how strong, and the glow from the sun's side and how strong
 const TINTS=[[24,'#FFC25A',0,'#FFE28A',.25],[12,'#FFB648',.1,'#FFD870',.5],[5,'#FF9A3C',.2,'#FFC04A',.75],[0,'#E0603C',.3,'#FF8A2E',.9],[-4,'#6A3A78',.42,'#F2623F',.65],[-8,'#25306E',.56,'#B84F62',.3],[-13,'#0C1640',.66,'#4A3F70',0]];
 const hex=(a,b,u)=>'rgb('+[1,3,5].map(k=>{const x=parseInt(a.slice(k,k+2),16);return Math.round(x+(parseInt(b.slice(k,k+2),16)-x)*u)}).join()+')';
-function unlight(){lit=null;$('light').innerHTML='';$('fit').classList.remove('dark')}
-function light(ms,p){if(!sky||!p)return null;if(lit&&Math.abs(ms-lit.ms)<15000&&$('tint'))return lit;const s=sky.sunAt(ms,p.lat,p.lon),m=sky.moonAt(ms,p.lat,p.lon),at=az=>{const x=960+Math.sin(az*Math.PI/180)*860;// clear of the boxes in the corners and the chart
+function unlight(){lit=null;$('light').innerHTML=''}
+const css=(e,k,v)=>{if(e['_'+k]!==v){e['_'+k]=v;e.style[k]=v}};      // only touch the page when something changed
+const seen=(e,o)=>{css(e,'opacity',o.toFixed(3));css(e,'visibility',o>.004?'visible':'hidden')};
+const SUN_RAYS=Array.from({length:12},(_,i)=>`<path d="M-7,-46L0,-66L7,-46Z" fill="#FFC928" stroke="#14191D" stroke-width="4" stroke-linejoin="round" transform="rotate(${i*30})"/>`).join('');
+function light(ms,p){if(!sky||!p)return null;if(lit&&Math.abs(ms-lit.ms)<15000)return lit;const s=sky.sunAt(ms,p.lat,p.lon),m=sky.moonAt(ms,p.lat,p.lon),at=az=>{const x=960+Math.sin(az*Math.PI/180)*860;// clear of the boxes in the corners and the chart
   return[x,Math.max(170+Math.max(0,Math.min(1,(Math.abs(x-960)-330)/130))*160,Math.min(585,430-Math.cos(az*Math.PI/180)*250))]};
  let i=0;while(i<TINTS.length-2&&s.alt<TINTS[i+1][0])i++;const a=TINTS[i],b=TINTS[i+1],u=Math.max(0,Math.min(1,(a[0]-s.alt)/(a[0]-b[0]))),mix=k=>a[k]+(b[k]-a[k])*u;
- if(!$('tint'))$('light').innerHTML=`<defs><radialGradient id="glow"><stop id="g0" offset="0"/><stop id="g1" offset="1" stop-opacity="0"/></radialGradient></defs><rect id="tint" x="-400" y="-200" width="2720" height="1480"/><circle id="shine" r="1100" fill="url(#glow)"/><g id="moon"><circle r="34" fill="#F4F1DC" stroke="#14191D" stroke-width="5"/><circle cx="-10" cy="-8" r="7" fill="#D9D4B8"/><circle cx="11" cy="9" r="9" fill="#D9D4B8"/></g><g id="sun1">${Array.from({length:12},(_,i)=>`<path d="M-7,-46L0,-66L7,-46Z" fill="#FFC928" stroke="#14191D" stroke-width="4" stroke-linejoin="round" transform="rotate(${i*30})"/>`).join('')}<circle r="40" stroke="#14191D" stroke-width="5"/></g>`;
- const[x,y]=at(s.az),[mx,my]=at(m.az);$('tint').setAttribute('fill',hex(a[1],b[1],u));$('tint').setAttribute('opacity',mix(2));['g0','g1'].forEach(g=>$(g).setAttribute('stop-color',hex(a[3],b[3],u)));
- $('shine').setAttribute('transform',`translate(${x},${y})`);$('shine').setAttribute('opacity',mix(4));
- $('sun1').setAttribute('transform',`translate(${x},${y})`);$('sun1').setAttribute('opacity',Math.max(0,Math.min(1,(s.alt+2.5)/2)));$('sun1').lastChild.setAttribute('fill',s.alt>8?'#FFE04A':s.alt>2?'#FFC23A':'#FF8A2E');
- $('moon').setAttribute('transform',`translate(${mx},${my})`);$('moon').setAttribute('opacity',Math.max(0,Math.min(1,(-s.alt-3)/4))*Math.max(0,Math.min(1,(m.alt+1)/3)));
- $('fit').classList.toggle('dark',s.alt<-3);
+ if(!$('tint'))$('light').innerHTML=`<div id="tint"></div><canvas id="shine" width="128" height="128"></canvas><svg id="moon" viewBox="-70 -70 140 140"><circle r="34" fill="#F4F1DC" stroke="#14191D" stroke-width="5"/><circle cx="-10" cy="-8" r="7" fill="#D9D4B8"/><circle cx="11" cy="9" r="9" fill="#D9D4B8"/></svg><svg id="sun1" viewBox="-70 -70 140 140">${SUN_RAYS}<circle r="40" stroke="#14191D" stroke-width="5"/></svg>`;
+ const[x,y]=at(s.az),[mx,my]=at(m.az),go=(e,x,y)=>css(e,'transform',`translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`),T=$('tint'),W=$('shine'),glow=hex(a[3],b[3],u);
+ css(T,'background',hex(a[1],b[1],u));seen(T,mix(2));
+ // the glow is a small picture stretched large, drawn again only when its colour changes
+ if(W.glow!==glow&&mix(4)>.004){W.glow=glow;const g=W.getContext('2d'),r=g.createRadialGradient(64,64,0,64,64,64);r.addColorStop(0,glow);r.addColorStop(1,glow.replace('rgb','rgba').replace(')',',0)'));g.clearRect(0,0,128,128);g.fillStyle=r;g.fillRect(0,0,128,128)}
+ go(W,x,y);seen(W,mix(4));go($('sun1'),x,y);seen($('sun1'),Math.max(0,Math.min(1,(s.alt+2.5)/2)));const f=s.alt>8?'#FFE04A':s.alt>2?'#FFC23A':'#FF8A2E',o=$('sun1').lastChild;if(o.getAttribute('fill')!==f)o.setAttribute('fill',f);
+ go($('moon'),mx,my);seen($('moon'),Math.max(0,Math.min(1,(-s.alt-3)/4))*Math.max(0,Math.min(1,(m.alt+1)/3)));
  // the boat's shadow: which way, and how long on screen
- const d=s.alt>1?Math.min(38,9/Math.tan(s.alt*Math.PI/180)):0,z=s.az*Math.PI/180;return lit={ms,shade:[-Math.sin(z)*d,Math.cos(z)*d]}}
+ const d=s.alt>1?Math.min(38,9/Math.tan(s.alt*Math.PI/180)):0,z=s.az*Math.PI/180;return lit={ms,dark:s.alt<-3,shade:[-Math.sin(z)*d,Math.cos(z)*d]}}
 let raf=0,paused=false;
-const CAMERA='<path d="M-17,-9H-8L-5,-14H5L8,-9H17V13H-17Z" fill="#14191D"/><circle cy="2" r="7.5" fill="none" stroke="#fff" stroke-width="3.5"/>';
-function runRace(s,q){const P=s.P,V=views(s),svg=h=>{const g=document.createElementNS('http://www.w3.org/2000/svg','g');g.innerHTML=h;return g};paused=false;$('dots').classList.remove('wait');
- // marks that keep their size on screen while the camera moves in and out
- const pin=(x,y,h)=>`<g data-x="${x}" data-y="${y}">${h}</g>`;let pk=0;
- const pins=()=>{pk=view.k;document.querySelectorAll('#lay [data-x]').forEach(e=>e.setAttribute('transform',`translate(${e.dataset.x},${e.dataset.y}) scale(${1/pk})`))};
- const st='fill="none" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"';
- const H=hotspots(s.C);
- $('lay').innerHTML=`<defs><radialGradient id="hot"><stop offset="0" stop-color="#FFF3A0"/><stop offset=".3" stop-color="#FFC23A" stop-opacity=".95"/><stop offset=".62" stop-color="#F2662B" stop-opacity=".7"/><stop offset="1" stop-color="#E0342B" stop-opacity="0"/></radialGradient></defs><path d="${line(P)}" ${st} stroke="#1B4F72" stroke-width="4" opacity=".22" class="faint"/><g id="old" opacity=".35"></g><g id="cur"><path id="trail" ${st} stroke="#14191D" stroke-width="12"/><path id="tail" ${st} stroke="#14191D" stroke-width="12"/><g id="runs" ${st.replace(' vector-effect="non-scaling-stroke"','')} stroke-width="7"></g><g id="tailrun" ${st.replace(' vector-effect="non-scaling-stroke"','')} stroke-width="7"></g></g>${H.map((q,i)=>pin(q.x,q.y,`<circle id="h${i}" class="hot" r="100" fill="url(#hot)"/>`)).join('')}<g id="hits"></g>${P.length?pin(P[0].x,P[0].y,'<circle r="11" fill="#fff" stroke="#14191D" stroke-width="5"/>'):''}<g id="shade"><path d="M26,0Q10,-12 -20,-9.5L-20,9.5Q10,12 26,0Z" fill="#0A1A2A" opacity=".38"/></g><g id="boat"><path d="M26,0Q10,-12 -20,-9.5L-20,9.5Q10,12 26,0Z" fill="#fff" stroke="#14191D" stroke-width="3"/><circle cx="-8" cy="0" r="5" fill="#7440B4"/><circle cx="7" cy="0" r="5" fill="#2FA0D8"/></g>`;
+const HULL='M26,0Q10,-12 -20,-9.5L-20,9.5Q10,12 26,0Z',CAMERA='<path d="M-17,-9H-8L-5,-14H5L8,-9H17V13H-17Z" fill="#14191D"/><circle cy="2" r="7.5" fill="none" stroke="#fff" stroke-width="3.5"/>';
+$('boat').innerHTML=`<svg viewBox="-35.3 -35.3 70.6 70.6"><path d="${HULL}" fill="#fff" stroke="#14191D" stroke-width="3"/><circle cx="-8" cy="0" r="5" fill="#7440B4"/><circle cx="7" cy="0" r="5" fill="#2FA0D8"/></svg>`;
+$('shade').innerHTML=`<svg viewBox="-35.3 -35.3 70.6 70.6"><path d="${HULL}" fill="#0A1A2A" opacity=".38"/></svg>`;
+// a hotspot's glow, drawn once and then stamped at whatever size
+const HOT=document.createElement('canvas');HOT.width=HOT.height=256;{const g=HOT.getContext('2d'),r=g.createRadialGradient(128,128,0,128,128,128);[[0,'255,243,160,1'],[.3,'255,194,58,.95'],[.62,'242,102,43,.7'],[1,'224,52,43,0']].forEach(([o,c])=>r.addColorStop(o,`rgba(${c})`));g.fillStyle=r;g.fillRect(0,0,256,256)}
+const parked=()=>{runRace.me=runRace.redraw=null;$('spots').innerHTML='';trails.forEach(c=>show1(c,0));['tail','boat','shade'].forEach(i=>$(i).classList.remove('on'))};
+function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$('dots').classList.remove('wait');$('lay').innerHTML='';
+ if(P.length)['boat','tail'].forEach(i=>$(i).classList.add('on'));$('ends').style.transform=`translate(${(1728-1684)/2}px,4px) scale(${308/RH})`;
+ // The trace so far is a picture. The last bit of it, up to the boat, is a small picture of its own drawn each frame,
+ // and joins the big one every few seconds. When the camera moves, the old picture slides and the new one fades in.
+ let first=0,dark=false,fresh=true,step=null,nextTo=-1;const drawn=[0,0];
+ const edge=()=>dark?'#F8FAFC':'#14191D',cols=T=>T.runs.map(([v,d])=>`<path d="${d}" stroke="${speedColour(v)}"/>`).join('');
+ const whole1=(j,v,i)=>{const c=trails[j],k=v.k,d=.8/k,ink=T=>`<g stroke="${edge()}" stroke-width="${12/k}"><path d="${T.all}"/></g><g stroke-width="${7/k}">${cols(T)}</g>`,g=c.firstChild;aimAt(c,v);drawn[j]=i;
+  g.setAttribute('fill','none');g.setAttribute('stroke-linecap','round');g.setAttribute('stroke-linejoin','round');
+  g.innerHTML=`<path d="${trace(P,0,P.length-1,d).all}" stroke="${dark?'#CFE3EE':'#1B4F72'}" stroke-width="${4/k}" opacity="${dark?.3:.22}"/>${first>0?`<g opacity=".35">${ink(trace(P,0,first-1,d))}</g>`:''}${ink(trace(P,first,i,d))}`};
+ // the points since the last time join the big picture
+ const join=i=>{const c=trails[0],T=trace(P,drawn[0],i,.8/c.v.k),g=c.firstChild.lastChild;if(T.all){g.insertAdjacentHTML('beforeend',cols(T));g.previousSibling.insertAdjacentHTML('beforeend',`<path d="${T.all}"/>`)}drawn[0]=i};
+ const trail=(b,X,Y)=>{
+  if(camStep){if(step!==camStep){step=camStep;nextTo=-1;show1(trails[1],0)}if(nextTo<0&&(camF>.15||fresh)){whole1(1,cam,b.i);nextTo=b.i;fresh=false}const u=Math.max(0,Math.min(1,(camF-.35)/.3));show1(trails[0],1-u);show1(trails[1],nextTo<0?0:u)}
+  else{if(step){step=null;if(nextTo>=0){trails.reverse();drawn.reverse()}else fresh=true}
+   if(fresh||!trails[0].v||trails[0].v.k!==view.k||trails[0].v.x!==view.x||trails[0].v.y!==view.y){whole1(0,view,b.i);fresh=false}
+   else{const p=P[drawn[0]];if(b.i-drawn[0]>80||Math.hypot(p.x-b.x,p.y-b.y)*view.k>190)join(b.i)}
+   show1(trails[0],1);show1(trails[1],0)}
+  trails.forEach(c=>{if(c.v&&c.classList.contains('on'))css(c,'transform',slide(c.v,view)+pane.up)});
+  // the last bit, on a small canvas that goes along with the boat
+  const c=$('tail'),g=c.getContext('2d'),q=pane.q,k=view.k,x=Math.round(X),y=Math.round(Y);g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);css(c,'transform',`translate(${x}px,${y}px)`);
+  g.setTransform(q*k,0,0,q*k,q*(view.x-x+240),q*(view.y-y+240));g.lineJoin='round';const i0=Math.max(first,camStep&&nextTo>=0&&camF>.65?drawn[1]:drawn[0]),Q=P.slice(i0,b.i+1);if(b.m!=='g')Q.push({...b,m:'d',v:(P[b.i+1]||P[b.i]||{}).v});
+  const T=trace(Q,0,Q.length-1,0);g.lineCap='butt';g.lineWidth=12/k;g.strokeStyle=edge();g.stroke(new Path2D(T.all));g.lineCap='round';g.lineWidth=7/k;T.runs.forEach(([v,r])=>{g.strokeStyle=speedColour(v);g.stroke(new Path2D(r))})};
+ // Hotspots, fish and photo marks: each a small picture that keeps its size while the camera moves in and out.
+ const pins=[];let pv=null;const pin=(x,y,e)=>{const d=document.createElement('div');d.append(e);$('spots').append(d);pins.push([d,x,y]);pv=null};
+ const drawing=h=>{const d=document.createElement('div');d.innerHTML=`<svg class="pop" viewBox="-40 -70 80 110">${h}</svg>`;return d.firstChild};
+ const place=()=>{if(pv===view)return;pv=view;pins.forEach(([d,x,y])=>{d.style.transform=`translate(${(x*view.k+view.x).toFixed(1)}px,${(y*view.k+view.y).toFixed(1)}px)`})};
+ const H=hotspots(s.C);H.forEach(q=>{q.now=0;const c=document.createElement('canvas');c.width=c.height=256;c.getContext('2d').drawImage(HOT,0,0);pin(q.x,q.y,q.e=c)});
+ if(P.length)pin(P[0].x,P[0].y,drawing('<circle r="11" fill="#fff" stroke="#14191D" stroke-width="5"/>'));
  // everything the drive stops for, in time order
  const E=[...(s.heads||[]).map(q=>({t:q.t,q})),...s.C.map(c=>({t:c.t,c})),...s.F.map(f=>({t:f.t,f}))].sort((a,b)=>a.t-b.t);
- let ei=0,vi=0,hd=null,sc=[0,0],last=0,now=s.t0,done=0,trail='',stop=null,over=false,from=s.t0,to=s.heads?s.t0:s.t1,at=t=>clock(t),ms=t=>(DATA.sessions[(s.list?s.list[0]:s).i].start+(t-s.t0)*60)*1000;const got=[[],[]],queue=[];
- const load=i=>{const e=E.slice(i).find(e=>e.f);if(e)e.f.l.forEach(p=>{if(!p.img){p.img=new Image();p.img.onerror=()=>{p.bad=1};p.img.src=p.url}})};
- const steps=(w,t)=>{const o=w?4:-4;let p=`M${q.X(s.t0)},${q.Y(0)+o}`;got[w].forEach((e,n)=>{p+=`H${q.X(e)}V${q.Y(n+1)+o}`});$('r'+w).setAttribute('d',p+`H${q.X(t)}`)};
- const mark=h=>{$('hits').appendChild(svg(h));pk=0};
+ let ei=0,vi=0,hd=null,sc=[0,0],last=0,now=s.t0,stop=null,over=false,from=s.t0,to=s.heads?s.t0:s.t1,at=t=>clock(t),ms=t=>(DATA.sessions[(s.list?s.list[0]:s).i].start+(t-s.t0)*60)*1000;const got=[[],[]],queue=[];
+ const load=i=>{const e=E.slice(i).find(e=>e.f);if(e)e.f.l.forEach(p=>{if(!p.img){p.img=new Image();p.img.onerror=()=>{p.bad=1};p.img.src=p.url;if(p.img.decode)p.img.decode().catch(()=>{})}})};
+ // the score lines change only with a fish; between fish their ends stretch along
+ const steps=w=>{const o=w?4:-4;let p=`M${q.X(s.t0)},${q.Y(0)+o}`;got[w].forEach((e,n)=>{p+=`H${q.X(e)}V${q.Y(n+1)+o}`});$('r'+w).setAttribute('d',p+'h.1');$('b'+w).textContent=sc[w]};
  // a fresh fish makes its patch bigger and hotter; no number on it, as fish are never added up across the boat
- const heat=q=>{const e=$('h'+H.indexOf(q));q.now++;e.style.transform=`scale(${Math.min(1.7,.35+.3*Math.sqrt(q.now))})`;e.style.opacity=Math.min(1,.6+.08*q.now)};
- H.forEach(q=>{q.now=0});
+ const heat=q=>{q.now++;q.e.style.transform=`scale(${Math.min(1.7,.35+.3*Math.sqrt(q.now))})`;q.e.style.opacity=Math.min(1,.6+.08*q.now)};
  // the next session of the trip: its name and the score so far, while the last one's trace fades back
- const title=({t,s:n,o})=>{while($('runs').firstChild)$('old').appendChild($('runs').firstChild);$('tailrun').innerHTML='';$('tail').setAttribute('d','');trail='';hd=null;from=t;to=t+n.t1-n.t0;at=x=>n.name.slice(0,3)+' '+clock(x-o);ms=x=>(DATA.sessions[n.i].start+(x-o-n.t0)*60)*1000;done=Math.max(0,P.findIndex(p=>p.cut&&p.t>=t-1e-9&&p.t<=to));
+ const title=({t,s:n,o})=>{hd=null;from=t;to=t+n.t1-n.t0;at=x=>n.name.slice(0,3)+' '+clock(x-o);ms=x=>(DATA.sessions[n.i].start+(x-o-n.t0)*60)*1000;first=Math.max(0,P.findIndex(p=>p.cut&&p.t>=t-1e-9&&p.t<=to));fresh=true;
   if(!calm)$('ban').innerHTML=`<span class="vs">${n.name} ${n.part.toLowerCase()} <i class="b0">${sc[0]}</i><i class="b1">${sc[1]}</i></span>`};
- const hit=c=>{sc[c.w]++;heat(c.hot);got[c.w].push(c.t);mark(pin(c.x,c.y,`<g class="pop"><circle r="12" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="4"/></g>`));
+ const hit=c=>{sc[c.w]++;heat(c.hot);got[c.w].push(c.t);steps(c.w);pin(c.x,c.y,drawing(`<circle r="12" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="4"/>`));
   if(!calm){$('ban').innerHTML=`<span class="b${c.w}">${esc(A[c.w])}! ${sc[0]}–${sc[1]}</span>`;whistle()}};
- const flag=f=>{const b=along(P,f.t);mark(pin(b.x,b.y,`<g class="pop"><g transform="translate(0,-34)"><rect x="-27" y="-24" width="54" height="46" rx="12" fill="#F8F1D4" stroke="#14191D" stroke-width="4"/>${CAMERA}</g></g>`))};
+ const flag=f=>{const b=along(P,f.t);pin(b.x,b.y,drawing(`<g transform="translate(0,-34)"><rect x="-27" y="-24" width="54" height="46" rx="12" fill="#F8F1D4" stroke="#14191D" stroke-width="4"/>${CAMERA}</g>`))};
  // a photo, growing out of the boat
  const photo=p=>{const b=along(P,now),e=$('pic');if(p.bad||!p.img||!p.img.naturalWidth){e.innerHTML='';return false}const w=p.img.naturalWidth,h=p.img.naturalHeight,k=Math.min(1240/w,740/h),W=Math.round(w*k),H=Math.round(h*k),x=864-W/2,y=510-H/2;
   e.innerHTML=`<figure style="left:${x}px;top:${y}px;width:${W+20}px;height:${H+20}px;transform-origin:${b.x*view.k+view.x-96-x}px ${b.y*view.k+view.y-y}px"><figcaption>${clock(p.at)}</figcaption></figure>`;e.firstChild.prepend(p.img);tone(900,0,.03,.06,'square');tone(500,.05,.04,.06,'square');return true};
@@ -380,22 +457,21 @@ function runRace(s,q){const P=s.P,V=views(s),svg=h=>{const g=document.createElem
  const draw=dt=>{const b=along(P,now);
   // face where the boat is generally heading (minutes on a drift, seconds under way), so GPS wobble doesn't spin it
   const w=b.m==='d'?3:.35,p0=along(P,Math.max(from,now-w)),p1=along(P,Math.min(to,now+w)),far=Math.hypot(p1.x-p0.x,p1.y-p0.y);if(far>1.5||hd===null){const h=Math.atan2(p1.y-p0.y,p1.x-p0.x);if(hd===null)hd=h;else{const e=Math.atan2(Math.sin(h-hd),Math.cos(h-hd));hd+=e*Math.min(1,dt*4)}}
-  if(b.i>done+40||!trail||now>=s.t1){const a=P.slice(done,b.i+1);trail+=line(a).replace(/^M/,trail?'L':'M');done=b.i;$('trail').setAttribute('d',trail);$('runs').appendChild(svg(trace(a).replace(/<path/g,`<path ${st}`)))}
-  $('tail').setAttribute('d',line(P.slice(done,b.i+1).map((p,i)=>i?p:{...p,m:'g'}))+(b.m==='g'?'':`L${b.x},${b.y}`));$('tailrun').innerHTML=trace([...P.slice(done,b.i+1),...(b.m==='g'?[]:[{...b,v:(P[b.i+1]||P[b.i]||{}).v}])]).replace(/<path/g,`<path ${st}`);
   if(vi+1<V.length&&V[vi+1].t<=now){while(vi+1<V.length&&V[vi+1].t<=now)vi++;aim(V[vi].b,AREA.low)}
-  if(pk!==view.k)pins();
-  $('boat').setAttribute('transform',`translate(${b.x},${b.y}) scale(${1.7/view.k}) rotate(${hd*180/Math.PI})`);
-  const L=light(ms(now),P[b.i]);if(L){const[x,y]=L.shade;$('shade').setAttribute('transform',`translate(${b.x+x/view.k},${b.y+y/view.k}) scale(${1.7/view.k}) rotate(${hd*180/Math.PI})`)}$('shade').setAttribute('opacity',L&&(L.shade[0]||L.shade[1])?1:0);
-  $('clk').textContent=at(now);
-  [0,1].forEach(k=>steps(k,now));$('ph').setAttribute('x1',q.X(now));$('ph').setAttribute('x2',q.X(now));
-  const near=Math.abs(q.Y(sc[0])-q.Y(sc[1]))<70,mid=(q.Y(sc[0])+q.Y(sc[1]))/2,up=sc[1]>sc[0]?1:0;[0,1].forEach(k=>{const y=Math.min(RH-40,near?Math.max(76,Math.min(RH-76,mid))+(k===up?-36:36):q.Y(sc[k]));$('b'+k).setAttribute('transform',`translate(${q.X(now)+52},${y})`);$('b'+k).lastChild.textContent=sc[k]})};
+  const L=light(ms(now),P[b.i]);if(L&&L.dark!==dark){dark=L.dark;fresh=true}
+  const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=`rotate(${hd.toFixed(3)}rad)`;if(P.length)trail(b,X,Y);place();css($('boat'),'transform',`translate(${X.toFixed(1)}px,${Y.toFixed(1)}px) ${turn}`);
+  const far1=L&&(L.shade[0]||L.shade[1]);$('shade').classList.toggle('on',!!far1&&P.length>0);if(far1)css($('shade'),'transform',`translate(${(X+L.shade[0]).toFixed(1)}px,${(Y+L.shade[1]).toFixed(1)}px) ${turn}`);
+  const c=at(now);if($('clk').textContent!==c)$('clk').textContent=c;
+  const x=q.X(now);[0,1].forEach(k=>{const l=got[k],x0=q.X(l.length?l[l.length-1]:s.t0);css($('e'+k),'transform',`translate(${x0}px,${q.Y(l.length)+(k?4:-4)}px) scaleX(${Math.max(0,(x-x0)/1728).toFixed(5)})`)});css($('ph'),'transform',`translateX(${(x-1.5).toFixed(1)}px)`);
+  const near=Math.abs(q.Y(sc[0])-q.Y(sc[1]))<70,mid=(q.Y(sc[0])+q.Y(sc[1]))/2,up=sc[1]>sc[0]?1:0;[0,1].forEach(k=>{const y=Math.min(RH-40,near?Math.max(76,Math.min(RH-76,mid))+(k===up?-36:36):q.Y(sc[k]));css($('b'+k),'transform',`translate(${(x+52).toFixed(1)}px,${y}px)`)})};
+ runRace.redraw=()=>{fresh=true;pv=null;draw(0)};runRace.prog=()=>(now-s.t0)/(s.t1-s.t0);
  const next=()=>{stop=queue.shift()||null;if(stop&&stop.on()===false)next()};// a photo that won't load is passed over
  const end=()=>{over=true;if(P.length)aim(box({list:s.list||[s]}),AREA.low);horn([.45,1.6]);if(auto)timer=setTimeout(onward,6000)};
- const go=ts=>{if(!$('trail'))return;if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
+ const go=ts=>{if(runRace.me!==me)return;if(!due(ts)){raf=requestAnimationFrame(go);return}if(camStep)camStep(ts);if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
   if(!paused){if(stop){stop.s-=dt;if(stop.s<=0){if(stop.off)stop.off();next()}}
    else if(!over){const b=along(P,now);now+=dt*(s.x||DRIVE_X)/60;if(b.m==='g'&&b.i+1<P.length)now=Math.max(now,P[b.i+1].t);// the logger was off
     if(ei<E.length&&E[ei].t<=now){now=E[ei].t;meet(E[ei++]);next()}else if(now>=s.t1){now=s.t1;end()}}
-   draw(dt)}else if(pk!==view.k)draw(0);
+   draw(dt)}else if(pv!==view)draw(0);
   raf=requestAnimationFrame(go)};
  runRace.skip=t=>{now=t};
  if(P.length)aim(V[0].b,AREA.low);
@@ -502,7 +578,7 @@ function whistle(){if(!on())return;const t=ac.currentTime+.05,len=.32,o=ac.creat
 // ---------------------------------------------------------------- showing and moving
 let auto=true,timer=0,tick=0;
 function show(){const L=screens();page=Math.min(page,L.length-1);const p=L[page],s=S[cur];clearInterval(tick);clearTimeout(timer);sel=-1;
- cancelAnimationFrame(raf);runStay.me=null;$('sun').innerHTML='';unlight();setGround(level===3?season().world:WORLD);
+ cancelAnimationFrame(raf);parked();runStay.me=null;$('sun').innerHTML='';unlight();setGround(level===3?season().world:WORLD);
  $('scr').innerHTML=p.h();p.m();
  $('tabs').innerHTML=LEVELS.map((l,i)=>!levels().includes(i)?'':`<button data-l="${i}" class="${i===level?'on':''}" tabindex="-1">${l}</button>`).join('');
  $('when').textContent=level===0?s.dayLong+', '+s.part.toLowerCase():level===1?s.dayLong:level===2?tripName():String(DATA.year);
@@ -543,8 +619,8 @@ $('fit').addEventListener('pointerup',e=>{if(!tx)return;const dx=e.clientX-tx[0]
 $('fit').style.touchAction='none';
 $('fit').addEventListener('click',e=>{if(moved){moved=false;return}audio();const b=e.target.closest('[data-l],[data-ses]');if(b){auto=false;if(b.dataset.l!==undefined)lvl(+b.dataset.l);else open(+b.dataset.ses);return}const r=$('fit').getBoundingClientRect(),x=(e.clientX-r.left)/r.width;if(x<.3)key_('ArrowLeft');else if(x>.7)key_('ArrowRight');else if(screens()[page].items){auto=!auto;show()}else key_('Enter')});
 $('pPrev').onclick=()=>{sel=-1;key_('ArrowLeft')};$('pNext').onclick=()=>{sel=-1;key_('ArrowRight')};$('pAuto').onclick=()=>{audio();auto=!auto;show()};$('pSnd').onclick=()=>key_('m');$('pFull').onclick=full;
-function size(){const w=$('wrap').clientWidth,h=$('wrap').clientHeight,k=Math.min(w/1920,h/1080),tall=h/w>1;document.body.classList.toggle('tall',tall);const y=tall?0:(h-1080*k)/2;$('fit').style.transform=`translate(${(w-1920*k)/2}px,${y}px) scale(${k})`;$('pad').style.top=1080*k+'px'}
+function size(){const w=$('wrap').clientWidth,h=$('wrap').clientHeight,k=Math.min(w/1920,h/1080),tall=h/w>1;document.body.classList.toggle('tall',tall);const y=tall?0:(h-1080*k)/2;$('fit').style.transform=`translate(${(w-1920*k)/2}px,${y}px) scale(${k})`;$('pad').style.top=1080*k+'px';fitPane(k,w,tall?1080*k:h);if(runRace.redraw)runRace.redraw()}
 addEventListener('resize',size);audio();size();if(DATA&&S.length)show();else $('scr').innerHTML='<div id="msg"><span class="out">There\u2019s no session to show.</span></div>';
-window.review={S,sum,G,screens,levels,go:(l,p,c)=>{level=l;page=p;if(c!==undefined)cur=c;show()}};
+window.review={get prog(){return runRace.prog?runRace.prog():0},S,sum,G,screens,levels,go:(l,p,c)=>{level=l;page=p;if(c!==undefined)cur=c;show()}};
 }
 </script></body></html>

@@ -54,6 +54,19 @@ It plays through by itself. Arrows move between screens and levels, OK pauses th
 - `app/assets/review/ground.json` is the built-in map: Sydenham Inlet, the coast from the South Australian border to the mid north coast of NSW, and place names. It works offline. `tools/make_review_ground.py` makes it from Overture Maps (OpenStreetMap data, credited on screen). Anywhere else the page uses MapLibre and OpenFreeMap's tiles, which need the internet.
 - `app/lib/ui/tv_review_screen.dart` has the setup screen and the full-screen player. `ReviewChannel.kt` opens Google Home and keeps the screen on.
 
+## Keeping it smooth
+
+The phone draws the review and encodes it for the cast at the same time, so the drive leaves it plenty of room. b220 stuttered badly on the phone and the TV because it redrew big parts of the map as the boat went. The rules since:
+
+- Nothing the size of the screen is redrawn while the boat drives. The land, the light, the trace, each fish and the boat are pictures of their own (`will-change: transform`) that only slide, grow or fade.
+- When the camera moves, the land and the trace aren't redrawn on the way either: the old picture slides out and the new one fades in.
+- The trace's last stretch is a small canvas that goes along with the boat. It joins the big picture every few seconds.
+- Chrome draws a layer with `will-change: transform` at the screen's full sharpness, ignoring the scale of the page around it. The big layers are laid out at their true size (`fitPane`), or they'd have several times too many pixels.
+- Only write to the page when something changed (`css`).
+- Screens faster than 60 Hz get every second frame (`due`).
+
+To check a change, record a trace in Chrome with the CPU slowed 6x. During a drive there should be almost no raster tasks.
+
 ## Tests
 
 `app/test/tv_review_test.dart` covers the trips, the two anglers, the data, photo times and the server, with made-up sessions. `layout_test.dart` covers the setup screen. The page was checked in Chromium at 1920×1080 and as a phone on its side: real and made-up sessions, no fish, long names, 19 sessions and a place outside the built-in maps. The one-spot drive was checked there too, with made-up shores facing each way, sunset, sunrise and midday, no network, a boat at anchor, reduced motion, and phone and 4:3 screens. OpenFreeMap's tiles were stood in for, because the test machine can't reach them. It hasn't been seen on a real TV, a TV's browser or a Chromecast yet.
