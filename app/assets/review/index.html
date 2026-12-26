@@ -5,7 +5,7 @@
 <!--
   The TV score review: a video game style look back at a session, its day, its
   trip and its year, on a map that fills the screen (docs/tv-review.md).
-  Catch Log fills in the three @@ marks (app/lib/core/tv_review.dart) and shows
+  Catch Log fills in the three @@ marks (app/lib/data/tv_review.dart) and shows
   the page in a WebView; the same page is what it serves to a TV or laptop.
   Laid out for 1920x1080 and scaled to fit. Old TV browsers may open it, so
   keep to CSS and JavaScript from about 2020.
@@ -122,7 +122,7 @@ svg text{font-family:Fredoka,sans-serif}
 button:focus{outline:none}button:focus-visible{outline:6px solid #fff;outline-offset:3px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
-<div id="wrap"><div id="fit"><div id="gl"></div><svg id="map" viewBox="0 0 1920 1080"><g id="cam"><g id="ground"></g><g id="lay"></g></g></svg>
+<div id="wrap"><div id="fit"><div id="gl"></div><svg id="map" viewBox="0 0 1920 1080"><g id="cam"><g id="ground"></g><g id="lay"></g></g></svg><div id="sun"></div>
 <div id="top"><div id="tabs"></div><div id="when"></div></div>
 <div id="scr"></div>
 <div id="bot"><div id="help"></div><div id="dots"></div><div id="cr"></div></div></div></div>
@@ -345,6 +345,16 @@ function runRace(s,q){const P=s.P,V=views(s),svg=h=>{const g=document.createElem
  if(P.length)aim(V[0].b,AREA.low);
  if(calm){s.C.forEach(hit);s.F.forEach(flag);now=s.t1;if(P.length)aim(box({list:[s]}),AREA.low);draw(1);if(auto)timer=setTimeout(onward,12000);return}
  load(0);queue.push({s:INTRO_S,on:()=>{setTimeout(()=>horn([1.4]),300);$('ban').innerHTML=`<span class="vs"><i class="b0">${esc(A[0])}</i> v <i class="b1">${esc(A[1])}</i></span>`}});next();draw(1);raf=requestAnimationFrame(go)}
+// Fished from one spot: over 20 minutes, and 80% of the time within 60 m of the middle (the walk in is on the track
+// too). Then the drive is the sun going over instead (rocks.js), as long as the spot turns out to be on the shore.
+function spot(s){const P=s.P,T=[];for(let i=1;i<P.length;i++)if(P[i].m!=='g')T.push([P[i],P[i].t-P[i-1].t]);const all=T.reduce((a,e)=>a+e[1],0);if(all<20)return null;
+ const mid=k=>{const l=[...T].sort((a,b)=>a[0][k]-b[0][k]);let v=0;for(const e of l){v+=e[1];if(v>=all/2)return e[0][k]}},c={lat:mid('lat'),lon:mid('lon')};
+ const m=p=>Math.hypot((p.lon-c.lon)*Math.cos(c.lat*Math.PI/180),p.lat-c.lat)*111320;return T.reduce((a,e)=>a+(m(e[0])<=60?e[1]:0),0)>=all*.8?c:null}
+function runStay(s,q){const c=s.away?null:spot(s),me={};runStay.me=me;const boat=()=>{s.away=1;$('scr').innerHTML=q.h;view=null;runRace(s,q)};if(!c){runRace(s,q);return}
+ const D=DATA.sessions[s.i];paused=false;$('dots').classList.remove('wait');$('scr').innerHTML='';$('lay').innerHTML='';view=null;aim(box({list:[s]}),AREA.low);const alive=()=>runStay.me===me;
+ import('./rocks.js').then(m=>alive()&&m.play({s,...c,t0:s.t0,t1:s.t1,ms:t=>(D.start+(t-s.t0)*60)*1000,ground:WORLD.ground,coast:G.coast,map:()=>gl,alive,names:A,esc,clock,calm,DRIVE_X,FISH_S,PHOTO_S,INTRO_S,
+  paused:()=>paused,whistle,click:()=>{tone(900,0,.03,.06,'square');tone(500,.05,.04,.06,'square')},intro:()=>setTimeout(()=>horn([1.4]),300),
+  end:()=>{if(!calm)horn([.45,1.6]);if(auto)timer=setTimeout(onward,calm?12000:6000)}}).then(ok=>{if(alive()){paint();if(!ok)boat()}})).catch(()=>{if(alive())boat()})}
 // one bar for each fish: how far in front, and who. The fish land on the map at the same moment.
 const LEAD=4.5;
 function lead(r,multi){const W=RW,H=RH,L=30,n=r.cs.length,v=[];let q=0;r.cs.forEach(c=>{q+=c.w?-1:1;v.push(q)});
@@ -390,13 +400,15 @@ const LEVELS=['Session','Day','Trip','Season'];
 const levels=()=>[0,...(S.filter(x=>x.day===S[cur].day).length>1?[1]:[]),...(days.length>1?[2]:[]),...(DATA.season.length>S.length?[3]:[])];
 const flips=n=>n===0?'The lead never changed hands':n===1?'The lead changed hands once':n===2?'The lead changed hands twice':`The lead changed hands ${n} times`;
 const credit=()=>{const l=DATA.left.length?'Not counted: '+DATA.left.map(x=>`${x[0]} ${x[1]}`).join(', ')+'. ':'';return l+'Map: OpenStreetMap, '+(world.ground?'Overture':'OpenFreeMap')};
+// level or behind at sunset, and ahead at the end
+const lateWin=(s,dark)=>{const w=top(s.sc);return w>=0&&s.sc[w]-dark[w]<=s.sc[1-w]-dark[1-w]};
 function screens(){const s=S[cur];const won=r=>{const w=top(r.drifts);return w<0?'Even on drifts':A[w]+' won more drifts'},fishy=l=>l.filter(d=>d.sc[0]+d.sc[1]),some=l=>l.length>12?fishy(l):l;
  // the drive comes before the score, so nobody knows the result until full time
- if(level===0){const r=sum([s]),q=race(s),b=box(r),ds=some(s.D);return[
-  {hold:driveSecs(s)+6,pause:1,h:()=>q.h,m:()=>runRace(s,q)},
-  {hold:10,horn:1,h:()=>duel(r,headline(r,'it'),[`${clock(s.t0)} to ${clock(s.t1)}`,plural(s.D.length,'drift'),s.km.toFixed(1)+' km']),m:()=>{aim(b,AREA.hero);marks(r,{route:5,dots:1,dur:4})}},
+ if(level===0){const r=sum([s]),q=race(s),b=box(r),K=s.rocks,ds=K?[]:some(s.D),dark=K&&K.ev?[0,1].map(w=>s.C.filter(c=>c.w===w&&c.t>K.ev.t).length):null;return[
+  {hold:driveSecs(s)+6,pause:1,h:()=>q.h,m:()=>runStay(s,q)},
+  {hold:10,horn:1,h:()=>duel(r,dark&&lateWin(s,dark)?A[top(s.sc)]+' wins it after '+K.ev.name.toLowerCase():headline(r,'it'),[`${clock(s.t0)} to ${clock(s.t1)}`,...(dark?[`After ${K.ev.name.toLowerCase()} ${dark[0]}–${dark[1]}`]:K?[]:[plural(s.D.length,'drift'),s.km.toFixed(1)+' km'])]),m:()=>{aim(b,AREA.hero);marks(r,{route:5,dots:1,dur:4})}},
   ...(ds.length?[{hold:12,h:()=>head(won(r),flips(r.flips))+driftList(ds.length<s.D.length?'Drifts with a fish':'Drift by drift',ds,d=>'Drift '+(d.n+1)),m:()=>{aim(b,AREA.wide);marks(r,{route:5,dur:4,nums:ds})}}]:[]),
-  {hold:11,h:()=>head('Head to head')+tape(rowsS(r)),m:()=>{aim(b,AREA.right);marks(r,{route:5,dots:1,dur:0})}}]}
+  {hold:11,h:()=>head('Head to head')+tape(K?rowsS(r).filter(x=>!/drift/i.test(x[0])):rowsS(r)),m:()=>{aim(b,AREA.right);marks(r,{route:5,dots:1,dur:0})}}]}
  if(level===1){const list=S.filter(x=>x.day===s.day),r=sum(list),b=box(r),fish=fishy(r.ds);return[
   {hold:11,horn:1,h:()=>duel(r,headline(r,s.name),[...(list.length<4?list.map(x=>`${x.part} ${x.sc[0]}–${x.sc[1]}`):[plural(list.length,'session')]),hm(r.mins)+' on the water']),m:()=>{aim(b,AREA.hero);marks(r,{route:4,dots:1,dur:5})}},
   ...(r.cs.length?[{hold:12,h:()=>head('Who was in front','One bar for each fish, as tall as the lead')+lead(r),m:()=>{aim(b,AREA.low);leadMap(r)}}]:[]),
@@ -432,7 +444,7 @@ function whistle(){if(!on())return;const t=ac.currentTime+.05,len=.32,o=ac.creat
 // ---------------------------------------------------------------- showing and moving
 let auto=true,timer=0,tick=0;
 function show(){const L=screens();page=Math.min(page,L.length-1);const p=L[page],s=S[cur];clearInterval(tick);clearTimeout(timer);sel=-1;
- cancelAnimationFrame(raf);setGround(level===3?season().world:WORLD);
+ cancelAnimationFrame(raf);runStay.me=null;$('sun').innerHTML='';setGround(level===3?season().world:WORLD);
  $('scr').innerHTML=p.h();p.m();
  $('tabs').innerHTML=LEVELS.map((l,i)=>!levels().includes(i)?'':`<button data-l="${i}" class="${i===level?'on':''}" tabindex="-1">${l}</button>`).join('');
  $('when').textContent=level===0?s.dayLong+', '+s.part.toLowerCase():level===1?s.dayLong:level===2?tripName():String(DATA.year);
