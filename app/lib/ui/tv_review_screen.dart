@@ -161,6 +161,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
   Future<ReviewServer> _serve() async => _server ??= await ReviewServer.start(
         page: () => reviewPage(_asset, ground: _ground, font: _font, data: _data),
         photo: (i) async => i >= 0 && i < _shots.length ? _shots[i].read() : null,
+        script: (name) async => (await rootBundle.load('assets/review/$name')).buffer.asUint8List(),
       );
 
   void _say(String text) {

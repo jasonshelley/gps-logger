@@ -8,6 +8,8 @@ const R=Math.PI/180,mix=(a,b,t)=>a+(b-a)*t,cl=(x,a=0,b=1)=>Math.min(b,Math.max(a
 
 // the light, by the sun's height in degrees: overhead sky, sky at the horizon, glow round the sun, sunlight, its strength, fill light, its strength, deep water
 const LIGHT=[
+ [ 70,'#2F8FDC','#C4E8F5','#FFF6D8','#FFF7E4',1.7,'#C6E2F2',1.15,'#1C86C4'],
+ [ 40,'#3594DD','#C2E7F5','#FFF5CE','#FFF5DC',2.1,'#C2E1F2',1.3,'#1C86C4'],
  [ 26,'#3F9BE0','#BFE6F5','#FFF3C4','#FFF2D2',3.0,'#BFE0F2',1.5,'#1C86C4'],
  [ 14,'#4596DA','#D5E6E2','#FFE7A0','#FFE6B0',3.8,'#BFD8EA',1.35,'#1D7FB8'],
  [  7,'#4C86C6','#F4DDB0','#FFC861','#FFC877',5.6,'#B4C2DE',1.2,'#2272A6'],
@@ -99,9 +101,11 @@ export function makeScene(canvas,o){
   // beyond 2.5 km everything is drawn nearer, inside the sky, keeping its place on the screen
   const at=(a,d,h)=>{const k=Math.min(1,2500/d),x=Math.sin(a*R)*d,z=-Math.cos(a*R)*d;return[x*k,27+(h-27)*k,86+(z-86)*k]},fp=[],rp=[];
   const tri=(o,p,q,r)=>o.push(...p,...q,...r);
-  AZ.slice(1).forEach((a,i)=>{const b=AZ[i];let last=-1;
-   RINGS.slice(1).forEach((d,j)=>{if(!has[i][j]||!has[i+1][j]||!has[i][j+1]&&!has[i+1][j+1])return;last=j+1;const e=RINGS[j];tri(fp,at(b,e,2),at(a,e,2),at(b,d,2));tri(fp,at(a,e,2),at(a,d,2),at(b,d,2))});
-   if(last>0){const d=RINGS[last],hi=q=>{const i=AZ.indexOf(q),n=[-3,-2,-1,0,1,2,3].filter(k=>has[i+k]&&(has[i+k][last]||has[i+k][last-1])).length/7;return(d*.011+9+noise(q/3.1,4.4)*d*.005+noise(q*1.1,7)*d*.002)*ss(.35,1,n)};tri(rp,at(b,d,0),at(a,d,0),at(b,d,hi(b)));tri(rp,at(a,d,0),at(a,d,hi(a)),at(b,d,hi(b)))}});
+  // the ridge stands at the furthest land on each bearing
+  const back=AZ.map((q,i)=>{let j=RINGS.length-1;while(j>0&&!has[i][j])j--;return j}),hi=(q,i)=>{const d=RINGS[back[i]],n=[-3,-2,-1,0,1,2,3].filter(k=>back[i+k]>0).length/7;return(d*.011+9+noise(q/3.1,4.4)*d*.005+noise(q*1.1,7)*d*.002)*ss(.35,1,n)};
+  AZ.slice(1).forEach((a,i)=>{const b=AZ[i];
+   RINGS.slice(1).forEach((d,j)=>{if(!has[i][j]||!has[i+1][j]||!has[i][j+1]&&!has[i+1][j+1])return;const e=RINGS[j];tri(fp,at(b,e,2),at(a,e,2),at(b,d,2));tri(fp,at(a,e,2),at(a,d,2),at(b,d,2))});
+   if(back[i]>0&&back[i+1]>0){const d=RINGS[back[i]],e=RINGS[back[i+1]];tri(rp,at(b,d,0),at(a,e,0),at(b,d,hi(b,i)));tri(rp,at(a,e,0),at(a,e,hi(a,i+1)),at(b,d,hi(b,i)))}});
   [[fp,flatMat],[rp,farMat]].forEach(([p,m])=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));const e=new THREE.Mesh(g,m);e.frustumCulled=false;sc.add(e)})}
  // land: flat-coloured facets in the colours of the review's map
  const NX=270,NZ=230,warp=(u,n,mid,fine,lo,hi)=>{const t=u/n*2-1,a=Math.abs(t),L=fine*n/2,side=t<0?mid-lo:hi-mid;return mid+Math.sign(t)*(a*L+Math.max(0,side-L)*a**4)},pos=[],col=[],H=[],nx=NX,nz=NZ;

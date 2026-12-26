@@ -152,7 +152,9 @@ void main() {
     late ReviewServer s;
     final client = HttpClient();
     setUp(() async => s = await ReviewServer.start(
-        page: () => 'the page', photo: (i) async => i == 0 ? Uint8List.fromList([1, 2]) : null, port: 0));
+        page: () => 'the page', photo: (i) async => i == 0 ? Uint8List.fromList([1, 2]) : null,
+        script: (name) => File('assets/review/$name').readAsBytes(),
+        port: 0));
     tearDown(() => s.close());
     Future<(int, List<int>)> get(String url) async {
       final r = await (await client.getUrl(Uri.parse(url))).close();
@@ -168,6 +170,28 @@ void main() {
       for (final bad in ['${s.localUrl}p/7', '${s.localUrl}p/x', '${s.localUrl}q', 'http://127.0.0.1:${s.port}/', 'http://127.0.0.1:${s.port}/1']) {
         expect((await get(bad)).$1, 404, reason: bad);
       }
+    });
+
+    test("gives the page's scripts, and no other file", () async {
+      for (final name in ReviewServer.scripts) {
+        final r = await (await client.getUrl(Uri.parse('${s.localUrl}$name'))).close();
+        expect([r.statusCode, r.headers.contentType?.mimeType], [200, 'text/javascript'], reason: name);
+        expect((await r.expand((b) => b).toList()).length, File('assets/review/$name').lengthSync());
+      }
+      expect((await get('${s.localUrl}ground.json')).$1, 404);
+      expect((await get('http://127.0.0.1:${s.port}/1/rocks.js')).$1, 404, reason: 'behind the code too');
+    });
+
+    test('every script the page asks for is one the server gives', () {
+      final asked = <String>{};
+      void read(String name) {
+        for (final m in RegExp(r"(?:from |import\()'\./([^']+)'").allMatches(File('assets/review/$name').readAsStringSync())) {
+          if (asked.add(m.group(1)!)) read(m.group(1)!);
+        }
+      }
+
+      read('index.html');
+      expect(asked, ReviewServer.scripts);
     });
 
     test('answers other devices only once shared, and stops after too many wrong codes', () async {

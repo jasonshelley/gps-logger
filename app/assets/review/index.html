@@ -168,7 +168,7 @@ function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
  // Left on after the boat was put away: over 10 minutes still at the end with no fish, in a session that went somewhere.
  // Time stops a minute into it, so the drive doesn't end on a parked boat. Half the session or more is fishing, not parking.
  let end=n?P[n-1].t:m0;if(n){let k=n-1;while(k>0&&dist(P[k-1],P[n-1])<60)k--;const still=end-P[k].t;
-  if(still>10&&still<(end-m0)/2&&P.some(p=>dist(p,P[0])>=500)&&!T.some(t=>t>=P[k].s))end=P[k].t+1}
+  if(still>10&&still<(end-m0)/2&&P.some(p=>dist(p,P[0])>=500)&&!T.some(t=>t>=P[k].s)&&!spot({P}))end=P[k].t+1}
  const t1=Math.max(end,...C.map(c=>c.t)),h=at0.getUTCHours(),y=at0.getUTCFullYear(),wd=DAYS[at0.getUTCDay()];
  return{i,P,D,C,F:shots(s.photos||[],m0,t1),t0:m0,t1,km:s.km,mins:s.water?s.water/60:t1-m0,sc:[0,1].map(w=>C.filter(c=>c.w===w).length),
   day:at0.toISOString().slice(0,10),date:at0,name:wd,part:partOf(h),dayLong:`${wd} ${at0.getUTCDate()} ${MONTHS[at0.getUTCMonth()]}`+(y===DATA.now?'':' '+y),
