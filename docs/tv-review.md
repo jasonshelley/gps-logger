@@ -8,9 +8,9 @@ The map fills the screen on every page, with the scores and stats on top.
 
 | Level | Screens |
 |---|---|
-| Session | the boat drive, the final score, drift by drift, head to head |
-| Day (with two sessions or more) | the whole day replayed (when there's no longer trip), the score, who was in front, drifts with a fish, head to head |
-| Trip (over a day) | the whole trip replayed, the score, who was in front, every session (pick one to open it), best drifts, head to head, medals |
+| Session | the boat drive, the final score, which drift paid, head to head |
+| Day (with two sessions or more) | the whole day replayed (when there's no longer trip), the score, who was in front, which drift paid, head to head |
+| Trip (over a day) | the whole trip replayed, the score, who was in front, every session (pick one to open it), which drift paid, head to head, medals |
 | Season (with more sessions that year) | the score and places fished on the coast, fish each month |
 
 It plays through by itself. Arrows move between screens and levels, OK pauses the drive or starts and stops playing, `m` mutes and `f` fills the screen. On a phone, tap the sides to move and the middle to pause or play.
@@ -19,7 +19,7 @@ It plays through by itself. Arrows move between screens and levels, OK pauses th
 
 **The trace** behind the boat is coloured by speed, in the app's own colours (`speedRamp` in `theme.dart`): indigo when drifting to yellow at 35 km/h.
 
-**Hotspots** glow where fish are caught, and grow and get brighter with each one. Fish within 200 m of each other share a hotspot. It has no number on it, because fish are never added up across the boat.
+**Hotspots** glow where fish are caught, and grow with each one. How bright they glow goes by the time fished there (`heatOf`): fish that came quickly burn yellow, and a place cools to a dull red while nothing bites. The time is what the boat has spent slow within 200 m so far. Fish within 200 m of each other share a hotspot. It has no number on it, because fish are never added up across the boat.
 
 **The whole trip** replays every session one after another on one map, with the hotspots building up and each new session's name and the score so far between them. It runs at 120× (`WHOLE_X`), or faster to keep a long trip's boat time to 10 minutes. The stops are shorter: 1 s for a fish and one photo at each photo stop. A session fished from one spot stays still.
 
@@ -36,7 +36,9 @@ It plays through by itself. Arrows move between screens and levels, OK pauses th
 
 **The rules** are the game's ([game.md](game.md)): no points, no shared totals, awards to each angler. The winner is whoever has the most fish. Only what the logger records is used. Durations are rounded to 5 minutes, because a press is often late. Two anglers play: those with the most fish, in button order. Anyone else is named with their fish at the bottom.
 
-**Drifts** are the slow stretches between motoring, and only on the water. Jason, 2026-12-26: "They are the slow moving sections between motoring, and must be on the water. At the start and end at the waters edge it is not a drift but docking and undocking." Slow is under 5 km/h for three minutes or more: at Bemm the boat drifts at 1 to 2 km/h and motors at 8 or more, with little between. Only what lies between the first and the last run on the water can be a drift, so launching, docking and the drive to the ramp never are. The built-in shapes say what's water. Elsewhere it goes by the place: slow stretches where the session starts and ends are the ramp. A fish caught outside a drift still counts in the score, but for no drift. The phone replay page still has its older rule ([replay.md](replay.md#pace)).
+**Drifts** are the slow stretches between motoring, and only on the water. Jason, 2026-12-26: "They are the slow moving sections between motoring, and must be on the water. At the start and end at the waters edge it is not a drift but docking and undocking." Slow is under 5 km/h for three minutes or more: at Bemm the boat drifts at 1 to 2 km/h and motors at 8 or more, with little between. Only what lies between the first and the last run on the water can be a drift, so launching, docking and the drive to the ramp never are. The built-in shapes say what's water. Elsewhere it goes by the place: slow stretches where the session starts and ends are the ramp. A fish caught outside a drift still counts in the score, but for no drift. The phone replay page has the same rule, and works it out without the shoreline ([replay.md](replay.md#drifts)).
+
+**Which drift paid** shows only the drifts, with the motoring taken out (Jason, 2026-12-28). Each is on the map with an arrow for the way the boat went, beside a list with its time, speed over the ground, direction, and each angler's fish and fish an hour. The best one is picked out in gold: two fish or more, and the most fish for its time with half an hour added (`paid`), so one lucky fish on a short drift doesn't win. The anglers' fish are never added together on screen (Matt's veto). A drift that rounds to five minutes gets no rate. All of it comes from the synced track and presses. Nothing is asked of the logger on the water.
 
 **A trip** is the sessions away from home (over 100 km from it) within 100 km of each other and no more than 3 days apart, up to two weeks either side. At home, a trip is a day.
 

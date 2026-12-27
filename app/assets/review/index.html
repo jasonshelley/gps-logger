@@ -34,7 +34,8 @@ html,body{margin:0;height:100%;background:#0b1214;color:var(--ink);font:500 30px
 #tail{width:480px;height:480px;margin:-240px 0 0 -240px}
 #boat.on,#shade.on,#tail.on{visibility:visible}
 #spots>*{position:absolute;left:0;top:0;width:0;height:0;will-change:transform}
-#spots canvas{position:absolute;left:-100px;top:-100px;width:200px;height:200px;transform:scale(0);opacity:0;transition:transform .9s cubic-bezier(.3,1.7,.5,1),opacity .5s}
+#spots .hs{position:absolute;left:-100px;top:-100px;width:200px;height:200px;transform:scale(0);opacity:0;transition:transform .9s cubic-bezier(.3,1.7,.5,1),opacity .5s}
+#spots canvas{position:absolute;left:0;top:0;width:200px;height:200px;transition:opacity .8s}
 #spots svg{position:absolute;left:-40px;top:-70px;width:80px;height:110px;transform-origin:40px 70px}
 /* 5% safe area all round: many TVs still crop the edges */
 #top{position:absolute;left:96px;right:96px;top:50px;height:72px;display:flex;align-items:center;justify-content:space-between}
@@ -90,6 +91,13 @@ h1{font:700 60px/1 Fredoka,sans-serif;margin:0}
 .split{display:flex;height:18px;border-radius:9px;overflow:hidden;animation:grow .7s cubic-bezier(.2,.8,.3,1) both}
 .split i{display:block;border-right:5px solid var(--slate)}.split i:last-child{border:0}.split i.dim{opacity:.45}
 @keyframes grow{from{transform:scaleX(0)}}
+/* which drift paid */
+.paid{position:absolute;right:0;top:134px;width:1000px;padding:12px 24px 14px}
+.paid>div{display:flex;align-items:center;border-top:2px solid rgba(248,250,252,.16);font-size:32px;white-space:nowrap}
+.paid>.hd{border:0;height:64px;font-size:26px;color:var(--mute)}.paid>.best{border-radius:16px;background:rgba(227,178,60,.24);border-color:transparent}
+.paid .nm{flex:1;padding-left:14px;color:var(--cream);overflow:hidden;text-overflow:ellipsis}.paid .best .nm{color:var(--gold);font-weight:700}
+.paid .tm{width:104px}.paid .go{width:256px;display:flex;align-items:center}.paid .go svg{width:36px;height:36px;margin-right:12px;flex:none}
+.paid .fi{width:192px;display:flex;align-items:center}.paid .fi .s{margin:0 12px 0 0}.paid .fi small{font-size:26px;color:var(--mute)}.paid .hd .tag{height:46px;font-size:30px;line-height:46px;width:172px}
 .dr{display:flex;align-items:center;border-top:2px solid rgba(248,250,252,.16);font-size:34px}
 .dr .nm{flex:1;overflow:hidden;text-overflow:ellipsis;color:var(--cream);white-space:nowrap}
 .s{width:64px;text-align:center;border-radius:14px;font-weight:700;margin-left:10px;line-height:1.3;font-size:36px}
@@ -133,6 +141,7 @@ svg text{font-family:Fredoka,sans-serif}
 #ends .e{width:1728px;height:10px;margin-top:-5px}#ends .ph{width:3px;background:#fff;opacity:.7}
 #ends .n{width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:50%;border:6px solid #E3B23C;color:#fff;font:700 40px/60px Fredoka,sans-serif;text-align:center}
 .spd{position:absolute;left:0;top:134px;background:rgba(20,25,29,.88);border-radius:26px;padding:14px 28px;font-size:28px}.spd b{display:block;font-size:44px;line-height:1.2}
+.spd .gw{display:block;margin-top:4px}.spd .gw i{width:34px;height:34px;border-radius:50%;margin:0 10px 0 0;vertical-align:middle;background:radial-gradient(circle closest-side,#FFF3A0,#FFC23A 30%,rgba(242,102,43,.7) 62%,rgba(224,52,43,0))}
 .spd i{display:inline-block;width:200px;height:16px;border-radius:8px;margin:0 10px}
 .clk{position:absolute;right:0;top:134px;background:rgba(20,25,29,.88);border-radius:26px;padding:16px 32px 20px;font:700 54px/1 Fredoka,sans-serif}
 /* phone held upright: buttons under the picture */
@@ -221,6 +230,16 @@ function shots(l,m0,t1){const F=[];l.forEach(([sec,url])=>{const at=m0+sec/60,f=
 function along(P,t){if(!P.length)return{i:0,x:0,y:0};let lo=0,hi=P.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(P[m].t<=t)lo=m;else hi=m-1}
  const a=P[lo],b=P[Math.min(P.length-1,lo+1)],u=b.t>a.t&&!b.cut?Math.max(0,Math.min(1,(t-a.t)/(b.t-a.t))):0;return{i:lo,x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,m:b.m}}
 const S=DATA?DATA.sessions.map(build):[];
+// How each drift went: how long, how fast the boat went over the ground and which way (degrees from north). Taken two
+// minutes at a time, so GPS wobble doesn't add to the speed.
+S.forEach(s=>s.D.forEach(d=>{const T=d.t1-d.t0,n=Math.max(1,Math.round(T/2)),q=Array.from({length:n+1},(_,i)=>along(s.P,d.t0+T*i/n)),m=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y)*UNIT_M;let far=0;for(let i=1;i<=n;i++)far+=m(q[i-1],q[i]);
+ d.mins=T;d.kmh=far/1000/(T/60);d.dir=m(q[0],q[n])<30||m(q[0],q[n])<far*.3?null:(Math.atan2(q[n].x-q[0].x,q[0].y-q[n].y)*180/Math.PI+360)%360}));
+// How well a drift or a place paid: fish for the time fished there. Half an hour is added to the time, so that one lucky
+// fish on a five-minute drift doesn't beat a good hour.
+const paid=(fish,mins)=>fish/(mins/60+.5);
+const paidD=d=>paid(d.sc[0]+d.sc[1],d.mins);
+// the drift that paid best needs two fish or more; null when none stood out
+const bestDrift=l=>l.filter(d=>d.sc[0]+d.sc[1]>1).sort((a,b)=>paidD(b)-paidD(a))[0]||null;
 const top=s=>s[0]===s[1]?-1:s[0]>s[1]?0:1;
 const add=(a,b)=>[a[0]+b[0],a[1]+b[1]];
 function sum(list){const r={list,sc:[0,0],won:[0,0],drifts:[0,0],best:[0,0],run:[0,0],wait:[0,0],front:[0,0],first:[0,0],hot:[0,0],expl:[0,0],skunk:[0,0],flips:0,mins:0,km:0,ds:[],cs:[]};
@@ -307,12 +326,18 @@ function box(r){const all=r.list.reduce((a,s)=>a.concat(s.P),[]),P=all.length?al
 function grow(b,w,h){const dx=Math.max(25,(w-b[2]+b[0])/2),dy=Math.max(25,(h-b[3]+b[1])/2);return[b[0]-dx,b[1]-dy,b[2]+dx,b[3]+dy]}
 // a path through the points, lifted where the logger was off
 const line=a=>a.map((p,i)=>(i&&p.m!=='g'?'L':'M')+p.x.toFixed(1)+','+p.y.toFixed(1)).join('');
-const AREA={hero:[430,250,1490,900],right:[70,150,900,960],wide:[90,150,1300,960],low:[96,150,1824,610]};
+const AREA={hero:[430,250,1490,900],right:[70,150,900,960],wide:[90,150,1300,960],paid:[90,330,770,900],low:[96,150,1824,610]};
 const popAt=(x,y,d)=>`class="pop" style="animation-delay:${d.toFixed(2)}s;transform-origin:${x}px ${y}px"`;
 // where the session began
 const START=s=>s.P.length?rampAt(s.P[0]):'';
 const rampAt=RAMP=>`<circle cx="${RAMP.x}" cy="${RAMP.y}" r="${px(11)}" fill="#fff" stroke="#14191D" stroke-width="${px(5)}"/>`;
 // o: route (draw the motoring lines), glow, dots, nums (list of drifts to number), only (one session lit), dur (seconds to draw in)
+// the drifts alone, without the runs between them
+const boxD=ds=>box({list:ds.map(d=>({P:S[d.s].P.slice(d.i0,d.i1+1)}))});
+function drifts(ds,o){const best=bestDrift(ds),a=px(1);marks({list:[]},{nums:ds,rank:o.rank,numAt:.3});
+ $('lay').insertAdjacentHTML('afterbegin',ds.map((d,i)=>{const w=top(d.sc),n=d.sc[0]+d.sc[1],p=line(thin(S[d.s].P.slice(d.i0,d.i1+1))),c=n?w<0?'#53656E':PAINT[w]:'#1B6E99';
+  return`<g ${popAt(d.b[0],d.b[1],.3+i*.3)}>${[[d===best?30:n?22:14,d===best?'#FFD04A':'#fff'],[n?14:7,c]].map(([z,k])=>`<path d="${p}" fill="none" stroke="${k}" stroke-width="${z*a}" stroke-linecap="round" stroke-linejoin="round"/>`).join('')}${d.dir===null?'':`<path d="M0,-34L20,4H-20Z" fill="${c}" stroke="${d===best?'#FFD04A':'#fff'}" stroke-width="5" stroke-linejoin="round" transform="translate(${d.b[0]},${d.b[1]}) scale(${a}) rotate(${Math.round(d.dir)})"/>`}</g>`}).join('')
+  +ds.map((d,i)=>S[d.s].C.filter(c=>c.d===d.n).map(c=>`<g ${popAt(c.x,c.y,.5+i*.3)}><circle cx="${c.x}" cy="${c.y}" r="${11*a}" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="${4*a}"/></g>`).join('')).join(''))}
 // a track with the points left out that wouldn't show, so that a long day stays quick to draw
 function thin(a){const d=px(1.5);let q=null;return a.filter((p,i)=>{if(!q||i===a.length-1||p.m==='g'||Math.hypot(p.x-q.x,p.y-q.y)>=d){q=p;return true}return false})}
 function marks(r,o){const all=r.list.reduce((a,s)=>a+s.P.length,0);let k=0;const dur=o.dur===undefined?5:o.dur,times=o.times;let ci=0;
@@ -353,7 +378,13 @@ const rate=r=>[0,1].map(k=>r.sc[k]/(r.mins/60)),f1=x=>x.toFixed(1);
 const rowsS=r=>[['Fish',r.sc],['Fish an hour',rate(r),f1],['Drifts won',r.drifts],['Most on one drift',r.best],['Most in a row',r.run],['Time in front',r.front,hm],['Longest wait for a fish',r.wait,hm,1]];
 const rowsM=r=>[['Fish',r.sc],['Sessions won',r.won],['Drifts won',r.drifts],['Most on one drift',r.best],['Most in a row',r.run],['First fish of the session',r.first],['Time in front, by session',r.front,hm],['Longest wait for a fish',r.wait,hm,1]];
 const score2=sc=>{const w=top(sc);return[0,1].map(k=>`<span class="s ${w===k?'b'+k:'z'}">${sc[k]}</span>`).join('')};
-const driftList=(t,all,label)=>{const ds=all.slice(0,14),h=Math.min(100,Math.floor(690/Math.max(1,ds.length)));return`<div class="board side"><h2>${t}</h2>${ds.map((d,i)=>`<div class="dr up" style="height:${h}px;animation-delay:${.2+i*.08}s"><span class="nm">${label(d,i)}</span>${score2(d.sc)}</div>`).join('')}</div>`};
+// Which drift paid: how long each was, how the boat drifted, and what each angler caught and at what rate. The anglers'
+// fish are never added up across the boat (Matt's veto). A rate is left out for a drift that rounds to five minutes.
+const WAYS=['north','north-east','east','south-east','south','south-west','west','north-west'],way=d=>WAYS[Math.round(d.dir/45)%8],RATE_MIN=7.5;
+const short=w=>w.split('-').map(x=>x[0].toUpperCase()).join('');
+function paidList(ds,best,label){const h=Math.min(84,Math.floor(708/Math.max(1,ds.length)));return`<div class="board paid"><div class="hd"><span class="nm"></span><span class="tm">Time</span><span class="go">Drifting</span>${[0,1].map(k=>`<span class="fi"><span class="tag b${k}" ${fit(A[k],9,30)}>${esc(A[k])}</span></span>`).join('')}</div>${ds.map((d,i)=>{const w=top(d.sc);return`<div class="${d===best?'best':''}" style="height:${h}px"><span class="nm">${label(d,i)}</span><span class="tm">${hm(Math.max(5,d.mins))}</span><span class="go">${d.dir===null?'':`<svg viewBox="-20 -20 40 40"><path d="M0,-17L12,2H4.5V16H-4.5V2H-12Z" fill="#F8FAFC" transform="rotate(${Math.round(d.dir)})"/></svg>`}${d.kmh.toFixed(1)} km/h${d.dir===null?'':' '+short(way(d))}</span>${[0,1].map(k=>`<span class="fi"><span class="s ${w===k?'b'+k:'z'}">${d.sc[k]}</span>${d.sc[k]&&d.mins>=RATE_MIN?`<small>${(d.sc[k]/(d.mins/60)).toFixed(1)}/h</small>`:''}</span>`).join('')}</div>`}).join('')}</div>`}
+// what it says over the screen: the drift, who caught what, and how it went
+const paidHead=(b,name,ds)=>b?head(name(b)+' paid best',[0,1].filter(k=>b.sc[k]).map(k=>esc(A[k])+' '+b.sc[k]).join(', ')+' in '+hm(Math.max(5,b.mins))+(b.dir===null?'':', drifting '+way(b))):head('No drift stood out',ds.some(d=>d.sc[0]+d.sc[1])?'One fish at most on each':'');
 // The boat drive: the whole session at one steady pace, motoring and drifting alike (Jason, 2026-12-26:
 // "much slower... no speed up for the motoring. That builds tension"), with the score lines growing under it.
 const DRIVE_X=40;                                           // an hour on the water takes a minute and a half
@@ -385,12 +416,15 @@ function trace(P,i0,i1,d){const at=p=>p.x.toFixed(2)+','+p.y.toFixed(2);let all=
  for(let i=i0+1;i<=i1;i++){const p=P[i];if(p.m==='g'){q=p;run=null;continue}if(i<i1&&P[i+1].m!=='g'&&Math.hypot(p.x-q.x,p.y-q.y)<d)continue;
   const s=speedStep(p.v||0);if(!run||s!==c){if(!run)all+='M'+at(q);runs.push(run=[c=s,'M'+at(q)])}const l='L'+at(p);run[1]+=l;all+=l;q=p}
  return{all,runs}}
-// Hotspots: fish within 200 m of each other make one patch, which grows with each fish.
-function hotspots(C){const H=[];C.forEach(c=>{let b=null,bd=200/UNIT_M;H.forEach(q=>{const d=Math.hypot(q.x-c.x,q.y-c.y);if(d<bd){bd=d;b=q}});if(!b)H.push(b={x:c.x,y:c.y,n:0,now:0});b.x+=(c.x-b.x)/++b.n;b.y+=(c.y-b.y)/b.n;c.hot=b});return H}
+// Hotspots: fish within 200 m of each other make one patch, which grows with each fish. How bright it glows goes by the
+// time fished there: q.T is [time, minutes fished within 200 m so far].
+function hotspots(C,P){const H=[],R=200/UNIT_M;C.forEach(c=>{let b=null,bd=R;H.forEach(q=>{const d=Math.hypot(q.x-c.x,q.y-c.y);if(d<bd){bd=d;b=q}});if(!b)H.push(b={x:c.x,y:c.y,n:0});b.x+=(c.x-b.x)/++b.n;b.y+=(c.y-b.y)/b.n;c.hot=b});
+ H.forEach(q=>{q.now=q.k=0;q.T=[[-1,0]];let m=0;P.forEach((p,i)=>{if(i&&p.m==='d'&&Math.hypot(p.x-q.x,p.y-q.y)<R)q.T.push([p.t,m+=p.t-P[i-1].t])})});return H}
+const heatOf=(q,now)=>{while(q.k+1<q.T.length&&q.T[q.k+1][0]<=now)q.k++;return Math.pow(Math.max(0,Math.min(1,(paid(q.now,q.T[q.k][1])-.5)/3.5)),.7)};
 function race(s){const L=64,R=130,B=52,mx=Math.max(...s.sc,3),span=Math.max(1,s.t1-s.t0),X=t=>L+(t-s.t0)/span*(RW-L-R),Y=n=>RH-B-n/mx*(RH-B-70);let g='';for(let n=0;n<=mx;n+=Math.ceil(mx/4))g+=`<line x1="${L}" x2="${RW-R}" y1="${Y(n)}" y2="${Y(n)}" stroke="#fff" opacity=".12" stroke-width="2"/><text x="${L-18}" y="${Y(n)+10}" text-anchor="end" font-size="28" fill="#B9C7CC">${n}</text>`;
  const hour=[],every=span>540?120:60;if(!s.heads)for(let t=Math.ceil(s.t0/every)*every;t<s.t1;t+=every)hour.push(t);
  return{X,Y,h:`<div class="low race"><svg class="board" viewBox="0 0 ${RW} ${RH}" width="${RW}" height="${RH}">${s.D.map((d,i)=>{const w=X(d.t1)-X(d.t0);return`<rect x="${X(d.t0)}" y="16" width="${w}" height="${RH-B-16}" fill="#3FB6E8" opacity=".14" rx="${Math.min(10,w/2)}"/>${w<(d.name?90:34)?'':`<text x="${(X(d.t0)+X(d.t1))/2}" y="46" text-anchor="middle" font-size="26" fill="#B9C7CC">${d.name||(w<110?i+1:'Drift '+(i+1))}</text>`}`}).join('')}${g}${hour.map(t=>`<text x="${X(t)}" y="${RH-16}" text-anchor="middle" font-size="28" fill="#B9C7CC">${clock(t).replace(':00','')}</text>`).join('')}
- <path id="r0" fill="none" stroke="#A97FE8" stroke-width="10" stroke-linejoin="round"/><path id="r1" fill="none" stroke="#4FB8EC" stroke-width="10" stroke-linejoin="round"/></svg><div id="ends"><i class="e" id="e0" style="background:#A97FE8"></i><i class="e" id="e1" style="background:#4FB8EC"></i><i class="ph" id="ph" style="top:16px;height:${RH-B-16}px"></i>${[0,1].map(w=>`<b class="n b${w}" id="b${w}">0</b>`).join('')}</div></div><div class="spd">${s.heads?`<b>${days.length>1?'The whole trip':'The whole day'}</b>`:''}<span>slow <i style="background:linear-gradient(90deg,${SPEEDS.map(e=>`${e[1]} ${e[0]/SPEEDS[SPEEDS.length-1][0]*100}%`).join()})"></i> fast</span></div><div class="clk" id="clk"></div><div id="ban"></div><div id="pic"></div>`}}
+ <path id="r0" fill="none" stroke="#A97FE8" stroke-width="10" stroke-linejoin="round"/><path id="r1" fill="none" stroke="#4FB8EC" stroke-width="10" stroke-linejoin="round"/></svg><div id="ends"><i class="e" id="e0" style="background:#A97FE8"></i><i class="e" id="e1" style="background:#4FB8EC"></i><i class="ph" id="ph" style="top:16px;height:${RH-B-16}px"></i>${[0,1].map(w=>`<b class="n b${w}" id="b${w}">0</b>`).join('')}</div></div><div class="spd">${s.heads?`<b>${days.length>1?'The whole trip':'The whole day'}</b>`:''}<span>slow <i style="background:linear-gradient(90deg,${SPEEDS.map(e=>`${e[1]} ${e[0]/SPEEDS[SPEEDS.length-1][0]*100}%`).join()})"></i> fast</span>${s.C.length?'<span class="gw"><i></i>Brighter: fish came quicker</span>':''}</div><div class="clk" id="clk"></div><div id="ban"></div><div id="pic"></div>`}}
 // ---------------------------------------------------------------- the sun over the map
 // The light at a moment on the water. The sun goes round the edge of the map the way it really lies (east on the right,
 // north at the top), low sun warms the map from its side, and dusk and night darken the map but nothing drawn on it.
@@ -421,7 +455,8 @@ const HULL='M26,0Q10,-12 -20,-9.5L-20,9.5Q10,12 26,0Z',CAMERA='<path d="M-17,-9H
 $('boat').innerHTML=`<svg viewBox="-35.3 -35.3 70.6 70.6"><path d="${HULL}" fill="#fff" stroke="#14191D" stroke-width="3"/><circle cx="-8" cy="0" r="5" fill="#7440B4"/><circle cx="7" cy="0" r="5" fill="#2FA0D8"/></svg>`;
 $('shade').innerHTML=`<svg viewBox="-35.3 -35.3 70.6 70.6"><path d="${HULL}" fill="#0A1A2A" opacity=".38"/></svg>`;
 // a hotspot's glow, drawn once and then stamped at whatever size
-const HOT=document.createElement('canvas');HOT.width=HOT.height=256;{const g=HOT.getContext('2d'),r=g.createRadialGradient(128,128,0,128,128,128);[[0,'255,243,160,1'],[.3,'255,194,58,.95'],[.62,'242,102,43,.7'],[1,'224,52,43,0']].forEach(([o,c])=>r.addColorStop(o,`rgba(${c})`));g.fillStyle=r;g.fillRect(0,0,256,256)}
+const glow=l=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d'),r=g.createRadialGradient(128,128,0,128,128,128);l.forEach(([o,c])=>r.addColorStop(o,`rgba(${c})`));g.fillStyle=r;g.fillRect(0,0,256,256);return c};
+const EMBER=[[0,'214,84,52,.8'],[.5,'196,58,50,.55'],[1,'180,44,44,0']],BLAZE=[[0,'255,243,160,1'],[.3,'255,194,58,.95'],[.62,'242,102,43,.7'],[1,'224,52,43,0']];
 const parked=()=>{runRace.me=runRace.redraw=null;$('spots').innerHTML='';trails.forEach(c=>show1(c,0));['tail','boat','shade'].forEach(i=>$(i).classList.remove('on'))};
 function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$('dots').classList.remove('wait');$('lay').innerHTML='';
  if(P.length)['boat','tail'].forEach(i=>$(i).classList.add('on'));$('ends').style.transform=`translate(${(1728-1684)/2}px,4px) scale(${308/RH})`;
@@ -449,7 +484,9 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  const pins=[];let pv=null;const pin=(x,y,e)=>{const d=document.createElement('div');d.append(e);$('spots').append(d);pins.push([d,x,y]);pv=null};
  const drawing=h=>{const d=document.createElement('div');d.innerHTML=`<svg class="pop" viewBox="-40 -70 80 110">${h}</svg>`;return d.firstChild};
  const place=()=>{if(pv===view)return;pv=view;pins.forEach(([d,x,y])=>{d.style.transform=`translate(${(x*view.k+view.x).toFixed(1)}px,${(y*view.k+view.y).toFixed(1)}px)`})};
- const H=hotspots(s.C);H.forEach(q=>{q.now=0;const c=document.createElement('canvas');c.width=c.height=256;c.getContext('2d').drawImage(HOT,0,0);pin(q.x,q.y,q.e=c)});
+ const H=hotspots(s.C,P);H.forEach(q=>{q.e=document.createElement('div');q.e.className='hs';q.e.append(glow(EMBER),q.b=glow(BLAZE));q.b.style.opacity=0;pin(q.x,q.y,q.e)});
+ // a place cools while nothing bites, and heats up with each fish
+ const glows=()=>H.forEach(q=>{if(q.now)css(q.b,'opacity',(Math.round(heatOf(q,now)*20)/20).toString())});
  if(P.length)pin(P[0].x,P[0].y,drawing('<circle r="11" fill="#fff" stroke="#14191D" stroke-width="5"/>'));
  // everything the drive stops for, in time order
  const E=[...(s.heads||[]).map(q=>({t:q.t,q})),...s.C.map(c=>({t:c.t,c})),...s.F.map(f=>({t:f.t,f}))].sort((a,b)=>a.t-b.t);
@@ -458,7 +495,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  // the score lines change only with a fish; between fish their ends stretch along
  const steps=w=>{const o=w?4:-4;let p=`M${q.X(s.t0)},${q.Y(0)+o}`;got[w].forEach((e,n)=>{p+=`H${q.X(e)}V${q.Y(n+1)+o}`});$('r'+w).setAttribute('d',p+'h.1');$('b'+w).textContent=sc[w]};
  // a fresh fish makes its patch bigger and hotter; no number on it, as fish are never added up across the boat
- const heat=q=>{q.now++;q.e.style.transform=`scale(${Math.min(1.7,.35+.3*Math.sqrt(q.now))})`;q.e.style.opacity=Math.min(1,.6+.08*q.now)};
+ const heat=q=>{q.now++;q.e.style.transform=`scale(${Math.min(1.7,.35+.3*Math.sqrt(q.now))})`;q.e.style.opacity=1};
  // the next session of the trip: its name and the score so far, while the last one's trace fades back
  const title=({t,s:n,o})=>{hd=null;from=t;to=t+n.t1-n.t0;at=x=>n.name.slice(0,3)+' '+clock(x-o);ms=x=>(DATA.sessions[n.i].start+(x-o-n.t0)*60)*1000;first=Math.max(0,P.findIndex(p=>p.cut&&p.t>=t-1e-9&&p.t<=to));fresh=true;
   if(!calm)$('ban').innerHTML=`<span class="vs">${n.name} ${n.part.toLowerCase()} <i class="b0">${sc[0]}</i><i class="b1">${sc[1]}</i></span>`};
@@ -474,7 +511,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
   const w=b.m==='d'?3:.35,p0=along(P,Math.max(from,now-w)),p1=along(P,Math.min(to,now+w)),far=Math.hypot(p1.x-p0.x,p1.y-p0.y);if(far>1.5||hd===null){const h=Math.atan2(p1.y-p0.y,p1.x-p0.x);if(hd===null)hd=h;else{const e=Math.atan2(Math.sin(h-hd),Math.cos(h-hd));hd+=e*Math.min(1,dt*4)}}
   if(vi+1<V.length&&V[vi+1].t<=now){while(vi+1<V.length&&V[vi+1].t<=now)vi++;aim(V[vi].b,AREA.low)}
   const L=light(ms(now),P[b.i]);if(L&&L.dark!==dark){dark=L.dark;fresh=true}
-  const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=`rotate(${hd.toFixed(3)}rad)`;if(P.length)trail(b,X,Y);place();css($('boat'),'transform',`translate(${X.toFixed(1)}px,${Y.toFixed(1)}px) ${turn}`);
+  const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=`rotate(${hd.toFixed(3)}rad)`;if(P.length)trail(b,X,Y);place();glows();css($('boat'),'transform',`translate(${X.toFixed(1)}px,${Y.toFixed(1)}px) ${turn}`);
   const far1=L&&(L.shade[0]||L.shade[1]);$('shade').classList.toggle('on',!!far1&&P.length>0);if(far1)css($('shade'),'transform',`translate(${(X+L.shade[0]).toFixed(1)}px,${(Y+L.shade[1]).toFixed(1)}px) ${turn}`);
   const c=at(now);if($('clk').textContent!==c)$('clk').textContent=c;
   const x=q.X(now);[0,1].forEach(k=>{const l=got[k],x0=q.X(l.length?l[l.length-1]:s.t0);css($('e'+k),'transform',`translate(${x0}px,${q.Y(l.length)+(k?4:-4)}px) scaleX(${Math.max(0,(x-x0)/1728).toFixed(5)})`)});css($('ph'),'transform',`translateX(${(x-1.5).toFixed(1)}px)`);
@@ -549,25 +586,25 @@ const flips=n=>n===0?'The lead never changed hands':n===1?'The lead changed hand
 const credit=()=>{const l=DATA.left.length?'Not counted: '+DATA.left.map(x=>`${x[0]} ${x[1]}`).join(', ')+'. ':'';return l+'Map: OpenStreetMap, '+(world.ground?'Overture':'OpenFreeMap')};
 // level or behind at sunset, and ahead at the end
 const lateWin=(s,dark)=>{const w=top(s.sc);return w>=0&&s.sc[w]-dark[w]<=s.sc[1-w]-dark[1-w]};
-function screens(){const s=S[cur];const won=r=>{const w=top(r.drifts);return w<0?'Even on drifts':A[w]+' won more drifts'},fishy=l=>l.filter(d=>d.sc[0]+d.sc[1]),some=l=>l.length>12?fishy(l):l;
+function screens(){const s=S[cur];const which=d=>S[d.s].when+', drift '+(d.n+1),ranked=(d,i)=>`${i+1}. ${S[d.s].when} ${d.n+1}`,fishy=l=>l.filter(d=>d.sc[0]+d.sc[1]),some=l=>l.length>12?fishy(l):l;
  // the drive comes before the score, so nobody knows the result until full time
  if(level===0){const r=sum([s]),q=race(s),b=box(r),K=s.rocks,ds=K?[]:some(s.D),dark=K&&K.ev?[0,1].map(w=>s.C.filter(c=>c.w===w&&c.t>K.ev.t).length):null;return[
   {hold:driveSecs(s)+6,pause:1,h:()=>q.h,m:()=>runStay(s,q)},
   {hold:10,horn:1,h:()=>duel(r,dark&&lateWin(s,dark)?A[top(s.sc)]+' wins it after '+K.ev.name.toLowerCase():headline(r,'it'),[`${clock(s.t0)} to ${clock(s.t1)}`,...(dark?[`After ${K.ev.name.toLowerCase()} ${dark[0]}–${dark[1]}`]:K?[]:[plural(s.D.length,'drift'),s.km.toFixed(1)+' km'])]),m:()=>{aim(b,AREA.hero);marks(r,{route:5,dots:1,dur:4})}},
-  ...(ds.length?[{hold:12,h:()=>head(won(r),flips(r.flips))+driftList(ds.length<s.D.length?'Drifts with a fish':'Drift by drift',ds,d=>'Drift '+(d.n+1)),m:()=>{aim(b,AREA.wide);marks(r,{route:5,dur:4,nums:ds})}}]:[]),
+  ...(ds.length?[{hold:14,h:()=>paidHead(bestDrift(ds),d=>'Drift '+(d.n+1),ds)+paidList(ds.slice(0,14),bestDrift(ds),d=>'Drift '+(d.n+1)),m:()=>{aim(boxD(ds),AREA.paid);drifts(ds,{})}}]:[]),
   {hold:11,h:()=>head('Head to head')+tape(K?rowsS(r).filter(x=>!/drift/i.test(x[0])):rowsS(r)),m:()=>{aim(b,AREA.right);marks(r,{route:5,dots:1,dur:0})}}]}
  // the replay of everything comes first on the trip, or on the day when that's all there was
  const all=()=>{const w=whole(S),q=race(w);return{hold:driveSecs(w)+6,pause:1,h:()=>q.h,m:()=>runRace(w,q)}};
- if(level===1){const list=S.filter(x=>x.day===s.day),r=sum(list),b=box(r),fish=fishy(r.ds);return[...(days.length===1?[all()]:[]),
+ if(level===1){const list=S.filter(x=>x.day===s.day),r=sum(list),b=box(r),fish=fishy(r.ds).sort((x,y)=>paidD(y)-paidD(x));return[...(days.length===1?[all()]:[]),
   {hold:11,horn:1,h:()=>duel(r,headline(r,s.name),[...(list.length<4?list.map(x=>`${x.part} ${x.sc[0]}–${x.sc[1]}`):[plural(list.length,'session')]),hm(r.mins)+' on the water']),m:()=>{aim(b,AREA.hero);marks(r,{route:4,dots:1,dur:5})}},
   ...(r.cs.length?[{hold:12,h:()=>head('Who was in front','One bar for each fish, as tall as the lead')+lead(r),m:()=>{aim(b,AREA.low);leadMap(r)}}]:[]),
-  ...(fish.length?[{hold:12,h:()=>head(won(r))+driftList('Drifts with a fish',fish,d=>S[d.s].part+' '+(d.n+1)),m:()=>{aim(b,AREA.wide);marks(r,{route:4,dots:1,dur:5})}}]:[]),
+  ...(fish.length?[{hold:14,h:()=>paidHead(bestDrift(fish),which,fish)+paidList(fish.slice(0,10),bestDrift(fish),ranked),m:()=>{const l=fish.slice(0,10);aim(boxD(l),AREA.paid);drifts(l,{rank:1})}}]:[]),
   {hold:11,h:()=>head('Head to head')+tape(rowsM(r)),m:()=>{aim(b,AREA.right);marks(r,{dots:1,dur:0})}}]}
- if(level===2){const r=sum(S),b=box(r),gap=Math.abs(r.sc[0]-r.sc[1]),best=fishy(r.ds).sort((x,y)=>Math.max(...y.sc)-Math.max(...x.sc)||Math.abs(y.sc[0]-y.sc[1])-Math.abs(x.sc[0]-x.sc[1])).slice(0,6),md=medals(r),mt=top(md.n);return[all(),
+ if(level===2){const r=sum(S),b=box(r),gap=Math.abs(r.sc[0]-r.sc[1]),best=fishy(r.ds).sort((x,y)=>paidD(y)-paidD(x)).slice(0,8),md=medals(r),mt=top(md.n);return[all(),
   {hold:12,horn:1,h:()=>duel(r,headline(r,'the trip'),[gap===0?'All square':`${gap===1?'One fish':plural(gap,'fish')} in it`,`Sessions won ${r.won[0]}–${r.won[1]}`,`Days won ${[0,1].map(k=>days.filter(d=>top(sum(S.filter(x=>x.day===d)).sc)===k).length).join('–')}`]),m:()=>{aim(b,AREA.hero);marks(r,{nodrift:1,dots:1,dur:6})}},
   ...(r.cs.length?[{hold:12,h:()=>head('Who was in front','One bar for each fish, as tall as the lead')+lead(r,1),m:()=>{aim(b,AREA.low);leadMap(r)}}]:[]),
   {hold:11,items:1,h:()=>head('Every session')+grid(),m:()=>{aim(b,AREA.right);marks(r,{route:sel>=0?5:0,only:sel>=0?sel:undefined,dur:0,dots:1,nodrift:sel<0})}},
-  ...(best.length?[{hold:12,h:()=>head('Best drifts of the trip')+driftList('Best on one drift',best,(d,i)=>`${i+1}. ${S[d.s].name.slice(0,3)} ${S[d.s].part.toLowerCase()}`),m:()=>{aim(b,AREA.wide);marks(r,{nodrift:1,dots:1,dur:0,nums:best,rank:1,numAt:.5})}}]:[]),
+  ...(best.length?[{hold:14,h:()=>paidHead(bestDrift(best),which,best)+paidList(best,bestDrift(best),ranked),m:()=>{aim(boxD(best),AREA.paid);drifts(best,{rank:1})}}]:[]),
   {hold:11,h:()=>head('Head to head')+tape(rowsM(r)),m:()=>{aim(b,AREA.right);marks(r,{nodrift:1,dots:1,dur:0})}},
   {hold:12,h:()=>head(mt<0?'Even on medals':`${A[mt]} wins the medals ${md.n[mt]}–${md.n[1-mt]}`,r.hot[0]+r.hot[1]?'Flames mark the Hot Spots':'')+md.h,m:()=>{aim(b,AREA.right);marks(r,{nodrift:1,dots:1,dur:0,nums:r.ds.filter(d=>Math.max(...d.sc)>=3),medal:1,numAt:1})}}]}
  const q=season(),w=top(q.sc),mw=[0,1].map(k=>q.m.filter(x=>top([x[1],x[2]])===k).length),t=top(mw),over=DATA.year<DATA.now;return[
