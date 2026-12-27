@@ -1684,7 +1684,7 @@ static void refreshDetails(uint32_t nowMs) {
     case battery::Source::Battery: {
       battery::Level lv = battery::level();
       charge::State ch = battery::charging();
-      if (ch == charge::State::Charging) snprintf(buf, sizeof(buf), "%.2f V, charging", mv / 1000.0);
+      if (ch == charge::State::Charging) snprintf(buf, sizeof(buf), "%.2f V, CHG", mv / 1000.0);
       else if (ch == charge::State::Full) snprintf(buf, sizeof(buf), "%.2f V, full", mv / 1000.0);
       else snprintf(buf, sizeof(buf), "%.2f V, %d%%", mv / 1000.0, lv.percent);
       break;
@@ -1969,8 +1969,8 @@ void refreshLogger(uint32_t nowMs, bool) {
   // on an external supply, otherwise the segments and the percentage, orange from
   // the knee of the curve and red when the 3.3 V rail is about to sag, and on Trip
   // the time left once learned. On charge (told from the voltage) there's no
-  // percentage, because the charger holds the voltage up: "CHG" with the segments
-  // filling over and over, then "FULL".
+  // percentage, because the charger holds the voltage up: the voltage instead,
+  // after "CHG" in the HUD, with the segments filling over and over, then "FULL".
   uint16_t mv = battery::millivolts();
   battery::Level level = battery::level();
   lv_color_t battColour = kBoardText;  // ink on the canvas board; green in the HUD
@@ -1981,7 +1981,7 @@ void refreshLogger(uint32_t nowMs, bool) {
     case battery::Source::External: snprintf(buf, sizeof(buf), "USB"); battColour = kGrey; break;
     case battery::Source::Battery:
       if (charging != charge::State::None) {
-        snprintf(buf, sizeof(buf), charging == charge::State::Full ? "FULL" : "CHG");
+        snprintf(buf, sizeof(buf), "%.2fV", mv / 1000.0);
         break;
       }
       snprintf(buf, sizeof(buf), "%d%%", level.percent);
@@ -1990,7 +1990,7 @@ void refreshLogger(uint32_t nowMs, bool) {
       break;
   }
   setText(s_battLabel, buf);
-  // "FULL" is wider than a percentage: a size smaller, clear of the battery.
+  // A voltage is wider than a percentage: a size smaller, clear of the battery.
   static bool s_small = false;
   if (s_small != (charging != charge::State::None)) {
     s_small = !s_small;
@@ -2004,6 +2004,8 @@ void refreshLogger(uint32_t nowMs, bool) {
              : charging == charge::State::Charging ? (int)(nowMs / 1000 % 4 + 1) * 25
                                                    : level.percent;
   setPixelBatt(s_tripBatt, onBattery, fill, segColour);
+  if (charging == charge::State::Charging) snprintf(buf, sizeof(buf), "CHG %.2fV", mv / 1000.0);
+  else if (charging == charge::State::Full) snprintf(buf, sizeof(buf), "FULL");
   // The HUD has no room beside "SD ERROR".
   for (int i = 0; i < s_huds; i++) {
     setHidden(s_hudPcts[i], !cardOk || battery::source() == battery::Source::Unknown);

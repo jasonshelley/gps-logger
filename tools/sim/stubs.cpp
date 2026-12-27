@@ -30,7 +30,7 @@ uint32_t colourRgb(uint8_t c) { static const uint32_t k[]={0x2196F3,0xFF5722,0x4
 }
 namespace battery {
 Level level() { Level l{78,true,false,14.0f,3600}; return l; }
-uint16_t millivolts() { return 3900; }
+uint16_t millivolts() { return g.charge == charge::State::None ? 3900 : g.charge == charge::State::Full ? 4200 : 4080; }
 charge::State charging() { return g.charge; }
 Source source() { return Source::Battery; }
 }
