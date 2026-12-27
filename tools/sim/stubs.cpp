@@ -14,7 +14,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-struct SimState { bool home=false, lock=true, comms=true, card=true; uint32_t c[4]={5,12,0,0}; int n=2; double dist=8400; uint32_t tripS=2*3600+14*60; };
+struct SimState { bool home=false, lock=true, comms=true, card=true; uint32_t c[4]={5,12,0,0}; int n=2; double dist=8400; uint32_t tripS=2*3600+14*60; charge::State charge=charge::State::None; };
 SimState g;
 static uint32_t s_ms = 100000;
 extern "C" uint32_t sim_ms(void) { return s_ms; }
@@ -31,6 +31,7 @@ uint32_t colourRgb(uint8_t c) { static const uint32_t k[]={0x2196F3,0xFF5722,0x4
 namespace battery {
 Level level() { Level l{78,true,false,14.0f,3600}; return l; }
 uint16_t millivolts() { return 3900; }
+charge::State charging() { return g.charge; }
 Source source() { return Source::Battery; }
 }
 namespace bletx {

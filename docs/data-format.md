@@ -91,6 +91,7 @@ Firmware a0e22d2 (the first stream firmware) wrote rows without a button (`boot`
 | `migrated` | After copying old logs into the streams | `files N track N catches N undos N skipped N` |
 | `power_off` | Soft power-off: the power button held 3 s, auto-off, or a low battery | Why: `power button`, `idle at home for 60 min` (`no movement for 120 min` before firmware with the home area), `low battery <mV> mV` (below `BATT_SHUTDOWN_MV`, off for now) or `battery flat` (turned on below it) |
 | `battery_low` | On battery at or below `BATT_WARN_MV` (3.45 V) for a minute: the "Battery low" notice. Once per pack | empty |
+| `charge_start`, `charge_full`, `charge_end` | The logger worked out from the voltage that the cells went on charge, are full, or came off it ([battery-poc.md](battery-poc.md#charging-display)) | The battery voltage then: `3987 mV` |
 | `gps_config` | Each time the GPS starts or its features are switched, once the chip has answered ([gps-module.md](gps-module.md)) | `sea on ok; southpan off ok; power_save off ok; chip 00070000`: each switch, then `ok`, `refused` or `no_answer` |
 | `power_on` | Turned on with a button (straight after `boot`). A `boot` without it is the battery being plugged in, a reset or a crash | `button` |
 | `fw_update` | A firmware update over Bluetooth checked out; the logger restarts into it | `build <N> from <git commit>` (the firmware it replaces) |
@@ -109,7 +110,7 @@ A reading every 60 s in both modes, and every 10 s once the battery is at or bel
 | `boot` | `42` | |
 | `uptime_ms` | `1850012` | |
 | `battery_mv` | `3962` | Smoothed voltage at the board's 5V pin. 0 before the first reading |
-| `source` | `battery` | `battery` (a Li-ion cell), `external` (USB or a charger), or `unknown` (no divider fitted) |
+| `source` | `battery` | `battery` (a Li-ion cell), `external` (USB or a charger, including a charge worked out from the voltage, when `battery_mv` is still the cells'), or `unknown` (no divider fitted) |
 | `mode` | `logging` | The load at the time: `logging` or `transfer` (Bluetooth on) |
 | `backlight_pct` | `15` | The backlight level at the time, another part of the load |
 | `check` | `0C3D` | |

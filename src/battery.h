@@ -5,6 +5,8 @@
 
 #include <stdint.h>
 
+#include "charge_detect.h"
+
 namespace battery {
 
 enum class Source : uint8_t {
@@ -18,6 +20,12 @@ void begin();
 void poll(uint32_t nowMs);
 
 Source source();
+// On battery: whether the cells are on charge, told from the voltage alone
+// (charge_detect.h). Always None on an External source.
+charge::State charging();
+// Nothing to save the battery for: an external supply, or the cells charging.
+// Not once they're full.
+bool onCharger();
 // Smoothed voltage at the 5V pin, in millivolts. 0 until the first reading.
 uint16_t millivolts();
 // The latest raw (unsmoothed) reading, for the console.

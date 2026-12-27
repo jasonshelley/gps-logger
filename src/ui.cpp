@@ -1683,7 +1683,10 @@ static void refreshDetails(uint32_t nowMs) {
     case battery::Source::External: snprintf(buf, sizeof(buf), "USB, %.2f V", mv / 1000.0); break;
     case battery::Source::Battery: {
       battery::Level lv = battery::level();
-      snprintf(buf, sizeof(buf), "%.2f V, %d%%", mv / 1000.0, lv.percent);
+      charge::State ch = battery::charging();
+      if (ch == charge::State::Charging) snprintf(buf, sizeof(buf), "%.2f V, charging", mv / 1000.0);
+      else if (ch == charge::State::Full) snprintf(buf, sizeof(buf), "%.2f V, full", mv / 1000.0);
+      else snprintf(buf, sizeof(buf), "%.2f V, %d%%", mv / 1000.0, lv.percent);
       break;
     }
   }
@@ -1965,25 +1968,42 @@ void refreshLogger(uint32_t nowMs, bool) {
   // The battery, on the HUD bar and the Trip page: "--" without the divider, "USB"
   // on an external supply, otherwise the segments and the percentage, orange from
   // the knee of the curve and red when the 3.3 V rail is about to sag, and on Trip
-  // the time left once learned.
+  // the time left once learned. On charge (told from the voltage) there's no
+  // percentage, because the charger holds the voltage up: "CHG" with the segments
+  // filling over and over, then "FULL".
   uint16_t mv = battery::millivolts();
   battery::Level level = battery::level();
   lv_color_t battColour = kBoardText;  // ink on the canvas board; green in the HUD
   bool onBattery = battery::source() == battery::Source::Battery;
+  charge::State charging = battery::charging();
   switch (battery::source()) {
     case battery::Source::Unknown: snprintf(buf, sizeof(buf), "--"); battColour = kGrey; break;
     case battery::Source::External: snprintf(buf, sizeof(buf), "USB"); battColour = kGrey; break;
     case battery::Source::Battery:
+      if (charging != charge::State::None) {
+        snprintf(buf, sizeof(buf), charging == charge::State::Full ? "FULL" : "CHG");
+        break;
+      }
       snprintf(buf, sizeof(buf), "%d%%", level.percent);
       if (mv <= BATT_CRITICAL_MV) battColour = palette(LV_PALETTE_RED);
       else if (mv <= BATT_WARN_MV) battColour = palette(LV_PALETTE_ORANGE);
       break;
   }
   setText(s_battLabel, buf);
+  // "FULL" is wider than a percentage: a size smaller, clear of the battery.
+  static bool s_small = false;
+  if (s_small != (charging != charge::State::None)) {
+    s_small = !s_small;
+    lv_obj_set_style_text_font(s_battLabel, s_small ? &font_fredoka_20 : &font_fredoka_24, 0);
+    lv_obj_align(s_battLabel, LV_ALIGN_TOP_RIGHT, -8, s_small ? 26 : 23);
+  }
   setText(s_battShadow, buf);
   setTextColour(s_battLabel, battColour);
   lv_color_t segColour = battColour.full == kBoardText.full ? palette(LV_PALETTE_GREEN) : battColour;
-  setPixelBatt(s_tripBatt, onBattery, level.percent, segColour);
+  int fill = charging == charge::State::Full       ? 100
+             : charging == charge::State::Charging ? (int)(nowMs / 1000 % 4 + 1) * 25
+                                                   : level.percent;
+  setPixelBatt(s_tripBatt, onBattery, fill, segColour);
   // The HUD has no room beside "SD ERROR".
   for (int i = 0; i < s_huds; i++) {
     setHidden(s_hudPcts[i], !cardOk || battery::source() == battery::Source::Unknown);
@@ -1992,7 +2012,11 @@ void refreshLogger(uint32_t nowMs, bool) {
   }
   // Time left, on its own line under the percentage.
   buf[0] = 0;
-  if (onBattery && level.known) {
+  if (charging == charge::State::Charging) {
+    snprintf(buf, sizeof(buf), "CHARGING");
+  } else if (charging == charge::State::Full) {
+    snprintf(buf, sizeof(buf), "CHARGED");
+  } else if (onBattery && level.known) {
     float h = level.hoursLeft;
     const char* tilde = level.rough ? "~" : "";
     if (h >= 999) snprintf(buf, sizeof(buf), "%s999+H LEFT", tilde);

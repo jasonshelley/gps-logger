@@ -138,7 +138,9 @@ static void cmdStatus() {
   for (int i = 0; i < anglers::count(); i++)
     Serial.printf(" %s %lu,", anglers::get(i).name, (unsigned long)tm.catches[i]);
   Serial.printf(" %.0f m, %lu min on the water\n", tm.distanceM, (unsigned long)(tm.waterS / 60));
-  const char* src = battery::source() == battery::Source::Battery    ? "on battery"
+  const char* src = battery::charging() == charge::State::Charging   ? "charging (from the voltage)"
+                    : battery::charging() == charge::State::Full     ? "charged (from the voltage)"
+                    : battery::source() == battery::Source::Battery  ? "on battery"
                     : battery::source() == battery::Source::External ? "external supply (USB or charger)"
                                                                      : "no divider? reading implausible";
   Serial.printf("Battery %.3f V (latest %.3f V), %s\n", battery::millivolts() / 1000.0,

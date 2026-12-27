@@ -261,7 +261,9 @@ void logEvent(const char* type, const char* detail, uint32_t nowMs) {
 
 static void logPower(uint32_t nowMs, bool transfer, uint8_t backlightPct) {
   // time_utc,boot,uptime_ms,battery_mv,source,mode,backlight_pct
-  const char* src = battery::source() == battery::Source::Battery    ? "battery"
+  // On charge counts as external: it isn't the cells' own discharge.
+  const char* src = battery::charging() != charge::State::None       ? "external"
+                    : battery::source() == battery::Source::Battery  ? "battery"
                     : battery::source() == battery::Source::External ? "external"
                                                                      : "unknown";
   char row[LOG_ROW_MAX];
@@ -288,7 +290,7 @@ static void logPower(uint32_t nowMs, bool transfer, uint8_t backlightPct) {
 static void checkShutdown(uint32_t nowMs) {
   static bool s_low = false;
   static uint32_t s_lowSinceMs = 0;
-  bool low = BATT_SHUTDOWN_MV > 0 && battery::source() == battery::Source::Battery &&
+  bool low = BATT_SHUTDOWN_MV > 0 && battery::source() == battery::Source::Battery && !battery::onCharger() &&
              battery::millivolts() <= BATT_SHUTDOWN_MV;
   if (!low) {
     s_low = false;

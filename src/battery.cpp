@@ -17,6 +17,9 @@ static bool s_sampled = false;
 static gauge::Gauge s_gauge;
 static uint32_t s_lastSaveMs = 0;
 static bool s_onBattery = false;
+static charge::Detector s_charge;
+static bool s_chargeEnded = false;      // off charge, and still settling ...
+static uint32_t s_chargeEndedMs = 0;    // ... since then
 static const uint32_t kSaveEveryMs = 10UL * 60 * 1000;
 
 // The load, for the gauge (battery_gauge.h): readings count as steady once the
@@ -90,11 +93,14 @@ void poll(uint32_t nowMs) {
     bool dim = s_backlight < BACKLIGHT_BRIGHT_PERCENT;
     bool steady = dim && !s_transfer && nowMs - s_backlightSinceMs >= BATT_SETTLE_MS &&
                   nowMs - s_transferSinceMs >= BATT_SETTLE_MS;
+    const bool settled = steady;
     uint16_t mv = s_mv;
     if (steady && s_sagPending) {
       s_sagPending = false;
       int sag = (int)s_mv - (int)s_mvBright;
-      if (s_mvBright && sag >= 0 && sag <= 400) s_sagMv = s_sagMv ? (uint16_t)((s_sagMv * 3 + sag + 2) / 4) : (uint16_t)sag;
+      // (On charge, the charger takes up part of the load.)
+      if (s_mvBright && sag >= 0 && sag <= 400 && s_charge.state() == charge::State::None)
+        s_sagMv = s_sagMv ? (uint16_t)((s_sagMv * 3 + sag + 2) / 4) : (uint16_t)sag;
     }
     // Bright for a long time in Logging mode (buttons pressed often): the bright reading plus the
     // measured sag stands in, so the gauge doesn't stall.
@@ -103,6 +109,23 @@ void poll(uint32_t nowMs) {
       steady = true;
       mv = (uint16_t)(s_mv + s_sagMv);
     }
+    // On charge the voltage says more about the charger than the cells: the gauge
+    // stops, as on USB, and learns again once they've settled afterwards.
+    bool wasCharging = s_charge.state() != charge::State::None;
+    s_charge.onReading(s_mv, nowMs, settled, s_sagMv);
+    if (s_charge.state() != charge::State::None) {
+      s_gauge.offBattery();
+      if (!wasCharging) save();
+      s_chargeEnded = false;
+      s_onBattery = false;
+      return;
+    }
+    if (wasCharging) {
+      s_chargeEnded = true;
+      s_chargeEndedMs = nowMs;
+    }
+    if (s_chargeEnded && nowMs - s_chargeEndedMs >= BATT_CHARGE_SETTLE_MS) s_chargeEnded = false;
+    if (s_chargeEnded) steady = false;
     if (steady) s_lastSteadyMs = nowMs;
     s_gauge.onBattery(mv, nowMs, steady);
     if (nowMs - s_lastSaveMs >= kSaveEveryMs) {
@@ -111,6 +134,8 @@ void poll(uint32_t nowMs) {
     }
   } else if (src == Source::External) {
     s_gauge.offBattery();  // a charge may follow
+    s_charge.reset();
+    s_chargeEnded = false;
     if (s_onBattery) save();
   }
   s_onBattery = src == Source::Battery;
@@ -126,6 +151,10 @@ Source source() {
   if (s_mv > BATT_EXTERNAL_MV) return Source::External;
   return Source::Battery;
 }
+
+charge::State charging() { return source() == Source::Battery ? s_charge.state() : charge::State::None; }
+
+bool onCharger() { return source() == Source::External || charging() == charge::State::Charging; }
 
 void setBacklight(uint8_t percent, uint32_t nowMs) {
   if (percent == s_backlight) return;

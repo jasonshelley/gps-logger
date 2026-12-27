@@ -2,9 +2,10 @@
 #include <stdio.h>
 #include <stdint.h>
 #include "ui.h"
+#include "battery.h"
 #include "config.h"
 #include "st7789.h"
-struct SimState { bool home, lock, comms, card; uint32_t c[4]; int n; double dist; uint32_t tripS; };
+struct SimState { bool home, lock, comms, card; uint32_t c[4]; int n; double dist; uint32_t tripS; charge::State charge; };
 extern SimState g;
 void sim_advance(uint32_t ms);
 static uint16_t fb[LCD_WIDTH * LCD_HEIGHT];
@@ -64,6 +65,17 @@ int main(int argc, char** argv) {
   g.c[0] = 0; g.c[1] = 104; g.dist = 650; g.tripS = 25 * 60; shot("s4.ppm");  // 0 and 104
   ui::showCatch(0, true, lv_tick_get()); shot("s5.ppm");  // the catch sign
   ui::nextPage(lv_tick_get()); shot("s6.ppm");           // next page keeps its border
+  // On charge and full: Catches, then the other pages.
+  sim_advance(20000);
+  for (int s = 1; s <= 2; s++) {
+    g.charge = (charge::State)s;
+    for (int p = 0; p < 4; p++) {
+      char name[32];
+      snprintf(name, sizeof(name), "c%d%d.ppm", s, p);
+      shot(name);
+      ui::nextPage(lv_tick_get());
+    }
+  }
   lv_mem_monitor_t m; lv_mem_monitor(&m);
   printf("lv mem used %u of %u (64-bit)\n", (unsigned)(m.total_size - m.free_size), (unsigned)m.total_size);
 }

@@ -109,7 +109,7 @@ These are search results, not tested parts: cheap modules in particular vary bet
 
 The TP4056 has **no load sharing**. It decides the battery is full when its current drops to about 100 mA, but it can't tell the logger's 100–170 mA from charge current. With the logger running, the current never drops that low, so it never finishes and holds the cells at 4.2 V. That's hard on the cells if it's left that way.
 
-So with the fast build: **switch the logger off, then plug in USB-C to charge.** The red LED means charging, and green means full. It also means no syncing while charging, which the bq24074 version will fix.
+So with the fast build: **switch the logger off, then plug in USB-C to charge.** The red LED means charging, and green means full. (With it on, the logger shows a charge itself: [Charging display](#charging-display).) It also means no syncing while charging, which the bq24074 version will fix.
 
 ### Fast build wiring
 
@@ -333,6 +333,43 @@ is on the details page (`src/battery_gauge.cpp`).
   about 3 h left at 50 mA) for a minute, the level turns orange and a "Battery
   low" notice shows once, with the time left. It's logged as a `battery_low`
   event. The notice comes back only after the battery has been above 3.6 V.
+
+## Charging display
+
+With one TP4056 board (both cells in parallel on B+/B−, the logger on
+OUT+/OUT−) the logger runs from the cells while they charge. It never sees more
+than about 4.2 V, so the "USB" reading doesn't apply, and there's no wire from
+the charger. `src/charge_detect.cpp` works it out from the voltage alone:
+
+- **Charging:** discharging at one load, the voltage only falls. After a bright
+  screen or Transfer mode it climbs back, but not above where it was. So 25 mV
+  above the lowest rested reading (screen dim and Bluetooth off for over 3
+  minutes, last 45 such minutes) for 30 s is a charge.
+- **Full:** on charge, at 4.10 V or more, and level for an hour. The charger
+  holds the voltage while the current tapers off, so level for a moment isn't
+  full. 4.10 V leaves room for loss in the wiring and an uncalibrated divider.
+- **Off charge:** 20 mV below the highest reading for 15 s with the screen dim
+  (more with it bright or in Transfer mode), or level for 30 minutes below 4.10 V.
+
+In the model in `test/test_charge` (7 Ah pack, 1 A), plugging in shows within
+about a minute and unplugging mid-charge within about 40 s. **These limits
+haven't been checked against a real charge.** The `charge_start`, `charge_full`
+and `charge_end` events ([data-format.md](data-format.md)) are there to do that.
+
+What it can't do:
+
+- Switched on when already on charge, there's no step to see. It shows the
+  percentage (too high, since the charger holds the voltage up) until the
+  voltage has climbed 25 mV: about 15 to 25 minutes at 1 A in the model. If the
+  cells are nearly full by then it may never say.
+- The same goes for plugging in during the first few minutes after switching on.
+- Unplugged when full, the step down is small, so FULL can stay up for an hour
+  or more. It means the cells are full, not that the charger is connected.
+
+While it's charging the bar along the top says CHG instead of the percentage,
+then FULL. The gauge stops, as it does on USB, and starts again 10 minutes after
+the charge ends (`BATT_CHARGE_SETTLE_MS`), because the voltage sinks back at
+first. Auto-off waits while it's charging; once full, the usual hour starts.
 
 ## Firmware hooks
 

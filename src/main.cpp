@@ -77,8 +77,9 @@ static void noteActivity(uint32_t now) {
 
 static void checkAutoOff(uint32_t now) {
   if (AUTO_OFF_MS == 0) return;
-  // Only on battery: on a charger or USB there's no battery to save.
-  if (battery::source() != battery::Source::Battery) {
+  // Only on battery: on a charger or USB there's no battery to save. Once the
+  // cells are full, the hour starts.
+  if (battery::source() == battery::Source::Unknown || battery::onCharger()) {
     noteActivity(now);
     return;
   }
@@ -122,7 +123,7 @@ static bool s_lowWarned = false;      // shown for this pack
 static uint32_t s_lowNoticeUntil = 0;
 
 static void checkLowBattery(uint32_t now) {
-  bool onBattery = battery::source() == battery::Source::Battery;
+  bool onBattery = battery::source() == battery::Source::Battery && battery::charging() == charge::State::None;
   uint16_t mv = battery::millivolts();
   if (!onBattery || mv >= BATT_WARN_CLEAR_MV) s_lowWarned = false;
   if (onBattery && mv <= BATT_WARN_MV) {
@@ -145,6 +146,24 @@ static void checkLowBattery(uint32_t now) {
   ui::showNotice("Battery low", line);
   s_lowNoticeUntil = now + BATT_WARN_NOTICE_MS;
   wakeScreen(now);
+}
+
+// ---- Charging, told from the voltage (charge_detect.h) ----
+// An event for each change, so the synced data shows how well it's told. The
+// screen brightens when a charge starts or ends, to show it's been noticed.
+static void checkCharging(uint32_t now) {
+  static charge::State s_was = charge::State::None;
+  charge::State is = battery::charging();
+  if (is == s_was) return;
+  s_was = is;
+  const char* type = is == charge::State::Charging ? "charge_start"
+                     : is == charge::State::Full   ? "charge_full"
+                                                   : "charge_end";
+  char detail[16];
+  snprintf(detail, sizeof(detail), "%u mV", battery::millivolts());
+  Serial.printf("[power] %s: %s\n", type, detail);
+  tracklog::logEvent(type, detail, now);
+  if (is != charge::State::Full) wakeScreen(now);
 }
 
 static void enterMode(Mode m, const char* why) {
@@ -341,6 +360,7 @@ void loop() {
 
   // Both modes: the clock event, power rows, and retrying rows after a card error.
   tracklog::tick(now, s_mode == Mode::Transfer, s_backlight);
+  checkCharging(now);
   checkAutoOff(now);
   checkLowBattery(now);
   ota::selfTest(now);

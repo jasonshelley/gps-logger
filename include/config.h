@@ -183,6 +183,8 @@
 // reading plus the measured sag instead.
 #define BATT_SETTLE_MS        30000
 #define BATT_STEADY_FALLBACK_MS (10UL * 60 * 1000)
+// After a charge the voltage sinks back for a while: the gauge waits this long.
+#define BATT_CHARGE_SETTLE_MS (10UL * 60 * 1000)
 #define BATT_LOW_MV           3500      // power rows every 10 s at or below this
 // Low battery: the knee of the discharge curve (2026-11-30 run to empty: about
 // 3 h left at 3.45 V, then the cell falls away fast). At or below this for
