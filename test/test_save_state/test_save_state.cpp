@@ -24,14 +24,10 @@ static void test_state() {
 }
 
 static void test_strip_text() {
-  TEST_ASSERT_NULL(stripText(State::Saving, true));
-  TEST_ASSERT_EQUAL_STRING("NO GPS FIX", stripText(State::NoFix, true));
-  TEST_ASSERT_EQUAL_STRING("NO GPS", stripText(State::NoGps, true));
-  TEST_ASSERT_EQUAL_STRING("NOT SAVING", stripText(State::Card, true));
-  // At home: a card fault only.
-  TEST_ASSERT_NULL(stripText(State::NoFix, false));
-  TEST_ASSERT_NULL(stripText(State::NoGps, false));
-  TEST_ASSERT_EQUAL_STRING("NOT SAVING", stripText(State::Card, false));
+  TEST_ASSERT_NULL(stripText(State::Saving));
+  TEST_ASSERT_EQUAL_STRING("NO GPS FIX", stripText(State::NoFix));
+  TEST_ASSERT_EQUAL_STRING("NO GPS", stripText(State::NoGps));
+  TEST_ASSERT_EQUAL_STRING("NOT SAVING", stripText(State::Card));
 }
 
 int main(int, char**) {

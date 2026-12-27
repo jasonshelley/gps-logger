@@ -11,31 +11,45 @@ using namespace statusled;
 void setUp() {}
 void tearDown() {}
 
-static void expect(Colour c, uint32_t periodMs, Pulse got) {
+static void expect(Colour c, int count, uint32_t periodMs, Pulse got) {
   TEST_ASSERT_EQUAL_INT((int)c, (int)got.colour);
+  TEST_ASSERT_EQUAL_INT(count, got.count);
   TEST_ASSERT_EQUAL_UINT32(periodMs, got.periodMs);
 }
 
-static void test_errors_are_red_and_slow() {
-  expect(Colour::Red, 5000, pulseFor(Phone::None, false, true, false, true));
-  expect(Colour::Red, 5000, pulseFor(Phone::None, true, false, true, true));  // a card error beats a fix
+static void test_gps_state() {
+  TEST_ASSERT_EQUAL_INT((int)Gps::Fault, (int)gpsFor(false, true, false, false));
+  TEST_ASSERT_EQUAL_INT((int)Gps::Fault, (int)gpsFor(true, false, true, true));  // a card error beats a fix
+  TEST_ASSERT_EQUAL_INT((int)Gps::NoFix, (int)gpsFor(true, true, false, false));
+  TEST_ASSERT_EQUAL_INT((int)Gps::Rough, (int)gpsFor(true, true, true, false));
+  TEST_ASSERT_EQUAL_INT((int)Gps::Good, (int)gpsFor(true, true, true, true));
 }
 
-static void test_no_fix_is_yellow_and_slow() {
-  expect(Colour::Yellow, 5000, pulseFor(Phone::None, true, true, false, false));
-  expect(Colour::Yellow, 5000, pulseFor(Phone::None, true, true, false, true));  // even on a trip
-}
-
-static void test_fix_is_green_and_fast_only_when_tracking() {
-  expect(Colour::Green, 5000, pulseFor(Phone::None, true, true, true, false));
-  expect(Colour::Green, 2000, pulseFor(Phone::None, true, true, true, true));
+static void test_colour_is_the_gps_and_count_is_the_trip() {
+  const Gps gps[] = {Gps::Fault, Gps::NoFix, Gps::Rough, Gps::Good};
+  const Colour colour[] = {Colour::Red, Colour::Yellow, Colour::White, Colour::Green};
+  const fence::Zone zone[] = {fence::Zone::Home, fence::Zone::Edge, fence::Zone::Away};
+  for (int g = 0; g < 4; g++)
+    for (int z = 0; z < 3; z++) expect(colour[g], z + 1, LED_GROUP_MS, pulseFor(Phone::None, gps[g], zone[z]));
 }
 
 static void test_transfer_is_blue_whatever_else() {
-  expect(Colour::Blue, 2000, pulseFor(Phone::Waiting, true, true, true, true));
-  expect(Colour::Blue, 2000, pulseFor(Phone::Waiting, false, false, false, false));
-  expect(Colour::Blue, 0, pulseFor(Phone::Connected, true, true, true, true));  // 0: steady
-  expect(Colour::Blue, 0, pulseFor(Phone::Connected, false, false, false, false));
+  expect(Colour::Blue, 1, LED_WAITING_MS, pulseFor(Phone::Waiting, Gps::Good, fence::Zone::Away));
+  expect(Colour::Blue, 1, LED_WAITING_MS, pulseFor(Phone::Waiting, Gps::Fault, fence::Zone::Home));
+  expect(Colour::Blue, 1, 0, pulseFor(Phone::Connected, Gps::Good, fence::Zone::Away));  // 0: steady
+}
+
+static void test_groups_can_be_counted() {
+  for (int count = 1; count <= 3; count++) {
+    int peaks = 0;
+    for (uint32_t ms = 1; ms < LED_GROUP_MS; ms++)
+      if (groupLevel(ms, count) == LED_LEVEL && groupLevel(ms - 1, count) < LED_LEVEL) peaks++;
+    TEST_ASSERT_EQUAL_INT(count, peaks);
+  }
+  // Dark between pulses, and for much longer between groups.
+  uint32_t gap = LED_STEP_MS - LED_PULSE_MS;
+  TEST_ASSERT_TRUE(gap >= 150);
+  TEST_ASSERT_TRUE(LED_GROUP_MS - (2 * LED_STEP_MS + LED_PULSE_MS) >= 5 * gap);
 }
 
 static void test_pulse_swells_and_fades() {
@@ -45,14 +59,13 @@ static void test_pulse_swells_and_fades() {
   TEST_ASSERT_EQUAL_UINT8(0, pulseLevel(LED_PULSE_MS + 1000));
   for (uint32_t ms = 10; ms <= LED_PULSE_MS / 2; ms += 10)
     TEST_ASSERT_TRUE(pulseLevel(ms) >= pulseLevel(ms - 10));
-  TEST_ASSERT_TRUE(LED_PULSE_MS < LED_TRACKING_MS);  // dark between pulses
 }
 
 int main(int, char**) {
   UNITY_BEGIN();
-  RUN_TEST(test_errors_are_red_and_slow);
-  RUN_TEST(test_no_fix_is_yellow_and_slow);
-  RUN_TEST(test_fix_is_green_and_fast_only_when_tracking);
+  RUN_TEST(test_gps_state);
+  RUN_TEST(test_colour_is_the_gps_and_count_is_the_trip);
+  RUN_TEST(test_groups_can_be_counted);
   RUN_TEST(test_transfer_is_blue_whatever_else);
   RUN_TEST(test_pulse_swells_and_fades);
   return UNITY_END();

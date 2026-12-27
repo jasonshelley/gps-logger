@@ -241,6 +241,8 @@ bool hasHome() { return s_fence.home().set; }
 
 bool atHome() { return s_fence.home().set && !s_fence.away(); }
 
+fence::Zone zone() { return s_fence.home().set ? s_fence.zone() : fence::Zone::Away; }
+
 bool baseIsHome() { return !s_base.set || s_base.atHome; }
 
 const Away& away() { return s_away; }

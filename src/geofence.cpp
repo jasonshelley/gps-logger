@@ -8,6 +8,7 @@ void Fence::setHome(const Home& h) {
   home_ = h;
   outSince_ = 0;
   outFixes_ = 0;
+  edgeFixes_ = 0;
   state_.inSince = 0;
   state_.inFixes = 0;
 }
@@ -16,6 +17,8 @@ Change Fence::add(int64_t utc, double lat, double lon, double hdop) {
   if (!home_.set || hdop > MAX_HDOP) return Change::None;
   double d = movemeter::distanceM(home_.lat, home_.lon, lat, lon);
   if (!state_.away) {
+    if (d <= home_.radiusM) edgeFixes_ = 0;
+    else if (edgeFixes_ < 0xFFFF) edgeFixes_++;
     if (d <= home_.radiusM + FENCE_MARGIN_M) {
       outSince_ = 0;
       outFixes_ = 0;
@@ -30,6 +33,7 @@ Change Fence::add(int64_t utc, double lat, double lon, double hdop) {
       state_.inFixes = 0;
       outSince_ = 0;
       outFixes_ = 0;
+      edgeFixes_ = 0;
       return Change::Left;
     }
     return Change::None;

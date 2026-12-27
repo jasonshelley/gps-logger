@@ -26,6 +26,10 @@ struct Home {
   uint16_t radiusM = 0;
 };
 
+// Where it is, for the status light and the strip. Edge is between the two: past
+// the circle but no trip yet, or on a trip and back inside but not yet ended.
+enum class Zone : uint8_t { Home, Edge, Away };
+
 enum class Change : uint8_t { None, Left, Returned };
 
 // What's kept across switch-offs.
@@ -43,6 +47,7 @@ class Fence {
     state_ = s;
     outSince_ = 0;
     outFixes_ = 0;
+    edgeFixes_ = 0;
   }
   // A new home. The trip state carries on: if it's away and the new circle
   // contains it, the trip ends FENCE_RETURN_FIXES fixes later as usual.
@@ -50,6 +55,11 @@ class Fence {
   const Home& home() const { return home_; }
   const State& state() const { return state_; }
   bool away() const { return state_.away; }
+  // Edge takes FENCE_EDGE_FIXES good fixes in a row, so a stray one doesn't show.
+  Zone zone() const {
+    if (state_.away) return state_.inFixes >= FENCE_EDGE_FIXES ? Zone::Edge : Zone::Away;
+    return edgeFixes_ >= FENCE_EDGE_FIXES ? Zone::Edge : Zone::Home;
+  }
 
   // One logged fix.
   Change add(int64_t utc, double lat, double lon, double hdop);
@@ -59,6 +69,7 @@ class Fence {
   State state_;
   int64_t outSince_ = 0;    // at home, and past the margin since then (0: not past it) ...
   uint16_t outFixes_ = 0;   // ... for this many good fixes in a row
+  uint16_t edgeFixes_ = 0;  // at home, and past the circle itself for this many in a row
 };
 
 }  // namespace fence

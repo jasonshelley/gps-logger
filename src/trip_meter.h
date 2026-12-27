@@ -71,6 +71,7 @@ time_t changedAt();
 // The home geofence. setHome(false, ...) clears it: back to trips by day.
 bool hasHome();
 bool atHome();  // a home or base is set and no trip is under way
+fence::Zone zone();  // home, its edge, or on a trip (always, with no home or base set)
 // The base (where the logger spent the night) is home, or not found yet.
 bool baseIsHome();
 // The stay away from home, if any.

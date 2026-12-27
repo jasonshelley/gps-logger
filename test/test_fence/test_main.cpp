@@ -126,6 +126,31 @@ static void test_no_home_never_changes() {
   for (int t = 0; t < 600; t += 10) TEST_ASSERT_EQUAL(Change::None, f.add(t, 0, (double)t, 1.0));
 }
 
+static void test_zone_shows_the_edge_of_home() {
+  Fence f = make();
+  int64_t t = 0;
+  auto run = [&](int n, double north, double hdop = 1.0) { for (int i = 0; i < n; i++) at(f, t++, north, hdop); };
+  run(10, 50);
+  TEST_ASSERT_TRUE(f.zone() == fence::Zone::Home);
+  run(FENCE_EDGE_FIXES - 1, 150);  // past the circle, inside the margin
+  TEST_ASSERT_TRUE(f.zone() == fence::Zone::Home);
+  run(3, 150, 9.0);  // rough fixes don't count
+  TEST_ASSERT_TRUE(f.zone() == fence::Zone::Home);
+  run(1, 150);
+  TEST_ASSERT_TRUE(f.zone() == fence::Zone::Edge);
+  run(1, 50);  // back in
+  TEST_ASSERT_TRUE(f.zone() == fence::Zone::Home);
+  run(FENCE_LEAVE_FIXES - 1, 300);
+  TEST_ASSERT_TRUE(f.zone() == fence::Zone::Edge);
+  run(1, 300);
+  TEST_ASSERT_TRUE(f.zone() == fence::Zone::Away);
+  run(FENCE_EDGE_FIXES, 50);  // coming home
+  TEST_ASSERT_TRUE(f.zone() == fence::Zone::Edge);
+  TEST_ASSERT_TRUE(f.away());
+  run(FENCE_RETURN_FIXES - FENCE_EDGE_FIXES, 50);
+  TEST_ASSERT_TRUE(f.zone() == fence::Zone::Home);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_leaving_takes_30_fixes_past_the_margin);
@@ -136,5 +161,6 @@ int main(int, char**) {
   RUN_TEST(test_coming_home_survives_a_switch_off);
   RUN_TEST(test_state_saved_by_older_firmware_keeps_its_time);
   RUN_TEST(test_no_home_never_changes);
+  RUN_TEST(test_zone_shows_the_edge_of_home);
   return UNITY_END();
 }

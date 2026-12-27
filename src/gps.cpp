@@ -140,6 +140,11 @@ bool hasLock(uint32_t nowMs) {
          hdop() <= MAX_HDOP;
 }
 
+bool hasPosition(uint32_t nowMs) {
+  (void)nowMs;  // the parser keeps the age
+  return s_powered && s_gps.location.isValid() && s_gps.location.age() < LOCK_TIMEOUT_MS;
+}
+
 bool currentFix(GoodFix& f, uint32_t nowMs) {
   (void)nowMs;
   if (!s_doneReady) return false;

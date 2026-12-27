@@ -30,9 +30,9 @@
 // start-up check should go red, yellow, green.
 #define LED_ORDER         LED_COLOR_ORDER_RGB
 #define LED_LEVEL         255   // 0-255; full, so it has a chance in daylight
-#define LED_PULSE_MS      700   // each pulse, from dark to dark
-#define LED_TRACKING_MS   2000  // from pulse to pulse with a fix and a trip under way ...
-#define LED_IDLE_MS       5000  // ... and for everything else in Logging mode
+#define LED_PULSE_MS      400   // each pulse, from dark to dark
+#define LED_STEP_MS       600   // from pulse to pulse within a group of one, two or three
+#define LED_GROUP_MS      4000  // from group to group in Logging mode
 #define LED_WAITING_MS    2000  // Transfer mode, until the phone connects (then steady)
 #define LED_CHECK_MS      500   // each colour of the start-up check
 
@@ -116,6 +116,7 @@
 #define FENCE_DEFAULT_RADIUS_M   100   // the app's starting radius for a new home
 #define FENCE_MARGIN_M           100   // a trip starts this far past the circle's edge ...
 #define FENCE_LEAVE_FIXES        30    // ... after this many good fixes in a row out there (about 30 s)
+#define FENCE_EDGE_FIXES         5     // the status light shows the edge of home after this many past the circle, or back in it
 #define FENCE_RETURN_FIXES       30    // and ends after this many in a row back inside the circle
 // The base (base_spot.h): where the logger spent the night. Away from home it
 // works like the home circle, and nights at the same base make a trip.

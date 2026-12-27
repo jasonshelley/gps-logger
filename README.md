@@ -148,24 +148,32 @@ Big numbers in cards, so it reads at a glance and with the backlight dimmed. Fro
   - **Speed** in km/h, with the course below on one line as a compass point and degrees (`NE 47°`). These show `--` without a good fix.
   - **GPS**: satellites tracked, with or without a fix, and HDOP on one line under it. HDOP shows `--` until there's a fix; it's green at 2 or better, white up to 5, and orange above 5, where speed and course are hidden and moves aren't counted.
 - **Battery** at the bottom: a bar and the percentage (orange when low, red when nearly flat), and the time left once it's learned (`~14 h left`). It shows `USB` on an external supply.
-- **The border is the health light**: green while logging, orange with no fix, red when the GPS has gone quiet or the card has failed.
+- **The border is the health light**, in the same colours as the [status light](#status-light).
 
 A catch press shows a banner in the angler's colour with their new count and the undo hint for 10 s (red with `NOT SAVED` if the card write failed).
 
 ### Status light
 
-The board's RGB LED pulses (0.7 s, fading up and down) to show how the logging is going. This is a test: the LED is on the back of the board, so it may be hard to see in the sun.
+The board's RGB LED shows the logger's state from a distance. The **colour** is the GPS:
 
-| Pulse | Means |
+| Colour | Means |
 |---|---|
-| Red, every 5 s | The GPS isn't answering, or the card has failed |
-| Yellow, every 5 s | The GPS is answering but has no good fix |
-| Green, every 5 s | A good fix, but no trip is being tracked (at home) |
-| Green, every 2 s | A good fix and a trip is being tracked |
-| Blue, every 2 s | Transfer mode, waiting for the phone |
-| Blue, steady | Transfer mode, phone connected |
+| Red | A fault: the GPS isn't answering, or the card has failed |
+| Yellow | The GPS is answering but has no position |
+| White | A position, but a rough one (HDOP over 5). It's saved, but doesn't start or end a trip |
+| Green | A good position (HDOP 5 or less) |
 
-With no home set there is always a trip, so a fix gives the fast pulse. When the logger starts, the LED shows red, yellow and green for half a second each, to check the colours. It's dark when the logger is switched off. To measure its current, `led red` (or yellow, green, blue, white, off) on the console holds it steady, and `led auto` goes back to pulsing.
+The **number of pulses**, every 4 s, is the trip:
+
+| Pulses | Means |
+|---|---|
+| One | At home |
+| Two | The edge of home: past the circle but no trip yet, or just back inside it |
+| Three | On a trip |
+
+In Transfer mode it's blue: a pulse every 2 s while it waits for the phone, steady while the phone is connected.
+
+The LED is on the back of the board, so from the front only its glow can be seen, and a closed box hides it. With no home set there is always a trip, so it's always three pulses. When the logger starts, the LED shows red, yellow, white and green for half a second each, to check the colours. It's dark when the logger is switched off. To measure its current, `led red` (or yellow, green, blue, white, off) on the console holds it steady, and `led auto` goes back to pulsing.
 
 **Backlight:** bright for 30 s after any button press, a mode switch, or while the phone is connected in Transfer mode, then dimmed to save the battery. The levels and the time are in `config.h` (`BACKLIGHT_BRIGHT_PERCENT`, `BACKLIGHT_DIM_PERCENT`, `BACKLIGHT_AWAKE_MS`). If a power bank switches itself off while the screen is dim, raise `BACKLIGHT_DIM_PERCENT`: some banks cut out below 50–100 mA.
 

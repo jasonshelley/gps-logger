@@ -14,11 +14,12 @@ static bool s_stopped = false;    // off() was called
 static bool s_pulsing = false;
 static bool s_steady = false;     // held on, not pulsing
 static Colour s_colour = Colour::Off;
+static uint8_t s_count = 1;       // pulses in the group being shown
 static uint8_t s_level = 0;       // what the LED is showing of it
-static uint32_t s_startedAt = 0;  // when the last pulse started
-static int s_checkStep = 0;       // the start-up colour check: 0-2, then done
+static uint32_t s_startedAt = 0;  // when the last group started
+static int s_checkStep = 0;       // the start-up colour check: 0-3, then done
 static uint32_t s_checkAt = 0;
-static const Colour kCheck[] = {Colour::Red, Colour::Yellow, Colour::Green};
+static const Colour kCheck[] = {Colour::Red, Colour::Yellow, Colour::White, Colour::Green};
 static const int kCheckSteps = sizeof(kCheck) / sizeof(kCheck[0]);
 
 static void show(Colour c, uint8_t level) {
@@ -57,8 +58,9 @@ void poll(uint32_t nowMs, Phone phone) {
     return;
   }
 
-  Pulse p = pulseFor(phone, gpsrx::commsOk(nowMs), storage::mounted() && datalog::lastWriteOk(),
-                     gpsrx::hasLock(nowMs), !trip::atHome());
+  Gps gps = gpsFor(gpsrx::commsOk(nowMs), storage::mounted() && datalog::lastWriteOk(),
+                   gpsrx::hasPosition(nowMs), gpsrx::hasLock(nowMs));
+  Pulse p = pulseFor(phone, gps, trip::zone());
   if (!p.periodMs) {
     if (!s_steady) show(p.colour, LED_LEVEL);
     s_steady = true;
@@ -74,15 +76,16 @@ void poll(uint32_t nowMs, Phone phone) {
 
   if (s_pulsing) {
     uint32_t ms = nowMs - s_startedAt;
-    uint8_t level = pulseLevel(ms);
+    uint8_t level = groupLevel(ms, s_count);
     if (level != s_level) show(s_colour, level);
     s_level = level;
-    if (ms >= LED_PULSE_MS) s_pulsing = false;
+    if (ms >= (uint32_t)(s_count - 1) * LED_STEP_MS + LED_PULSE_MS) s_pulsing = false;
     return;
   }
   if (nowMs - s_startedAt < p.periodMs) return;
-  // The colour is settled for the whole pulse.
+  // The colour and count are settled for the whole group.
   s_colour = p.colour;
+  s_count = p.count;
   s_pulsing = true;
   s_startedAt = nowMs;
 }

@@ -42,6 +42,8 @@ double hdop();
 bool commsOk(uint32_t nowMs);
 // A good fix arrived within LOCK_TIMEOUT_MS.
 bool hasLock(uint32_t nowMs);
+// A position arrived within LOCK_TIMEOUT_MS, however rough.
+bool hasPosition(uint32_t nowMs);
 
 // Takes the complete fix poll() reported, whatever its HDOP. Every fix the GPS
 // sends is logged as it is (docs/metrics.md, "Logging"). A fix with

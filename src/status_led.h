@@ -1,18 +1,21 @@
 #pragma once
 // The board's RGB LED (a WS2812B on GPIO 8) as a status light that pulses
-// (fades up and down). The colour says how the logging is going and the rate
-// says whether a trip is being tracked:
+// (fades up and down), made to be read from across the boat. The colour says how
+// the GPS is doing and the number of pulses says where the trip is:
 //
-//   red     no GPS (it isn't answering) or a card error
-//   yellow  the GPS is answering but has no good fix
-//   green   a good GPS fix
-//   blue    Transfer mode, whatever the GPS and card are doing: pulsing while
-//           it waits for the phone, steady while the phone is connected
+//   red     a fault: the GPS isn't answering, or the card isn't taking rows
+//   yellow  the GPS is answering but has no position
+//   white   a position, but a rough one (HDOP over MAX_HDOP): saved, though trips
+//           and catches don't use it
+//   green   a good position
 //
-// One pulse every LED_TRACKING_MS with a fix and a trip under way, one every
-// LED_IDLE_MS for everything else in Logging mode, and one every
-// LED_WAITING_MS in Transfer mode. Red, yellow and green follow the same
-// rules as the trip strip's line on the screen (ui.cpp, refreshLogger()).
+//   one     at home
+//   two     the edge of home: past the circle but no trip yet, or just back in it
+//   three   on a trip
+//
+// A group of pulses starts every LED_GROUP_MS. In Transfer mode it's blue instead:
+// pulsing every LED_WAITING_MS while it waits for the phone, steady while the phone
+// is connected. The screen's border and trip strip use the same colours (ui.cpp).
 //
 // The LED holds its last colour for as long as it has power, even while the chip
 // is in deep sleep or restarting, so off() has to run before switching off.
@@ -21,25 +24,38 @@
 #include <stdint.h>
 
 #include "config.h"
+#include "geofence.h"
 
 namespace statusled {
 
 enum class Colour : uint8_t { Off, Red, Yellow, Green, Blue, White };
 
+enum class Gps : uint8_t { Fault, NoFix, Rough, Good };  // Fault: the card's too
+
 struct Pulse {
   Colour colour;
-  uint32_t periodMs;  // 0: steady
+  uint8_t count;      // pulses in a group
+  uint32_t periodMs;  // from group to group; 0: steady
 };
 
 enum class Phone : uint8_t { None, Waiting, Connected };  // None: Logging mode
 
+inline Gps gpsFor(bool gpsComms, bool cardOk, bool position, bool good) {
+  if (!gpsComms || !cardOk) return Gps::Fault;
+  if (good) return Gps::Good;
+  return position ? Gps::Rough : Gps::NoFix;
+}
+
 // What to show (test/test_status_led).
-inline Pulse pulseFor(Phone phone, bool gpsComms, bool cardOk, bool fix, bool tracking) {
-  if (phone == Phone::Connected) return {Colour::Blue, 0};
-  if (phone == Phone::Waiting) return {Colour::Blue, LED_WAITING_MS};
-  if (!gpsComms || !cardOk) return {Colour::Red, LED_IDLE_MS};
-  if (!fix) return {Colour::Yellow, LED_IDLE_MS};
-  return {Colour::Green, (uint32_t)(tracking ? LED_TRACKING_MS : LED_IDLE_MS)};
+inline Pulse pulseFor(Phone phone, Gps gps, fence::Zone zone) {
+  if (phone == Phone::Connected) return {Colour::Blue, 1, 0};
+  if (phone == Phone::Waiting) return {Colour::Blue, 1, LED_WAITING_MS};
+  Colour c = gps == Gps::Fault   ? Colour::Red
+             : gps == Gps::NoFix ? Colour::Yellow
+             : gps == Gps::Rough ? Colour::White
+                                 : Colour::Green;
+  uint8_t n = zone == fence::Zone::Home ? 1 : zone == fence::Zone::Edge ? 2 : 3;
+  return {c, n, LED_GROUP_MS};
 }
 
 // How bright a pulse is 'ms' after it started, 0-LED_LEVEL: a smooth swell and
@@ -50,7 +66,12 @@ inline uint8_t pulseLevel(uint32_t ms) {
   return (uint8_t)(LED_LEVEL * swell * swell + 0.5f);
 }
 
-// Darkens the LED, then shows red, yellow and green in turn once poll() runs, as
+// The same for a whole group, 'ms' after its first pulse started.
+inline uint8_t groupLevel(uint32_t ms, uint8_t count) {
+  return ms / LED_STEP_MS < count ? pulseLevel(ms % LED_STEP_MS) : 0;
+}
+
+// Darkens the LED, then shows red, yellow, white and green in turn once poll() runs, as
 // a check that it works and that the colours are the right way round.
 void begin();
 // Call every loop.

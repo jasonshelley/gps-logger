@@ -15,6 +15,7 @@
 #include "fw_version.h"  // generated at build time by tools/fw_version.py
 #include "gps.h"
 #include "st7789.h"
+#include "status_led.h"
 #include "storage.h"
 #include "trip_meter.h"
 #include "backgrounds.h"
@@ -55,7 +56,7 @@ static lv_obj_t* s_firmwareScreen;  // Transfer mode while a firmware update com
 // A press of BOOT or the power button moves Catches > Awards > (Trip) > Session > Details >
 // Catches; the others go back to Catches by themselves after PAGE_TIMEOUT_MS, and a
 // catch always shows on Catches. The border is the health light on every page:
-// green logging, orange no fix, red no GPS or a card error.
+// green a good position, white a rough one, yellow none, red no GPS or a card error.
 static lv_obj_t* s_loggerBox;
 // Away is the anglers' trip (several days at one base), shown only during one;
 // Trip is the session (this file's older name for it).
@@ -772,7 +773,7 @@ static const lv_color_t kGround = lv_color_hex(0x162822);
 static const lv_color_t kBadgeInk = lv_color_hex(0x101824);
 static const lv_color_t kBadgeGold = lv_color_hex(0xE6AA32);
 static const lv_color_t kPlate = lv_color_hex(0xFFF4DE);
-static const lv_color_t kLampOk = lv_color_hex(0x3CD264), kLampWait = lv_color_hex(0xFF9628),
+static const lv_color_t kLampOk = lv_color_hex(0x3CD264), kLampWait = lv_color_hex(0xFFC400), kLampRough = lv_color_hex(0xF8FAFC),
                         kLampBad = lv_color_hex(0xE63C32), kLampOff = lv_color_hex(0x78827E);
 static const int kBadge = 116, kStripH = 32;
 static const int kBadgeY[2] = {86, 213};  // badge centres, page rows (89 and 216 on the screen)
@@ -878,7 +879,7 @@ static void refreshStrip(lv_color_t health, savestate::State saving, uint32_t no
   if (!s_scene) return;
   setBgColour(s_stripLine, health);
   bool onTrip = demo::on() || !trip::atHome();
-  if (const char* why = demo::on() ? nullptr : savestate::stripText(saving, onTrip)) {
+  if (const char* why = demo::on() ? nullptr : savestate::stripText(saving)) {
     lv_color_t c = saving == savestate::State::NoFix ? kLampWait : kLampBad;
     setBgColour(s_stripLamp, c);
     setTextColour(s_stripTime, c);
@@ -886,11 +887,12 @@ static void refreshStrip(lv_color_t health, savestate::State saving, uint32_t no
     setHidden(s_stripDist, true);
     return;
   }
-  setBgColour(s_stripLamp, onTrip ? kLampOk : kLampOff);
+  bool edge = !demo::on() && trip::zone() == fence::Zone::Edge;
+  setBgColour(s_stripLamp, edge ? kWhite : onTrip ? kLampOk : kLampOff);
   setHidden(s_stripDist, !onTrip);
-  setTextColour(s_stripTime, onTrip ? kWhite : kLampOff);
+  setTextColour(s_stripTime, onTrip || edge ? kWhite : kLampOff);
   if (!onTrip) {
-    setText(s_stripTime, "AT HOME");
+    setText(s_stripTime, edge ? "LEAVING" : "AT HOME");
     return;
   }
   const trip::Meter& tm = trip::meter();
@@ -1940,11 +1942,16 @@ void refreshLogger(uint32_t nowMs, bool) {
   char buf[40];
 
   // Health: the border. Details names the problem.
-  lv_palette_t health = !cardOk || !comms ? LV_PALETTE_RED : !lock ? LV_PALETTE_ORANGE : LV_PALETTE_GREEN;
+  // The same four states and colours as the status light (status_led.h).
+  statusled::Gps state = statusled::gpsFor(comms, cardOk, gpsrx::hasPosition(nowMs), lock);
+  lv_color_t health = state == statusled::Gps::Fault   ? kLampBad
+                      : state == statusled::Gps::NoFix ? kLampWait
+                      : state == statusled::Gps::Rough ? kLampRough
+                                                       : kLampOk;
   // On the two-angler Catches page the trip strip's line carries it instead.
   bool badges = s_scene && s_page == Page::Catches;
-  setBorder(s_loggerBox, badges ? kGround : palette(health));
-  refreshStrip(!cardOk || !comms ? kLampBad : !lock ? kLampWait : kLampOk,
+  setBorder(s_loggerBox, badges ? kGround : health);
+  refreshStrip(health,
                savestate::of(cardOk, comms, tracklog::lastPointMs(), nowMs), nowMs);
 
   // The HUD bar: the time, or "SD ERROR" in red while the card isn't working.

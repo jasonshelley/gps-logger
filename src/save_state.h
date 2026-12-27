@@ -26,10 +26,10 @@ inline State of(bool cardOk, bool gpsComms, uint32_t lastPointMs, uint32_t nowMs
 }
 
 // What the strip says in place of the trip's time and distance, or null while it's
-// saving. At home only a card fault shows: indoors there's often no fix.
-inline const char* stripText(State s, bool onTrip) {
+// saving. It shows at home too: with no position, nothing says it's still there
+// (2026-12-27: a drive with no fix would have said AT HOME all the way).
+inline const char* stripText(State s) {
   if (s == State::Card) return "NOT SAVING";
-  if (!onTrip) return nullptr;
   if (s == State::NoGps) return "NO GPS";
   if (s == State::NoFix) return "NO GPS FIX";
   return nullptr;
