@@ -10,7 +10,7 @@ The trip screen's **Send replay** button shares a link that plays the session in
 - **Map:** MapLibre on OpenFreeMap's vector tiles, with the page's own cartoon style (`MAP_STYLE`, chosen 2026-12-21): flat green land, bright blue water with a dark shoreline and a pale surf line, sand and woods, and no roads or buildings. The route draws itself in over a faint copy of the whole route. Drifts are solid and motoring is dashed. The boat's heading looks a few minutes ahead and behind on a drift (20 s when motoring) and eases toward that direction, so GPS wobble doesn't spin it.
 - **Catches:** a banner in the angler's colour, the count pops, and a ripple spreads on the water. Afterwards a soft glow stays where the boat was when the button was pressed. That's drift-level, not a pin, since the press isn't where the fish was hooked.
 - **Race chart:** a step line for each angler's count over the session, with the drifts shaded.
-- **Full-time card:** who won, the score on each drift, the hot drift, lead changes, and the Session Winner and Hot Spot awards ([game.md](game.md)).
+- **Full-time card:** who won, the score on each drift, the drift that paid best, lead changes, and the Session Winner and Hot Spot awards ([game.md](game.md)).
 
 ## Commentary, video and score card
 
@@ -22,7 +22,13 @@ Jason picked these on 2026-12-21, from a round of ideas for making the replay th
 
 ## Pace
 
-Pace is decided by speed. Speed is measured over about a minute either side of each point. Over 6 km/h counts as motoring. Slow runs of 3 minutes or more are drifts, and shorter ones count as motoring. A gap over 5 minutes (logger off) is skipped. The replay plays about 0.16 s per minute while drifting and 0.035 s per minute while motoring, and pauses 1.2 s on each catch. The pace is then scaled so the whole session plays in 25 to 60 seconds.
+One steady pace, drifting or motoring: 60× real time, so an hour on the water plays in a minute. Jason chose it on 2026-12-26 ("much slower … that builds tension"), in place of the fast-motoring pace from 2026-12-11. The TV review uses the same pace. A gap over 5 minutes (logger off) still skips by. Each fish holds at least 2 s, and longer while its line is spoken. A 3-hour session plays in about 3½ minutes, and a 5-hour one in about 5½. Making a video takes the same time, because it records in real time. 
+
+## Drifts
+
+A drift is a slow stretch (under 5 km/h, 3 minutes or more) between two motoring runs, on the water. Launching, docking and waiting at the ramp aren't drifts (Jason, 2026-12-26). It's the TV review's rule. This page doesn't know where the shoreline is, so it takes the place where the session starts and ends slowly as the ramp. On the five Bemm sessions the two find the same 41 drifts.
+
+**Drifts only**, on the full-time card, takes the motoring out (Jason, 2026-12-28: "A view with only drifts might be good. Take out the motoring sections."). Each drift is on the map with an arrow for the way it went, and a list says how long it was, how fast the boat went over the ground, and each angler's fish and fish an hour. The drift that **paid best** has two fish or more, and the most fish for its time with half an hour added, so one lucky fish on a short drift doesn't win. The anglers' fish are never added together.
 
 ## The link
 
