@@ -58,7 +58,10 @@ int main(int argc, char** argv) {
   shot("s1.ppm");                                       // on a trip, locked
   g.home = true; g.lock = false; shot("s2.ppm");        // at home, finding a fix
   g.home = false; g.lock = true; g.comms = false; shot("s3.ppm");  // GPS not answering
-  g.comms = true; g.c[0] = 0; g.c[1] = 104; g.dist = 650; g.tripS = 25 * 60; shot("s4.ppm");  // 0 and 104
+  g.comms = true; g.lock = false; shot("s7.ppm");       // on a trip, no fix
+  g.card = false; shot("s8.ppm");                        // the card isn't saving
+  g.card = g.lock = true;
+  g.c[0] = 0; g.c[1] = 104; g.dist = 650; g.tripS = 25 * 60; shot("s4.ppm");  // 0 and 104
   ui::showCatch(0, true, lv_tick_get()); shot("s5.ppm");  // the catch sign
   ui::nextPage(lv_tick_get()); shot("s6.ppm");           // next page keeps its border
   lv_mem_monitor_t m; lv_mem_monitor(&m);

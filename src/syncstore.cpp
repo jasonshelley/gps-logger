@@ -43,8 +43,9 @@ static uint32_t dayFromName(const char* name) {
   return d;
 }
 
-bool listSegments(std::vector<Segment>& out) {
+bool listSegments(std::vector<Segment>& out, uint32_t& unread) {
   out.clear();
+  unread = 0;
   if (!storage::mounted()) return false;
   for (uint8_t s = 0; s < datalog::kStreamCount; s++) {
     char dir[32];
@@ -57,14 +58,18 @@ bool listSegments(std::vector<Segment>& out) {
         out.push_back({s, 0, (uint32_t)size});
       }
     });
-    if (n < 0) continue;  // this stream has nothing yet
+    if (n < 0) {  // this stream has nothing yet, or its folder can't be read
+      if (SD.exists(dir)) unread++;
+      continue;
+    }
     for (const std::string& y : years) {
       char ydir[40];
       snprintf(ydir, sizeof(ydir), "%s/%s", dir, y.c_str());
-      storage::listEntries(ydir, [&](const char* name, size_t size, bool isDir) {
+      int m = storage::listEntries(ydir, [&](const char* name, size_t size, bool isDir) {
         uint32_t d = isDir ? 0 : dayFromName(name);
         if (d) out.push_back({s, d, (uint32_t)size});
       });
+      if (m < 0) unread++;
     }
   }
   std::sort(out.begin(), out.end(), [](const Segment& a, const Segment& b) {

@@ -270,6 +270,9 @@ class LoggerSession {
     }
   }
 
+  /// Files the logger couldn't read off its card in the sync that just finished.
+  int unreadFiles = 0;
+
   /// Asks for the next piece. Returns null when this phone has everything.
   Future<ReceivedPiece?> syncPiece({void Function(int received, int total)? onProgress}) async {
     Timer? watchdog;
@@ -289,6 +292,7 @@ class LoggerSession {
       final f = await first;
       if (f is ErrorEvent) _throwError(f);
       if (f is SyncDoneEvent) {
+        unreadFiles = f.unread;
         _dropWaiters();
         return null;
       }

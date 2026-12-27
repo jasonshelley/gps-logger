@@ -318,7 +318,11 @@ class SegmentEndEvent extends LoggerEvent {
 }
 
 class SyncDoneEvent extends LoggerEvent {
-  const SyncDoneEvent();
+  const SyncDoneEvent({this.unread = 0});
+
+  /// Files or folders on the card with data for this phone that the logger
+  /// couldn't read (0 from firmware that doesn't say).
+  final int unread;
 }
 
 class AckedEvent extends LoggerEvent {
@@ -559,7 +563,7 @@ LoggerEvent decodeEvent(Uint8List b) {
       need(14);
       return SegmentEndEvent(_stream(b[1]), u32(2), u32(6), u32(10));
     case Evt.syncDone:
-      return const SyncDoneEvent();
+      return SyncDoneEvent(unread: b.length > 1 ? b[1] : 0);
     case Evt.acked:
       need(10);
       return AckedEvent(_stream(b[1]), u32(2), u32(6));

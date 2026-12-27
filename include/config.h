@@ -126,6 +126,7 @@
 // Every fix the GPS sends (1 a second) is logged as it is, whatever its HDOP.
 // There's no log rule any more: noise is left to the rules that read the track.
 #define LOCK_TIMEOUT_MS           5000  // "has lock" = a good fix within this long
+#define NOT_SAVING_AFTER_MS       10000 // no point saved for this long: the trip strip says so (src/save_state.h)
 #define GPS_COMMS_TIMEOUT_MS      1000  // "comms OK" = a byte from the GPS within this long
 
 // Track points more than 15 minutes apart are in separate segments (the logger

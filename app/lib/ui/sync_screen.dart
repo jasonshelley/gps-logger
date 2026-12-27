@@ -48,7 +48,7 @@ class _SyncScreenState extends State<SyncScreen> {
 
   void _onChange() {
     if (_sync.phase != _lastPhase) {
-      if (_sync.phase == SyncPhase.done && _sync.summary.anythingNew) HapticFeedback.mediumImpact();
+      if (_sync.phase == SyncPhase.done && _sync.summary.anythingNew && _sync.summary.unreadFiles == 0) HapticFeedback.mediumImpact();
       _lastPhase = _sync.phase;
     }
   }
@@ -465,7 +465,12 @@ class _Done extends StatelessWidget {
     final s = sync.summary;
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
+    final unread = s.unreadFiles;
     final notes = <String>[
+      if (unread > 0)
+        'The logger couldn\'t read $unread ${unread == 1 ? 'file' : 'files'} on its SD card, so something may be '
+            'missing here. Turn the logger off and on, then sync again. If it keeps happening, check the card.',
+      if (s.anythingNew && s.newPoints == 0) 'No new GPS points came with this sync.',
       if (sync.anglers == AnglersOutcome.sent) 'The logger has your new anglers.',
       if (sync.anglers == AnglersOutcome.failed)
         'The anglers didn\'t reach the logger (${sync.anglersError}). They\'re kept for the next sync.',
@@ -489,11 +494,14 @@ class _Done extends StatelessWidget {
                 child: Text(n, textAlign: TextAlign.center, style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
               ),
           ]);
+    final visual = unread > 0
+        ? const _IconBubble(Icons.sync_problem_rounded, error: true)
+        : const _IconBubble(Icons.check_rounded);
     if (!s.anythingNew) {
       return _Centered(
-        visual: const _IconBubble(Icons.check_rounded),
-        title: 'All caught up',
-        body: 'This phone already has everything the logger has logged. You can put it back on Logging.',
+        visual: visual,
+        title: unread > 0 ? 'Some files couldn\'t be read' : 'All caught up',
+        body: unread > 0 ? '' : 'This phone already has everything the logger has logged. You can put it back on Logging.',
         bodyWidget: noteWidget,
         actions: [
           FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
@@ -504,8 +512,8 @@ class _Done extends StatelessWidget {
     final trips = s.tripIds.toList()..sort();
     final days = s.trackDays.where((d) => d != 0).length;
     return _Centered(
-      visual: const _IconBubble(Icons.check_rounded),
-      title: 'Synced',
+      visual: visual,
+      title: unread > 0 ? 'Synced, with files missing' : 'Synced',
       body: [
         Fmt.bytes(s.bytes),
         if (days > 0) '$days ${days == 1 ? 'day' : 'days'} of track',

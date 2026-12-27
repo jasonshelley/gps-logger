@@ -6,6 +6,7 @@
 #include "datalog.h"
 #include "gps.h"
 #include "storage.h"
+#include "track_logger.h"
 #include "trip_meter.h"
 #include "daypart.h"
 #include "game.h"
@@ -56,6 +57,7 @@ int latestCatchAwards(game::Award*, int) { return 0; }
 const Standing& standing() { static Standing s; return s; }
 }
 namespace storage { bool mounted() { return true; } }
+namespace tracklog { uint32_t lastPointMs() { return g.lock ? s_ms : 0; } }
 namespace trip {
 static Meter m; static Away aw;
 bool atHome() { return g.home; }

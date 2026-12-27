@@ -37,6 +37,9 @@ class SyncSummary {
   int powerReadings = 0;
   int badRows = 0;
 
+  /// Files on the card the logger couldn't read, so they're missing here.
+  int unreadFiles = 0;
+
   /// UTC days with new track points (YYYYMMDD).
   final Set<int> trackDays = {};
   final Set<int> tripIds = {};
@@ -278,7 +281,11 @@ class SyncController extends ChangeNotifier {
             notifyListeners();
           }
         });
-        if (piece == null) break; // SYNC_DONE
+        if (piece == null) {
+          // SYNC_DONE
+          summary.unreadFiles = session.unreadFiles;
+          break;
+        }
         if (_cancelled) break;
         current = describePiece(piece.stream, piece.day);
         // From here the piece is finished even if cancel() is called: saving

@@ -63,7 +63,7 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x8C` | SEGMENT | `stream:u8`, `day:u32`, `offset:u32`, `length:u32` |
 | `0x90` | DATA | `offset:u32` (position in the segment), then bytes |
 | `0x8D` | SEGMENT_END | `stream:u8`, `day:u32`, `end:u32`, `crc:u32` |
-| `0x8E` | SYNC_DONE | none: this phone has everything |
+| `0x8E` | SYNC_DONE | `unread:u8`: files or folders with data for this phone that the logger couldn't read off its card. 0 means this phone has everything. Firmware before 2026-12-27 sends no byte |
 | `0x8F` | ACKED | `stream:u8`, `day:u32`, `end:u32` |
 | `0x91` | FETCHED | `segments:u16` |
 | `0x92` | INFO | `card_mb:u32`, `free_mb:u32`, `boot:u32`, `buttons:u8`, then the firmware version (git commit, ASCII) |
@@ -150,7 +150,7 @@ sequenceDiagram
 - The phone sends ACK only after it has checked the CRC and **saved** the rows. The logger records the ACK only if it names the piece just sent and the CRC matches. Then the next SYNC moves on.
 - **Resumable.** If the link drops or the phone sends ABORT mid-piece, nothing is recorded: the next SYNC sends that piece again. At most one piece is lost.
 - A piece starting at offset 0 includes the file's header row. A piece is cut at 64 KB wherever that falls, so it can end, and the next one start, in the middle of a row. The phone keeps each day's bytes in order and reads rows only up to the last newline, then checks each row's `check` column ([data-format.md](data-format.md#the-check-column)).
-- SYNC_DONE means the phone has every byte that was on the card when the sync started. Rows logged since (power readings in Transfer mode) come next time.
+- SYNC_DONE with `unread` 0 means the phone has every byte that was on the card when the sync started. A file the logger can't open is skipped and counted in `unread`, and nothing is recorded for it, so the next sync tries it again. Rows logged since (power readings in Transfer mode) come next time.
 
 ## STATUS
 

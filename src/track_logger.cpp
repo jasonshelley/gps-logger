@@ -25,6 +25,7 @@ static_assert(MAX_HDOP == movemeter::kMaxHdop, "\"good fix\" and the movement ru
 static movemeter::Meter s_detector;
 static bool s_haveMove = false;
 static uint32_t s_lastMoveMs = 0;
+static uint32_t s_lastPointMs = 0;  // a track point last reached the card, 0 if none
 
 static bool s_clockLogged = false;
 static bool s_powerLogged = false;
@@ -160,7 +161,7 @@ void onLocation(const GoodFix& fix, uint32_t nowMs) {
   o.comma();
   char m[2] = {fix.mode ? fix.mode : 'N', 0};
   o.str(m);
-  datalog::append(datalog::Track, fix.utc, row);
+  if (datalog::append(datalog::Track, fix.utc, row)) s_lastPointMs = nowMs ? nowMs : 1;
 
   play::onTrackPoint(fix.utc, fix.speedValid ? fix.speedKmh : 0);  // drifts, for the game
   fence::Change change =
@@ -249,6 +250,8 @@ void logAnglers(uint32_t nowMs) {
   anglers::describe(detail, sizeof(detail));
   writeEvent(nowUtc(), nowMs, "anglers", -1, nullptr, -1, detail);
 }
+
+uint32_t lastPointMs() { return s_lastPointMs; }
 
 uint32_t lastMoveMs() { return s_haveMove ? s_lastMoveMs : 0; }
 

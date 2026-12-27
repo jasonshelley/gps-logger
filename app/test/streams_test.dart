@@ -178,6 +178,15 @@ void main() {
       expect(again.summary.anythingNew, isFalse);
     });
 
+    test('files the logger couldn\'t read are reported, not called up to date', () async {
+      final logger = aDay()..unread = 2;
+      final c = await sync(logger);
+      expect(c.phase, SyncPhase.done);
+      expect(c.summary.unreadFiles, 2);
+      expect((await sync(logger..unread = 0)).summary.unreadFiles, 0);
+      expect((await sync(logger..unread = null)).summary.unreadFiles, 0); // older firmware
+    });
+
     test('only new rows come next time, and a catch\'s id stays put', () async {
       final logger = aDay();
       await sync(logger);

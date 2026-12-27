@@ -107,6 +107,9 @@ class FakeLogger implements LoggerTransport {
   @override
   Future<void> get disconnected => _disconnected.future;
 
+  /// The count SYNC_DONE carries; null is older firmware, which sends none.
+  int? unread;
+
   void disconnect() {
     if (!_disconnected.isCompleted) _disconnected.complete();
   }
@@ -211,7 +214,7 @@ class FakeLogger implements LoggerTransport {
           _haveLast = true;
           return;
         }
-        _emit([Evt.syncDone]);
+        _emit([Evt.syncDone, ?unread]);
       case Cmd.ack:
         if (data.length < 14) return _error(9, 'short');
         if (_phone == null) return _error(12, 'no phone id');

@@ -188,6 +188,7 @@ void main() {
           ..undatedCatches = 2
           ..undoneCatches = 1
           ..badRows = 3
+          ..unreadFiles = 2
           ..trackDays.addAll([20261108, 20261110])
           ..tripIds.addAll([1, 2]);
         sync.show(p);

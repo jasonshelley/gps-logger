@@ -20,6 +20,7 @@
 #include "backgrounds.h"
 #include "daypart.h"
 #include "game.h"
+#include "save_state.h"
 #include "demo.h"
 
 // src/fonts: Fredoka Bold, the catch digits' font, everywhere (see src/fonts/README.md).
@@ -872,10 +873,19 @@ static void buildScenes(int cardW, int cardH) {
 static void formatDistance(double m, char* out, size_t len);
 
 // The trip strip and the GPS line: 'health' is the border's colour on other pages.
-static void refreshStrip(lv_color_t health, uint32_t nowMs) {
+// While nothing is being saved it says why, in that colour, instead of the time and distance.
+static void refreshStrip(lv_color_t health, savestate::State saving, uint32_t nowMs) {
   if (!s_scene) return;
   setBgColour(s_stripLine, health);
   bool onTrip = demo::on() || !trip::atHome();
+  if (const char* why = demo::on() ? nullptr : savestate::stripText(saving, onTrip)) {
+    lv_color_t c = saving == savestate::State::NoFix ? kLampWait : kLampBad;
+    setBgColour(s_stripLamp, c);
+    setTextColour(s_stripTime, c);
+    setText(s_stripTime, why);
+    setHidden(s_stripDist, true);
+    return;
+  }
   setBgColour(s_stripLamp, onTrip ? kLampOk : kLampOff);
   setHidden(s_stripDist, !onTrip);
   setTextColour(s_stripTime, onTrip ? kWhite : kLampOff);
@@ -1931,7 +1941,8 @@ void refreshLogger(uint32_t nowMs, bool) {
   // On the two-angler Catches page the trip strip's line carries it instead.
   bool badges = s_scene && s_page == Page::Catches;
   setBorder(s_loggerBox, badges ? kGround : palette(health));
-  refreshStrip(!cardOk || !comms ? kLampBad : !lock ? kLampWait : kLampOk, nowMs);
+  refreshStrip(!cardOk || !comms ? kLampBad : !lock ? kLampWait : kLampOk,
+               savestate::of(cardOk, comms, tracklog::lastPointMs(), nowMs), nowMs);
 
   // The HUD bar: the time, or "SD ERROR" in red while the card isn't working.
   if (demo::on()) {

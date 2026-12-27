@@ -131,6 +131,7 @@ static uint32_t s_restartAt = 0;  // millis() to restart into new firmware; 0 = 
 static std::vector<syncstore::Segment> s_segments;
 static size_t s_cursor = 0;
 static bool s_haveList = false;
+static uint32_t s_unread = 0;  // files and folders with data for this phone that couldn't be read
 
 // The piece being sent.
 static File s_file;
@@ -249,7 +250,7 @@ static int32_t bytesLeft() {
 
 static bool refreshList() {
   if (!storage::ensureMounted(millis())) return false;
-  if (!syncstore::listSegments(s_segments)) return false;
+  if (!syncstore::listSegments(s_segments, s_unread)) return false;
   s_cursor = 0;
   s_haveList = true;
   s_status.bytesLeft = syncstore::haveClient() ? bytesLeft() : -1;
@@ -326,6 +327,11 @@ static void handleSync() {
     }
     File f = SD.open(path, FILE_READ);
     if (!f) {
+      // Skipped, so the rest still comes, but the phone is told (SYNC_DONE).
+      if (seg.size > from) {
+        s_unread++;
+        Serial.printf("[ble] couldn't open %s\n", path);
+      }
       s_cursor++;
       continue;
     }
@@ -369,8 +375,8 @@ static void handleSync() {
   }
   s_haveList = false;  // a later SYNC looks again, for anything logged since
   s_status.bytesLeft = 0;
-  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Up to date");
-  uint8_t done[1] = {EVT_SYNC_DONE};
+  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), s_unread ? "Some files unreadable" : "Up to date");
+  uint8_t done[2] = {EVT_SYNC_DONE, (uint8_t)(s_unread < 255 ? s_unread : 255)};
   sendEvent(done, sizeof(done));
 }
 

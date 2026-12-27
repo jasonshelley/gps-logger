@@ -28,8 +28,9 @@ struct Segment {
 };
 
 // Lists every segment on the card, undated first, then by day, then by stream.
-// False if the card couldn't be read.
-bool listSegments(std::vector<Segment>& out);
+// False if the card couldn't be read. 'unread' counts folders that are there but
+// couldn't be listed.
+bool listSegments(std::vector<Segment>& out, uint32_t& unread);
 
 // The card path of a segment.
 bool segmentPath(uint8_t stream, uint32_t day, char* out, size_t cap);

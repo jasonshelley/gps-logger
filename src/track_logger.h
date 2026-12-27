@@ -40,6 +40,9 @@ void logAnglers(uint32_t nowMs);
 // millis() when the movement rule last confirmed a move; 0 if none since boot.
 uint32_t lastMoveMs();
 
+// millis() when a track point last reached the card; 0 if none since boot.
+uint32_t lastPointMs();
+
 // Logs any other event, e.g. the migration's summary. 'detail' may not hold commas.
 void logEvent(const char* type, const char* detail, uint32_t nowMs);
 // A "home" event with the home geofence now set ("lat lon radius_m", or "none").
