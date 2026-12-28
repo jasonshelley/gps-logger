@@ -114,8 +114,8 @@ h1{font:700 60px/1 Fredoka,sans-serif;margin:0}
 .ses .sc b{flex:1;font:700 68px/1.25 Fredoka,sans-serif;text-align:center;border-radius:16px;color:var(--mute)}
 .ses .sc b.b0,.ses .sc b.b1{color:#fff}
 .tot{display:flex;justify-content:center;height:52px}.tot .s:first-child{margin-left:0}
-.line{animation:draw 3.2s linear both;stroke-dasharray:1;stroke-dashoffset:0}
-@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.in{animation:in .4s both}
+@keyframes in{from{opacity:0}}
 svg text{font-family:Fredoka,sans-serif}
 .aw{display:flex;align-items:center;height:130px;border-top:2px solid rgba(248,250,252,.14)}
 .aw svg{width:98px;height:98px;margin-right:22px;flex:none}
@@ -126,6 +126,7 @@ svg text{font-family:Fredoka,sans-serif}
 #ban{position:absolute;left:0;right:0;top:300px;text-align:center;pointer-events:none}
 #ban span{display:inline-block;font:700 84px/1 Fredoka,sans-serif;color:#fff;border:8px solid var(--gold);border-radius:34px;padding:22px 56px 28px;animation:ban 2.4s both}
 @keyframes ban{0%{opacity:0;transform:scale(.4)}12%{opacity:1;transform:scale(1.08)}18%,82%{opacity:1;transform:none}100%{opacity:0;transform:scale(.95)}}
+#ban .hi{position:absolute;left:0;top:20px}/* beside the drift the camera has closed in on */
 #ban .vs{background:rgba(20,25,29,.92);animation-duration:3s}#ban .vs i{font-style:normal;border-radius:22px;padding:4px 30px 12px}
 /* a photo, when the boat reaches the time it was taken */
 #pic{position:absolute;left:0;top:0}
@@ -210,6 +211,7 @@ function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
   slow=slow.filter(p=>fish(p)||P.slice(p[0],p[1]+1).some(q=>dist(q,P[p[0]])>=30)&&!ends.some(q=>near(p,q)));
   const a=slow[0],b=slow[slow.length-1];if(slow.length>1&&near(a,b)&&!fish(a)&&!fish(b)&&dist(P[a[1]],P[b[0]])<SAME_PLACE_M)slow=slow.slice(1,-1)}
  slow.forEach(([a,b])=>D.push({n:D.length,s:i,i0:a,i1:b,t0:P[a].t,t1:P[b].t,a:[P[a].x,P[a].y],b:[P[b].x,P[b].y],sc:[0,0]}));
+ D.forEach(d=>{for(let k=d.i0+1;k<=d.i1;k++)P[k].on=1});
  // a fish counts for the drift it was caught on, or just before or after it. Caught anywhere else it still counts in the score.
  let ct=0;for(let q=0;q+1<s.catches.length;q+=2){ct+=s.catches[q+1];const c={w:s.catches[q],t:m0+ct/60,s:i,d:-1,i:0};
   const p=along(P,c.t);c.i=p.i;c.x=p.x;c.y=p.y;let bd=PRESS_MIN;D.forEach((d,z)=>{const g=c.t<d.t0?d.t0-c.t:c.t>d.t1?c.t-d.t1:0;if(g<=bd){bd=g;c.d=z}});
@@ -226,9 +228,22 @@ function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
 // by the time it was taken, never by its own location, which can be far out.
 function shots(l,m0,t1){const F=[];l.forEach(([sec,url])=>{const at=m0+sec/60,f=F[F.length-1];if(f&&at-f.at<=1.5)f.l.push({at,url});else F.push({at,t:Math.max(m0,Math.min(t1,at)),l:[{at,url}]})});
  F.forEach(f=>{const n=f.l.length;if(n>4)f.l=[0,1,2,3].map(k=>f.l[Math.round(k*(n-1)/3)])});return F}
+// Drifts are drawn as lines, and everything else, motoring and docking, as dots (Jason, 2026-12-28). A dot is a step
+// from the last one in a straight line, so a boat sitting still doesn't pile them up. The step is a power of two, so
+// that dots stay where they are when the camera moves in and out, with more or fewer between them.
+const DOT_PX=32,stepAt=k=>Math.pow(2,Math.round(Math.log2(DOT_PX/k)));
+const dotted=new WeakMap();
+function dots(P,step){let m=dotted.get(P);if(!m)dotted.set(P,m=new Map());if(m.has(step))return m.get(step);const l=[];let q=null;
+ for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i];if(b.m==='g'||b.on){q=null;continue}if(!q)q=a;
+  for(let u=0;;){// the next place on the way from a to b that is a step from the last dot
+   const dx=b.x-a.x,dy=b.y-a.y,ex=a.x-q.x,ey=a.y-q.y,A2=dx*dx+dy*dy,B2=ex*dx+ey*dy,z=B2*B2-A2*(ex*ex+ey*ey-step*step);if(!A2||z<0)break;
+   const v=(-B2+Math.sqrt(z))/A2;if(v<=u||v>1)break;u=v;l.push(q={i,t:a.t+(b.t-a.t)*v,x:a.x+dx*v,y:a.y+dy*v,v:b.v})}}
+ m.set(step,l);return l}
+// a line too short to see, with round ends (Chrome leaves out a path of no size at all)
+const dotPath=l=>l.map(p=>`M${p.x.toFixed(2)},${p.y.toFixed(2)}h.01`).join('');
 // where the boat was at a time (minutes), between the two points either side
 function along(P,t){if(!P.length)return{i:0,x:0,y:0};let lo=0,hi=P.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(P[m].t<=t)lo=m;else hi=m-1}
- const a=P[lo],b=P[Math.min(P.length-1,lo+1)],u=b.t>a.t&&!b.cut?Math.max(0,Math.min(1,(t-a.t)/(b.t-a.t))):0;return{i:lo,x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,m:b.m}}
+ const a=P[lo],b=P[Math.min(P.length-1,lo+1)],u=b.t>a.t&&!b.cut?Math.max(0,Math.min(1,(t-a.t)/(b.t-a.t))):0;return{i:lo,x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,m:b.m,on:b.on}}
 const S=DATA?DATA.sessions.map(build):[];
 // How each drift went: how long, how fast the boat went over the ground and which way (degrees from north). Taken two
 // minutes at a time, so GPS wobble doesn't add to the speed.
@@ -303,7 +318,7 @@ const TILE_STYLE={version:8,sources:{omt:{type:'vector',url:'https://tiles.openf
  {id:'outline',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#1B4F72','line-width':['interpolate',['linear'],['zoom'],8,1,14,3]}},
  {id:'river',type:'line',source:'omt','source-layer':'waterway',paint:{'line-color':'#3FB6E8','line-width':['interpolate',['linear'],['zoom'],8,1,14,4]}}]};
 // put the map rectangle b=[x0,y0,x1,y1] in the middle of the screen rectangle s, gliding there from the last view
-function aim(b,s){const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1]));cam={k,x:(s[0]+s[2])/2-(b[0]+b[2])/2*k,y:(s[1]+s[3])/2-(b[1]+b[3])/2*k};cancelAnimationFrame(camRaf);camStep=null;
+function aim(b,s,ms=1000){const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1]));cam={k,x:(s[0]+s[2])/2-(b[0]+b[2])/2*k,y:(s[1]+s[3])/2-(b[1]+b[3])/2*k};cancelAnimationFrame(camRaf);camStep=null;
  $('cam').setAttribute('transform',`translate(${cam.x},${cam.y}) scale(${k})`);
  if(!view||calm){view={...cam};still();paint();return}
  // the middle of the screen moves in a straight line on the map while the scale eases
@@ -314,7 +329,7 @@ function aim(b,s){const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1
  const g=world.ground,[wide,old]=land;let next=land[2],n=0;
  if(g){const B=[1/0,1/0,-1/0,-1/0];for(let i=0;i<=10;i++){const v=at(i/10),x0=(pane.x-v.x)/v.k,y0=(pane.y-v.y)/v.k;B[0]=Math.min(B[0],x0);B[1]=Math.min(B[1],y0);B[2]=Math.max(B[2],x0+pane.w/v.k);B[3]=Math.max(B[3],y0+pane.h/v.k)}
   const u=Math.min(pane.w/(B[2]-B[0]),pane.h/(B[3]-B[1]));drawLand(wide,{k:u,x:pane.x+pane.w/2-(B[0]+B[2])/2*u,y:pane.y+pane.h/2-(B[1]+B[3])/2*u});show1(wide,1);show1(next,0)}
- const go=ts=>{if(!t0)t0=ts;const f=camF=Math.min(1,(ts-t0)/1000);view=at(f);
+ const go=ts=>{if(!t0)t0=ts;const f=camF=Math.min(1,(ts-t0)/ms);view=at(f);
   if(g){if(++n===4||(f===1&&n<4))drawLand(next,to);show1(old,Math.max(0,1-f/.4));if(n>=4||f===1)show1(next,Math.max(0,Math.min(1,(f-.55)/.35)));
    if(f===1){show1(wide,0);land[1]=next;land[2]=old}}
   paint();if(f===1){camStep=null;return}};
@@ -323,7 +338,7 @@ function aim(b,s){const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1
 const px=n=>n/cam.k;                                        // a size on screen, in map units
 function box(r){const all=r.list.reduce((a,s)=>a.concat(s.P),[]),P=all.length?all:[{x:0,y:0}],lo=k=>P.reduce((m,p)=>Math.min(m,p[k]),1/0),hi=k=>P.reduce((m,p)=>Math.max(m,p[k]),-1/0);return grow([lo('x'),lo('y'),hi('x'),hi('y')],150,120)}
 // at least w by h units, with a little room around
-function grow(b,w,h){const dx=Math.max(25,(w-b[2]+b[0])/2),dy=Math.max(25,(h-b[3]+b[1])/2);return[b[0]-dx,b[1]-dy,b[2]+dx,b[3]+dy]}
+function grow(b,w,h,edge=25){const dx=Math.max(edge,(w-b[2]+b[0])/2),dy=Math.max(edge,(h-b[3]+b[1])/2);return[b[0]-dx,b[1]-dy,b[2]+dx,b[3]+dy]}
 // a path through the points, lifted where the logger was off
 const line=a=>a.map((p,i)=>(i&&p.m!=='g'?'L':'M')+p.x.toFixed(1)+','+p.y.toFixed(1)).join('');
 const AREA={hero:[430,250,1490,900],right:[70,150,900,960],wide:[90,150,1300,960],paid:[90,330,770,900],low:[96,150,1824,610]};
@@ -332,18 +347,21 @@ const popAt=(x,y,d)=>`class="pop" style="animation-delay:${d.toFixed(2)}s;transf
 const START=s=>s.P.length?rampAt(s.P[0]):'';
 const rampAt=RAMP=>`<circle cx="${RAMP.x}" cy="${RAMP.y}" r="${px(11)}" fill="#fff" stroke="#14191D" stroke-width="${px(5)}"/>`;
 // o: route (draw the motoring lines), glow, dots, nums (list of drifts to number), only (one session lit), dur (seconds to draw in)
-// the drifts alone, without the runs between them
+// the map round some drifts, and those drifts drawn with an arrow each
 const boxD=ds=>box({list:ds.map(d=>({P:S[d.s].P.slice(d.i0,d.i1+1)}))});
 function drifts(ds,o){const best=bestDrift(ds),a=px(1);marks({list:[]},{nums:ds,rank:o.rank,numAt:.3});
- $('lay').insertAdjacentHTML('afterbegin',ds.map((d,i)=>{const w=top(d.sc),n=d.sc[0]+d.sc[1],p=line(thin(S[d.s].P.slice(d.i0,d.i1+1))),c=n?w<0?'#53656E':PAINT[w]:'#1B6E99';
+ $('lay').insertAdjacentHTML('afterbegin',[...new Set(ds.map(d=>d.s))].map(i=>dotsIn(S[i].P,o.rank?.45:.85,-1)).join('')+ds.map((d,i)=>{const w=top(d.sc),n=d.sc[0]+d.sc[1],p=line(thin(S[d.s].P.slice(d.i0,d.i1+1))),c=n?w<0?'#53656E':PAINT[w]:'#1B6E99';
   return`<g ${popAt(d.b[0],d.b[1],.3+i*.3)}>${[[d===best?30:n?22:14,d===best?'#FFD04A':'#fff'],[n?14:7,c]].map(([z,k])=>`<path d="${p}" fill="none" stroke="${k}" stroke-width="${z*a}" stroke-linecap="round" stroke-linejoin="round"/>`).join('')}${d.dir===null?'':`<path d="M0,-34L20,4H-20Z" fill="${c}" stroke="${d===best?'#FFD04A':'#fff'}" stroke-width="5" stroke-linejoin="round" transform="translate(${d.b[0]},${d.b[1]}) scale(${a}) rotate(${Math.round(d.dir)})"/>`}</g>`}).join('')
   +ds.map((d,i)=>S[d.s].C.filter(c=>c.d===d.n).map(c=>`<g ${popAt(c.x,c.y,.5+i*.3)}><circle cx="${c.x}" cy="${c.y}" r="${11*a}" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="${4*a}"/></g>`).join('')).join(''))}
+// the motoring as white dots, coming in along the way when it takes d seconds from t0
+function dotsIn(P,op,t0,d){const l=dots(P,stepAt(cam.k)),n=t0<0?1:24,by=Array.from({length:n},()=>[]);l.forEach(p=>by[Math.min(n-1,Math.floor(p.i/P.length*n))].push(p));
+ return`<g opacity="${op}" fill="none" stroke="#fff" stroke-width="${px(8)}" stroke-linecap="round">${by.map((q,i)=>q.length?`<path d="${dotPath(q)}" ${n>1?`class="in" style="animation-delay:${(t0+i/n*d).toFixed(2)}s"`:''}/>`:'').join('')}</g>`}
 // a track with the points left out that wouldn't show, so that a long day stays quick to draw
 function thin(a){const d=px(1.5);let q=null;return a.filter((p,i)=>{if(!q||i===a.length-1||p.m==='g'||Math.hypot(p.x-q.x,p.y-q.y)>=d){q=p;return true}return false})}
 function marks(r,o){const all=r.list.reduce((a,s)=>a+s.P.length,0);let k=0;const dur=o.dur===undefined?5:o.dur,times=o.times;let ci=0;
  let under='',mid='',overl='';
  r.list.forEach(s=>{const t0=k/all*dur,d=s.P.length/all*dur;k+=s.P.length;const at=i=>t0+i/s.P.length*d,off=o.only!==undefined&&o.only!==s.i;const op=off?.12:1;
-  if(o.route)under+=`<path d="${line(thin(s.P))}" fill="none" stroke="#fff" stroke-width="${px(o.route)}" opacity="${off?.1:.8}" stroke-linejoin="round" ${dur?`pathLength="1" class="line" style="animation-duration:${d}s;animation-delay:${t0}s"`:''}/>`;
+  if(o.route)under+=dotsIn(s.P,off?.1:.85,dur?t0:-1,d);
   s.D.forEach((q,i)=>{const w=top(q.sc),n=q.sc[0]+q.sc[1],seg=thin(s.P.slice(q.i0,q.i1+1));if(o.nodrift)return;
    mid+=`<g opacity="${op}"><g ${popAt(q.b[0],q.b[1],at(q.i1))}><path d="${line(seg)}" fill="none" stroke="#fff" stroke-width="${px(n?22:0)}" stroke-linecap="round" stroke-linejoin="round"/><path d="${line(seg)}" fill="none" stroke="${n?w<0?'#53656E':PAINT[w]:'#fff'}" stroke-width="${px(n?14:6)}" stroke-linecap="round" stroke-linejoin="round"/></g></g>`});
   if(o.dots)s.C.forEach(c=>{const d2=times?times(ci++):at(c.i);mid+=`<g opacity="${op}"><g ${popAt(c.x,c.y,d2)}><circle cx="${c.x}" cy="${c.y}" r="${px(34)}" fill="${PAINT[c.w]}" opacity=".3"/><circle cx="${c.x}" cy="${c.y}" r="${px(11)}" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="${px(4)}"/></g></g>`})});
@@ -401,10 +419,15 @@ function whole(list){const id=list.map(s=>s.i).join();if(wholes[id])return whole
   s.P.filter(p=>p.t<=s.t1).forEach((p,k)=>w.P.push({...p,...(still&&Math.hypot(p.x-still[0],p.y-still[1])*UNIT_M<60?{x:still[0],y:still[1],v:0}:{}),t:p.t+o,m:k||!w.P.length?p.m:'g',cut:!k}));
   s.C.forEach(c=>w.C.push({...c,t:c.t+o}));s.F.forEach(f=>w.F.push({...f,t:f.t+o,l:f.l.slice(0,1)}));w.heads.push({t:w.t1,s,o});w.t1+=s.t1-s.t0;w.D.push({t0:s.t0+o,t1:w.t1,name:s.when});w.sc=add(w.sc,s.sc)});
  w.x=Math.max(WHOLE_X,(w.t1-offMins(w))*60/WHOLE_MAX_S);return wholes[id]=w}
-// What the camera looks at, and from when: each drift of six minutes or more close up, and each run between them whole.
-function views(s){const P=s.P;if(!P.length)return[];if(s.heads)return[{t:0,b:box({list:s.list})}];const cut=[];let t=s.t0;s.D.filter(d=>d.t1-d.t0>=6).forEach(d=>{if(d.t0-t>=4)cut.push([t,d.t0]);cut.push([d.t0-t>=4?d.t0:t,d.t1]);t=d.t1});
- if(s.t1-t>=4||!cut.length)cut.push([t,s.t1]);
- return cut.map(([a,z])=>{const p=P.filter(p=>p.t>=a-1&&p.t<=z+1),q=p.length?p:[along(P,a)],lo=k=>q.reduce((m,v)=>Math.min(m,v[k]),1/0),hi=k=>q.reduce((m,v)=>Math.max(m,v[k]),-1/0);return{t:a,b:grow([lo('x'),lo('y'),hi('x'),hi('y')],300,80)}})}
+// What the camera looks at, and from when: close in on each drift, and out for the motoring, to see the run and the next
+// drift whole. A view stays at least VIEW_S on screen, so a hop between two drifts slides straight across instead.
+const VIEW_S=4;
+function views(s){const P=s.P;if(!P.length)return[];const x=s.x||DRIVE_X,min=VIEW_S*x/60,D=[];
+ for(let i=1;i<P.length;i++)if(P[i].on){let j=i;while(j+1<P.length&&P[j+1].on&&P[j+1].m!=='g')j++;D.push([P[i-1].t,P[j].t]);i=j}
+ const cut=[];let t=s.t0;D.forEach(([a,z])=>{if(z-a<min)return;if(a-t>=min||!cut.length&&a>t)cut.push([t,a,z]);cut.push([a,z]);t=z});
+ if(s.t1-t>=min||!cut.length)cut.push([t,s.t1,s.t1]);
+ return cut.map(([a,z,to])=>{const p=P.filter(p=>p.t>=a&&p.t<=(to||z)),q=p.length?p:[along(P,a)],lo=k=>q.reduce((m,v)=>Math.min(m,v[k]),1/0),hi=k=>q.reduce((m,v)=>Math.max(m,v[k]),-1/0),b=[lo('x'),lo('y'),hi('x'),hi('y')];
+  return{t:a,b:to===undefined?grow(b,40,40,13):grow(b,300,80)}})}
 // The trace is coloured by the boat's speed, with the app's own colours (speedRamp in app/lib/ui/theme.dart), in steps.
 const SPEEDS=[[0,"#6366F1"],[5,"#0EA5E9"],[14,"#22D3EE"],[24,"#A3E635"],[35,"#FDE047"]];
 const speedStep=v=>Math.round(Math.min(SPEEDS[SPEEDS.length-1][0],v)/2)*2;
@@ -413,9 +436,13 @@ function speedColour(v){let i=1;while(i<SPEEDS.length-1&&SPEEDS[i][0]<v)i++;cons
 // Points i0 to i1 as path data: all of it, and a [speed, path] for each stretch at the same speed. Points closer
 // together than d are passed over.
 function trace(P,i0,i1,d){const at=p=>p.x.toFixed(2)+','+p.y.toFixed(2);let all='',run=null,c=null,q=P[i0];const runs=[];
- for(let i=i0+1;i<=i1;i++){const p=P[i];if(p.m==='g'){q=p;run=null;continue}if(i<i1&&P[i+1].m!=='g'&&Math.hypot(p.x-q.x,p.y-q.y)<d)continue;
+ for(let i=i0+1;i<=i1;i++){const p=P[i];if(p.m==='g'||!p.on){q=p;run=null;continue}if(i<i1&&P[i+1].on&&P[i+1].m!=='g'&&Math.hypot(p.x-q.x,p.y-q.y)<d)continue;
   const s=speedStep(p.v||0);if(!run||s!==c){if(!run)all+='M'+at(q);runs.push(run=[c=s,'M'+at(q)])}const l='L'+at(p);run[1]+=l;all+=l;q=p}
  return{all,runs}}
+// The dots after point i0 up to point i1 (and up to time t): the same, for dots.
+function dotTrace(P,i0,i1,step,t){const l=dots(P,step).filter(p=>p.i>i0&&p.i<=i1&&(t===undefined||p.t<=t)),by=new Map();l.forEach(p=>{const s=speedStep(p.v||0);if(!by.has(s))by.set(s,[]);by.get(s).push(p)});
+ return{all:dotPath(l),runs:[...by].map(([s,l])=>[s,dotPath(l)])}}
+const both=(a,b)=>({all:a.all+b.all,runs:a.runs.concat(b.runs)});
 // Hotspots: fish within 200 m of each other make one patch, which grows with each fish. How bright it glows goes by the
 // time fished there: q.T is [time, minutes fished within 200 m so far].
 function hotspots(C,P){const H=[],R=200/UNIT_M;C.forEach(c=>{let b=null,bd=R;H.forEach(q=>{const d=Math.hypot(q.x-c.x,q.y-c.y);if(d<bd){bd=d;b=q}});if(!b)H.push(b={x:c.x,y:c.y,n:0});b.x+=(c.x-b.x)/++b.n;b.y+=(c.y-b.y)/b.n;c.hot=b});
@@ -462,15 +489,15 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  if(P.length)['boat','tail'].forEach(i=>$(i).classList.add('on'));$('ends').style.transform=`translate(${(1728-1684)/2}px,4px) scale(${308/RH})`;
  // The trace so far is a picture. The last bit of it, up to the boat, is a small picture of its own drawn each frame,
  // and joins the big one every few seconds. When the camera moves, the old picture slides and the new one fades in.
- let first=0,dark=false,fresh=true,step=null,nextTo=-1;const drawn=[0,0];
+ let first=0,until=P.length-1,dark=false,fresh=true,step=null,nextTo=-1;const drawn=[0,0];
  const edge=()=>dark?'#F8FAFC':'#14191D',cols=T=>T.runs.map(([v,d])=>`<path d="${d}" stroke="${speedColour(v)}"/>`).join('');
- const whole1=(j,v,i)=>{const c=trails[j],k=v.k,d=.8/k,ink=T=>`<g stroke="${edge()}" stroke-width="${12/k}"><path d="${T.all}"/></g><g stroke-width="${7/k}">${cols(T)}</g>`,g=c.firstChild;aimAt(c,v);drawn[j]=i;
+ const whole1=(j,v,i)=>{const c=trails[j],k=v.k,d=.8/k,st=stepAt(k),TR=(i0,i1)=>both(trace(P,i0,i1,d),dotTrace(P,i0,i1,st)),ink=T=>`<g stroke="${edge()}" stroke-width="${14/k}"><path d="${T.all}"/></g><g stroke-width="${9/k}">${cols(T)}</g>`,g=c.firstChild;aimAt(c,v);drawn[j]=i;c.step=st;
   g.setAttribute('fill','none');g.setAttribute('stroke-linecap','round');g.setAttribute('stroke-linejoin','round');
-  g.innerHTML=`<path d="${trace(P,0,P.length-1,d).all}" stroke="${dark?'#CFE3EE':'#1B4F72'}" stroke-width="${4/k}" opacity="${dark?.3:.22}"/>${first>0?`<g opacity=".35">${ink(trace(P,0,first-1,d))}</g>`:''}${ink(trace(P,first,i,d))}`};
+  g.innerHTML=`<path d="${TR(first,until).all}" stroke="${dark?'#CFE3EE':'#1B4F72'}" stroke-width="${4/k}" opacity="${dark?.3:.22}"/>${first>0?`<g opacity=".35">${ink(TR(0,first-1))}</g>`:''}${ink(TR(first,i))}`};
  // the points since the last time join the big picture
- const join=i=>{const c=trails[0],T=trace(P,drawn[0],i,.8/c.v.k),g=c.firstChild.lastChild;if(T.all){g.insertAdjacentHTML('beforeend',cols(T));g.previousSibling.insertAdjacentHTML('beforeend',`<path d="${T.all}"/>`)}drawn[0]=i};
+ const join=i=>{const c=trails[0],T=both(trace(P,drawn[0],i,.8/c.v.k),dotTrace(P,drawn[0],i,c.step)),g=c.firstChild.lastChild;if(T.all){g.insertAdjacentHTML('beforeend',cols(T));g.previousSibling.insertAdjacentHTML('beforeend',`<path d="${T.all}"/>`)}drawn[0]=i};
  const trail=(b,X,Y)=>{
-  if(camStep){if(step!==camStep){step=camStep;nextTo=-1;show1(trails[1],0)}if(nextTo<0&&(camF>.15||fresh)){whole1(1,cam,b.i);nextTo=b.i;fresh=false}const u=Math.max(0,Math.min(1,(camF-.35)/.3));show1(trails[0],1-u);show1(trails[1],nextTo<0?0:u)}
+  if(camStep){if(step!==camStep){if(!step&&!fresh&&trails[0].v)join(b.i);step=camStep;nextTo=-1;show1(trails[1],0)}if(nextTo<0&&(camF>.15||fresh)){whole1(1,cam,b.i);nextTo=b.i;fresh=false}const u=Math.max(0,Math.min(1,(camF-.35)/.3));show1(trails[0],1-u);show1(trails[1],nextTo<0?0:u)}
   else{if(step){step=null;if(nextTo>=0){trails.reverse();drawn.reverse()}else fresh=true}
    if(fresh||!trails[0].v||trails[0].v.k!==view.k||trails[0].v.x!==view.x||trails[0].v.y!==view.y){whole1(0,view,b.i);fresh=false}
    else{const p=P[drawn[0]];if(b.i-drawn[0]>80||Math.hypot(p.x-b.x,p.y-b.y)*view.k>190)join(b.i)}
@@ -478,8 +505,8 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
   trails.forEach(c=>{if(c.v&&c.classList.contains('on'))css(c,'transform',slide(c.v,view)+pane.up)});
   // the last bit, on a small canvas that goes along with the boat
   const c=$('tail'),g=c.getContext('2d'),q=pane.q,k=view.k,x=Math.round(X),y=Math.round(Y);g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);css(c,'transform',`translate(${x}px,${y}px)`);
-  g.setTransform(q*k,0,0,q*k,q*(view.x-x+240),q*(view.y-y+240));g.lineJoin='round';const i0=Math.max(first,camStep&&nextTo>=0&&camF>.65?drawn[1]:drawn[0]),Q=P.slice(i0,b.i+1);if(b.m!=='g')Q.push({...b,m:'d',v:(P[b.i+1]||P[b.i]||{}).v});
-  const T=trace(Q,0,Q.length-1,0);g.lineCap='butt';g.lineWidth=12/k;g.strokeStyle=edge();g.stroke(new Path2D(T.all));g.lineCap='round';g.lineWidth=7/k;T.runs.forEach(([v,r])=>{g.strokeStyle=speedColour(v);g.stroke(new Path2D(r))})};
+  g.setTransform(q*k,0,0,q*k,q*(view.x-x+240),q*(view.y-y+240));g.lineJoin='round';const i0=Math.max(first,camStep&&nextTo>=0&&camF>.65?drawn[1]:drawn[0]),Q=P.slice(i0,b.i+1);if(b.on)Q.push({...b,m:'d',v:(P[b.i+1]||P[b.i]||{}).v});
+  const T=both(trace(Q,0,Q.length-1,0),dotTrace(P,i0,b.i+1,trails[camStep&&nextTo>=0&&camF>.65?1:0].step,now));g.lineCap='round';g.lineWidth=14/k;g.strokeStyle=edge();g.stroke(new Path2D(T.all));g.lineCap='round';g.lineWidth=9/k;T.runs.forEach(([v,r])=>{g.strokeStyle=speedColour(v);g.stroke(new Path2D(r))})};
  // Hotspots, fish and photo marks: each a small picture that keeps its size while the camera moves in and out.
  const pins=[];let pv=null;const pin=(x,y,e)=>{const d=document.createElement('div');d.append(e);$('spots').append(d);pins.push([d,x,y]);pv=null};
  const drawing=h=>{const d=document.createElement('div');d.innerHTML=`<svg class="pop" viewBox="-40 -70 80 110">${h}</svg>`;return d.firstChild};
@@ -497,10 +524,10 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  // a fresh fish makes its patch bigger and hotter; no number on it, as fish are never added up across the boat
  const heat=q=>{q.now++;q.e.style.transform=`scale(${Math.min(1.7,.35+.3*Math.sqrt(q.now))})`;q.e.style.opacity=1};
  // the next session of the trip: its name and the score so far, while the last one's trace fades back
- const title=({t,s:n,o})=>{hd=null;from=t;to=t+n.t1-n.t0;at=x=>n.name.slice(0,3)+' '+clock(x-o);ms=x=>(DATA.sessions[n.i].start+(x-o-n.t0)*60)*1000;first=Math.max(0,P.findIndex(p=>p.cut&&p.t>=t-1e-9&&p.t<=to));fresh=true;
+ const title=({t,s:n,o})=>{hd=null;from=t;to=t+n.t1-n.t0;at=x=>n.name.slice(0,3)+' '+clock(x-o);ms=x=>(DATA.sessions[n.i].start+(x-o-n.t0)*60)*1000;until=P.length-1;first=Math.max(0,P.findIndex(p=>p.cut&&p.t>=t-1e-9&&p.t<=to));while(until>first&&P[until].t>to)until--;fresh=true;
   if(!calm)$('ban').innerHTML=`<span class="vs">${n.name} ${n.part.toLowerCase()} <i class="b0">${sc[0]}</i><i class="b1">${sc[1]}</i></span>`};
  const hit=c=>{sc[c.w]++;heat(c.hot);got[c.w].push(c.t);steps(c.w);pin(c.x,c.y,drawing(`<circle r="12" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="4"/>`));
-  if(!calm){$('ban').innerHTML=`<span class="b${c.w}">${esc(A[c.w])}! ${sc[0]}–${sc[1]}</span>`;whistle()}};
+  if(!calm){$('ban').innerHTML=`<span class="b${c.w} hi" ${fit(A[c.w],10,84)}>${esc(A[c.w])}! ${sc[0]}–${sc[1]}</span>`;whistle()}};
  const flag=f=>{const b=along(P,f.t);pin(b.x,b.y,drawing(`<g transform="translate(0,-34)"><rect x="-27" y="-24" width="54" height="46" rx="12" fill="#F8F1D4" stroke="#14191D" stroke-width="4"/>${CAMERA}</g>`))};
  // a photo, growing out of the boat
  const photo=p=>{const b=along(P,now),e=$('pic');if(p.bad||!p.img||!p.img.naturalWidth){e.innerHTML='';return false}const w=p.img.naturalWidth,h=p.img.naturalHeight,k=Math.min(1240/w,740/h),W=Math.round(w*k),H=Math.round(h*k),x=864-W/2,y=510-H/2;
@@ -509,7 +536,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  const draw=dt=>{const b=along(P,now);
   // face where the boat is generally heading (minutes on a drift, seconds under way), so GPS wobble doesn't spin it
   const w=b.m==='d'?3:.35,p0=along(P,Math.max(from,now-w)),p1=along(P,Math.min(to,now+w)),far=Math.hypot(p1.x-p0.x,p1.y-p0.y);if(far>1.5||hd===null){const h=Math.atan2(p1.y-p0.y,p1.x-p0.x);if(hd===null)hd=h;else{const e=Math.atan2(Math.sin(h-hd),Math.cos(h-hd));hd+=e*Math.min(1,dt*4)}}
-  if(vi+1<V.length&&V[vi+1].t<=now){while(vi+1<V.length&&V[vi+1].t<=now)vi++;aim(V[vi].b,AREA.low)}
+  if(vi+1<V.length&&V[vi+1].t<=now){while(vi+1<V.length&&V[vi+1].t<=now)vi++;aim(V[vi].b,AREA.low,1600)}
   const L=light(ms(now),P[b.i]);if(L&&L.dark!==dark){dark=L.dark;fresh=true}
   const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=`rotate(${hd.toFixed(3)}rad)`;if(P.length)trail(b,X,Y);place();glows();css($('boat'),'transform',`translate(${X.toFixed(1)}px,${Y.toFixed(1)}px) ${turn}`);
   const far1=L&&(L.shade[0]||L.shade[1]);$('shade').classList.toggle('on',!!far1&&P.length>0);if(far1)css($('shade'),'transform',`translate(${(X+L.shade[0]).toFixed(1)}px,${(Y+L.shade[1]).toFixed(1)}px) ${turn}`);
@@ -527,7 +554,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
   raf=requestAnimationFrame(go)};
  runRace.skip=t=>{now=t};
  if(P.length)aim(V[0].b,AREA.low);
- if(calm){E.forEach(e=>{if(e.q){now=e.t;title(e.q)}else{if(s.heads){now=e.t;draw(0)}if(e.c)hit(e.c);else flag(e.f)}});now=s.t1;if(P.length)aim(box({list:s.list||[s]}),AREA.low);draw(1);if(auto)timer=setTimeout(onward,12000);return}
+ if(calm){E.forEach(e=>{if(e.q){now=e.t;title(e.q)}else{if(s.heads){now=e.t;draw(0)}if(e.c)hit(e.c);else flag(e.f)}});now=s.t1;vi=V.length;if(P.length)aim(box({list:s.list||[s]}),AREA.low);draw(1);if(auto)timer=setTimeout(onward,12000);return}
  load(0);queue.push({s:INTRO_S,on:()=>{setTimeout(()=>horn([1.4]),300);$('ban').innerHTML=`<span class="vs"><i class="b0">${esc(A[0])}</i> v <i class="b1">${esc(A[1])}</i></span>`}});next();draw(1);raf=requestAnimationFrame(go)}
 // Fished from one spot: over 20 minutes, and 80% of the time within 60 m of the middle (the walk in is on the track
 // too). Then the drive is the sun going over instead (rocks.js), as long as the spot turns out to be on the shore.
