@@ -223,11 +223,11 @@ function boot(R){
  // ---- Camera (Jason, 2026-12-28): close in on each drift, back out while motoring ----
  // Shared with the TV review: a drift fills the view with about 100 m round it (160 m across at least); a run
  // between drifts shows the run and the next drift together; a view stays at least 4 s on screen, so a short
- // run slides straight on to the next drift; moves take 1.6 s, eased.
+ // run slides straight on to the next drift; moves take 1.2 s, eased, with everything held.
  const MM=P.map(merc),mPerU=40075016*Math.cos((P.length?P[0].lat:0)*Math.PI/180);
  const boxOf=(i0,i1,marg)=>{let x0=1,x1=0,y0=1,y1=0;for(let i=i0;i<=i1;i++){const[x,y]=MM[i];x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
   const m=marg/mPerU,mn=160/mPerU;let w=x1-x0+2*m,h=y1-y0+2*m;w=Math.max(w,mn);h=Math.max(h,mn);return{cx:(x0+x1)/2,cy:(y0+y1)/2,w,h}};
- const HOLD_S=4*SPEED,MOVE_MS=1600,last_i=P.length-1;
+ const HOLD_S=4*SPEED,MOVE_MS=1200,last_i=P.length-1;
  const VIEWS=(()=>{if(P.length<2)return[];if(!D.length)return[{t:0,box:boxOf(0,last_i,60)}];const v=[];
   v.push({t:0,run:1,box:boxOf(0,D[0].i1,60)});
   D.forEach((d,k)=>{v.push({t:d.a,box:boxOf(d.i0,d.i1,100)});v.push({t:d.b,run:1,box:k+1<D.length?boxOf(d.i1,D[k+1].i1,60):boxOf(d.i0,last_i,60)})});
@@ -237,14 +237,18 @@ function boot(R){
  const WHOLE=P.length?boxOf(0,last_i,60):null;
  const camBox=()=>{if(ended||!VIEWS.length)return WHOLE;let b=VIEWS[0].box;for(const x of VIEWS)if(x.t<=now)b=x.box;return b};
  // a view's camera eases toward the box it should show; .XY is the route in that view's pixels
+ // With a map, the map makes the move (one easeTo, which it animates smoothly) and the route is drawn from the
+ // map's own camera each frame; the map is never told to move frame by frame, which made it redraw constantly.
+ const ease=k=>k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2,toLL=(x,y)=>[x*360-180,Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI];
  function aim(v,W,H,jump){const b=camBox();if(!b){v.XY=fitXY(W,H,40);return}
-  const z=Math.min(17,Math.log2(Math.min((W-16)/(b.w*512),(H-16)/(b.h*512))));const goal={x:b.cx,y:b.cy,z},t=performance.now();
-  if(jump||!v.cam){v.cam={...goal};v.mv=null}else if(!v.mv||v.mv.goal!==b){if(!v.mv||v.mv.goal!==b)v.mv={from:{...v.cam},goal:b,t0:t}}
-  if(v.mv){const k=Math.min(1,(t-v.mv.t0)/MOVE_MS),e=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2,f=v.mv.from;
-   v.cam={x:f.x+(goal.x-f.x)*e,y:f.y+(goal.y-f.y)*e,z:f.z+(goal.z-f.z)*e};if(k>=1)v.mv.done=1}
-  v.goal=goal;const s=512*Math.pow(2,v.cam.z),cx=v.cam.x,cy=v.cam.y;v.ppu=s;v.XY=MM.map(q=>[W/2+(q[0]-cx)*s,H/2+(q[1]-cy)*s]);
-  if(v.m){const lon=cx*360-180,lat=Math.atan(Math.sinh(Math.PI*(1-2*cy)))*180/Math.PI;v.m.jumpTo({center:[lon,lat],zoom:v.cam.z})}}
- const lookAt=()=>{if(og)aim(live,ov.clientWidth,ov.clientHeight,true)};
+  const z=Math.min(17,Math.log2(Math.min((W-16)/(b.w*512),(H-16)/(b.h*512)))),t=performance.now();
+  if(v.m){if(jump||!v.goal){v.m.jumpTo({center:toLL(b.cx,b.cy),zoom:z});v.goal=b}
+    else if(v.goal!==b){v.goal=b;v.m.easeTo({center:toLL(b.cx,b.cy),zoom:z,duration:MOVE_MS,easing:ease})}
+   const c=v.m.getCenter();v.cam={x:(c.lng+180)/360,y:merc({lat:c.lat,lon:c.lng})[1],z:v.m.getZoom()}}
+  else{const goal={x:b.cx,y:b.cy,z};if(jump||!v.cam){v.cam={...goal};v.mv=null}else if(!v.mv||v.mv.goal!==b)v.mv={from:{...v.cam},goal:b,t0:t};
+   if(v.mv){const e=ease(Math.min(1,(t-v.mv.t0)/MOVE_MS)),f=v.mv.from;v.cam={x:f.x+(goal.x-f.x)*e,y:f.y+(goal.y-f.y)*e,z:f.z+(goal.z-f.z)*e}}}
+  const s=512*Math.pow(2,v.cam.z),cx=v.cam.x,cy=v.cam.y;v.ppu=s;v.XY=MM.map(q=>[W/2+(q[0]-cx)*s,H/2+(q[1]-cy)*s])}
+ const lookAt=()=>{live.goal=null;if(og)aim(live,ov.clientWidth,ov.clientHeight,true)};
  let ov=$('ov'),og,map=null,rc=$('race'),rg;
  function project(){const r=ov.getBoundingClientRect(),dp=devicePixelRatio||1;ov.width=r.width*dp;ov.height=r.height*dp;og=ov.getContext('2d');og.setTransform(dp,0,0,dp,0,0);
   live.map=!!map;live.m=map;aim(live,r.width,r.height,true);
@@ -275,18 +279,18 @@ function boot(R){
   g.save();g.globalAlpha=a;g.translate(W/2,H/2);g.rotate(pshow.tilt);g.shadowColor='rgba(0,0,0,.5)';g.shadowBlur=18;g.shadowOffsetY=6;g.fillStyle='#F8F4E3';g.fillRect(-w/2-8,-h/2-8,w+16,h+30);g.shadowColor='transparent';
   g.drawImage(im,-w/2,-h/2,w,h);g.fillStyle='#14191D';g.font='600 12px Fredoka,sans-serif';g.textAlign='center';g.fillText(fmt(pshow.t),0,h/2+16);g.restore()}
  // The track (Jason, 2026-12-28): a line for each drift, dots for everything else (motoring, the ramp). Dots are
- // spaced 23 to 45 px apart on screen in power-of-two steps of map distance, from the last dot rather than
+ // spaced 10 to 20 px apart (5 px dots; Jason, 2026-12-28: the first ones were too big and too far apart) on screen in power-of-two steps of map distance, from the last dot rather than
  // along the track, so they stay put through a zoom and don't pile up where the boat sat still.
  const driftCol=D.map((d,k)=>{const n=A.map((_,w)=>C.filter(c=>c.d===k&&c.w===w).length),mx=Math.max(...n);return!mx?'#F8FAFC':n.filter(x=>x===mx).length>1?'#9fb0b8':col(n.indexOf(mx))});
  function track(g,v,done){const XY=v.XY;if(!XY.length)return;const cut=done?idx(Math.min(now,T)):0,from=done?0:cut,to=done?cut:P.length-1;if(to<=from&&done)return;
-  const sp=Math.pow(2,Math.floor(Math.log2(45/(v.ppu||1e9)))),dots=[];let lx=null,ly=null;const lines=[];let cur=null;
+  const sp=Math.pow(2,Math.floor(Math.log2(20/(v.ppu||1e9)))),dots=[];let lx=null,ly=null;const lines=[];let cur=null;
   for(let i=from;i<=to;i++){const p=P[i],dr=p.d!==undefined&&i>0&&P[i-1].d===p.d;
    if(dr){if(!cur||cur.k!==p.d){cur={k:p.d,pts:[XY[i-1]]};lines.push(cur)}cur.pts.push(XY[i]);continue}cur=null;
    if(p.m==='g'){lx=null;continue}const[x,y]=MM[i];if(lx===null||Math.hypot(x-lx,y-ly)>=sp){dots.push(XY[i]);lx=x;ly=y}}
   if(done&&now<T&&cur){const b=at(now,XY);cur.pts.push([b.x,b.y])}
   g.globalAlpha=done?1:.28;
   for(const l of lines){const q=new Path2D();l.pts.forEach((pt,j)=>j?q.lineTo(pt[0],pt[1]):q.moveTo(pt[0],pt[1]));g.strokeStyle='#14191D';g.lineWidth=7.5;g.stroke(q);g.strokeStyle=done?driftCol[l.k]:'#F8FAFC';g.lineWidth=4.5;g.stroke(q)}
-  g.fillStyle='#F8FAFC';g.strokeStyle='#14191D';g.lineWidth=1.6;for(const[x,y]of dots){g.beginPath();g.arc(x,y,4.5,0,7);g.fill();g.stroke()}
+  g.fillStyle='#F8FAFC';g.strokeStyle='#14191D';g.lineWidth=1;for(const[x,y]of dots){g.beginPath();g.arc(x,y,2.5,0,7);g.fill();g.stroke()}
   g.globalAlpha=1}
  // the map, route, glows, ripples and boat of one view, in that view's pixels
  function scene(g,v,W,H){const XY=v.XY;if(!v.map){g.fillStyle='#24424d';g.fillRect(0,0,W,H)}
@@ -390,11 +394,13 @@ function boot(R){
   const tpl=pick(r.mx===0?LINES.none:r.tied||r.L<0?LINES.draw:LINES.win);say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)}),voiceKeys(tpl,v,score));
   if(rec)rec.endAt=performance.now()+5500}
  function frame(ts){if(!playing)return;const dt=Math.min(.25,(ts-last)/1000);last=ts;
+  // everything stops while the camera moves (Jason, 2026-12-28)
+  {const vb=camBox();if(frame.vb&&vb!==frame.vb)hold=Math.max(hold,MOVE_MS/1000+.15);frame.vb=vb}
   if(hold>0)hold-=dt;else{const b=at(now,live.XY);now+=dt*(b.m==='g'?GAP_SPEED:SPEED);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
   if(hold<=0&&!pshow&&pi<PH.length&&PH[pi].t<=now){pshow={...PH[pi],t0:performance.now(),tilt:(pi%2?1:-1)*.03};pi++;hold=PHOTO_S}
   if(now>=T){finish();return}
   live.fdt=dt;if(rec&&rec.v)rec.v.fdt=dt;draw();ui();requestAnimationFrame(frame)}
- function reset(){now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;quiet.said=undefined;pi=0;pshow=null;ban=chap=cap=null;ended=false;$('dl').innerHTML='';lookAt();
+ function reset(){now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;quiet.said=undefined;pi=0;pshow=null;frame.vb=null;ban=chap=cap=null;ended=false;$('dl').innerHTML='';lookAt();
   A.forEach((_,w)=>$('n'+w).textContent='0');$('lead').textContent='All square';$('drift').textContent='Leaving the ramp';$('end').classList.remove('on');$('cap').textContent='';if(canSpeak)speechSynthesis.cancel()}
  function start(){audio();if(ac&&ac.state==='suspended')ac.resume();
   // the first time, wait (4 s at most) for the voice pack so the opening line is in Jason's voice too
