@@ -135,7 +135,7 @@ No PGOOD wire: the TP4056 doesn't have one. The battery divider on GPIO 0 works 
 | bq24074 **OUT** | Switch → logger **5V** (header pin 10) | The switch breaks this wire. Off = logger off, cells still charge. |
 | bq24074 **GND** | Logger **GND** (header pin 11) | |
 | Logger 5V (logger side of the switch) → 100 kΩ → **GPIO 0** → 100 kΩ → GND, plus 100 nF from GPIO 0 to GND | | Halves the voltage: 4.4 V on charge reads 2.2 V, well inside the ADC's range. Draws about 20 µA, and nothing when switched off. GPIO 0 is on header U2 and is an ADC1 pin. |
-| Optional: bq24074 **PGOOD** | **GPIO 20** | Open drain, low while a cable is attached. Not needed for the bench test (BOOT still switches modes), but it's what the box build uses for "on charge = Transfer". The ESP32's internal pull-up is enough. |
+| Optional: bq24074 **PGOOD** | **GPIO 20** | Open drain, low while a cable is attached. Not needed for the bench test and not used by the firmware: charging is worked out from the battery's voltage. The ESP32's internal pull-up is enough. |
 | GPS power | **3V3** → transistor switch → GPS VCC | So the GPS gets regulated 3.3 V, not the raw battery voltage, and the firmware can turn it off. See [GPS power switch](#gps-power-switch). (The Keyestudio module takes 3.3–5 V.) |
 
 Leave the charger's charge current at its **1.0 A** default to start. 1 A into two cells is 0.5 A each, which is gentle. You can bridge the 1.5 A jumper later for faster charging (about 0.75 A per cell, still fine for these cells).
@@ -230,7 +230,7 @@ The estimates from the box draft, until we measure:
 | Part | Estimate |
 |---|---|
 | ESP32-C6 at 80 MHz, Bluetooth on | 40–80 mA |
-| Screen backlight, bright | 20–40 mA (the firmware turns the screen off after 30 s) |
+| Screen backlight, bright | 20–40 mA (the firmware dims the screen after 30 s, or turns it off) |
 | GPS (NEO-7M) | about 40 mA |
 | SD writes | short bursts, small on average |
 | **Total** | **about 100–170 mA** |
@@ -301,8 +301,8 @@ is on the details page (`src/battery_gauge.cpp`).
   screen dims or the logger is switched off. Until 2026-12-03 every reading
   counted, so after each dim spell or switch-off the percentage crept back up,
   and the time left with it (it looked as if sleeping used much less power).
-  Now the gauge only learns from readings taken once the screen has been off
-  for 30 s (`BATT_SETTLE_MS`), close to the load the curve was measured at. It takes
+  Now the gauge only learns from readings taken once the screen has been dim or
+  off for 30 s (`BATT_SETTLE_MS`), close to the load the curve was measured at. It takes
   the highest reading of each minute, so an SD write or a GPS burst doesn't
   count, and on the same pack the percentage only ever goes down. If the
   screen stays bright for over 10 minutes (`BATT_STEADY_FALLBACK_MS`), the
@@ -312,7 +312,7 @@ is on the details page (`src/battery_gauge.cpp`).
   dim, and because the percentage only goes down, the dip stayed: it looked
   like a big drop at every firmware update. Now it waits until Bluetooth has
   been off for 30 s.
-- **Sag:** each time the screen goes off, the logger measures how far the bright
+- **Sag:** each time the screen dims or goes off, the logger measures how far the bright
   screen had pulled the voltage down (`status` on the console). A large sag
   means a high-resistance pack: weak cells, a poor connection or thin wires.
 - **Time left** is learned on the pack that's fitted: the percentage used per

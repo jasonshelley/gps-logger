@@ -495,8 +495,17 @@ void main() {
 
       await tester.pumpWidget(_app(services, const DevScreen(), scale));
       await settle();
-      expect(find.text('On. The GPS chip confirmed it.'), findsOneWidget);
+      expect(find.text('Bright: 90%'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'top');
+      await show(find.text('Dim: 5%'));
+      await tester.ensureVisible(find.byType(Slider).last);
+      await tester.pump();
+      await tester.drag(find.byType(Slider).last, const Offset(-400, 0));
+      await settle();
+      expect(find.text('Dim: Off'), findsOneWidget);
+      expect(await tester.runAsync(repo.screenLevelsPending), const ScreenLevels(dim: 0));
+      expect(_overflows(tester), isEmpty, reason: 'a level changed');
+      await show(find.text('On. The GPS chip confirmed it.'));
       await show(find.text('The GPS chip refused this change.'));
       await show(find.textContaining('u-blox 7'));
       expect(_overflows(tester), isEmpty, reason: 'bottom');

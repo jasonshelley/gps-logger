@@ -10,10 +10,10 @@ The code is in [`app/`](../app).
 
 ## Using it
 
-1. Hold the logger's **BOOT** button for 2 seconds. Its screen says "Transfer".
-2. Open Catch Log. It looks for the logger quietly whenever it's on screen, connects and syncs by itself, and shows how it's going at the top of the home screen. The first time, tap **Sync**, so Android can ask for **Nearby devices**. That permission is Bluetooth only: the scan is declared `neverForLocation`.
+1. Switch the logger on. (With firmware from before protocol version 6, also hold its **BOOT** button for 2 seconds, until its screen says "Transfer". The app says so.)
+2. Open Catch Log near it. It looks for the logger quietly whenever it's on screen, connects and syncs by itself, and shows how it's going at the top of the home screen. The first time, tap **Sync**, so Android can ask for **Nearby devices**. That permission is Bluetooth only: the scan is declared `neverForLocation`.
 3. The sync brings across everything this phone doesn't have yet: GPS track, catches and other events, and battery readings ([data-format.md](data-format.md)). It comes in pieces of up to 64 KB. Each piece is checked (CRC-32), saved, and only then acknowledged, so the logger's upload log for this phone never runs ahead of what the phone has. A piece that fails or is interrupted comes again next time. Nothing on the logger is deleted, and the app never mentions files.
-4. Hold **BOOT** for 2 seconds again to start recording. The logger records nothing in Transfer mode, so the home screen says so for as long as it's there.
+4. The logger goes on recording all through, and the home screen says so. (Older firmware stops until BOOT is held again, and the home screen says that.)
 5. Trips appear on the home screen. Tap one for the map, replay, catches and conditions.
 6. The **trip meter** at the top of the home screen counts catches, distance and time on the water since you last tapped **Reset**. It's the phone's own: the logger's screen has a separate trip, from power-on. The **All time** card below it never resets.
 
@@ -33,7 +33,7 @@ Either way, any named pin other than a track's start or end counts as a catch by
 
 **Start fresh** (Settings, Data) clears out old or test data from the phone and the logger together, after two confirmations: a list of what goes, then typing FRESH. The phone is cleared at once (every trip, catch, event, battery reading, the received data, cached weather and tides, the trip meter's reset) and Demo is switched off. The next sync brings what this phone hasn't had, keeps only what was logged after Start fresh was pressed, and then has the logger move what's older into an archive folder on its card and start its trip from zero ([ble-protocol.md](ble-protocol.md#start-fresh)). So nothing old can sync back, and a trip made in between isn't lost. **Bring back trips** (Settings, Data) lists those archives and brings one day back to this phone; the archive stays as it is. If the archive took a trip's `trip_start`, the app finds the trip from its points instead ([metrics.md](metrics.md)). Points logged at home belong to no trip: the sync screen says so when that's all that came, and Settings counts them. The anglers, home and other settings stay, and photos stay in the gallery. Bringing trips back, and keeping a new trip on the logger too, need the logger's firmware from 2026-12-28 or later.
 
-**Dev** (Settings) has switches for three features of the GPS module: At sea mode, SouthPAN corrections and power save ([gps-module.md](gps-module.md)). A change goes to the logger at the next sync (protocol `SET_GPS`), which waits a few seconds for the GPS chip's answer and shows it under the switch. SouthPAN and power save switch each other off.
+**Dev** (Settings) has two sliders for the logger's screen, how bright it is after a press and how dim the rest of the time (0 is off, protocol `SCREEN`), and switches for three features of the GPS module: At sea mode, SouthPAN corrections and power save ([gps-module.md](gps-module.md)). A change goes to the logger at the next sync (protocol `SET_GPS`), which waits a few seconds for the GPS chip's answer and shows it under the switch. SouthPAN and power save switch each other off.
 
 ## Building and running
 
@@ -141,10 +141,12 @@ After the pieces, `Repository.afterImport` works out the people from `anglers` e
 
 `LoggerLink` (`lib/ble/logger_link.dart`) is the app's one connection to the logger, shared by syncing and firmware updates.
 
-- While the app is on screen it scans in Android's balanced mode. A logger only advertises in Transfer mode, so seeing one means someone wants a sync: it connects, and `SyncController` syncs without asking for anything.
+- While the app is on screen it scans, closely for 30 s and then in Android's balanced mode. When it sees a logger it connects, and `SyncController` syncs without asking for anything.
 - It stays connected. Anglers, home, Demo, GPS settings and Start fresh go to the logger as soon as they're changed. One the logger refuses waits for the next sync instead of being tried over and over.
 - One thing uses the link at a time; the next waits its turn.
-- The logger stays in Transfer mode, recording nothing, while a phone is connected and for 10 minutes after. So the link lets go after 2 minutes with nothing to do, or as soon as the app leaves the screen (a sync under way finishes first). It then doesn't connect by itself again until the logger has stopped advertising for 20 s, or 10 min 15 s have passed. Without that rule an open app would hold the logger there for good. Something the person starts still connects at once.
+- It lets go after 2 minutes with nothing to do, or as soon as the app leaves the screen (a sync under way finishes first): a connection costs the logger battery, and only one phone can have it. It syncs again every 10 minutes while the app is open, each time the app comes back on screen, and when the logger comes back into reach. Something the person starts connects at once.
+- Firmware from before protocol version 6 records nothing while a phone holds it in Transfer mode, and for 10 minutes after. So with that the link doesn't connect by itself again until the logger has stopped advertising for 20 s, or 10 min 15 s have passed. `LoggerLink.records` says which kind the phone last met.
+- After a firmware update it leaves the logger alone for 70 s to test itself, then looks in, and the firmware screen says whether the update stayed.
 - A failed connection or sync is tried again after 3 s and then 15 s, and then it rests the same way.
 
 `SyncController` runs the whole flow as a set of states, and each state has its own screen:
@@ -275,7 +277,7 @@ The goal: the phone syncs when it comes near the logger, with nobody pressing an
 
 ### What the firmware would need
 
-Today the logger advertises only in Transfer mode, and logging stops while it does. For background sync:
+Since protocol version 6 the logger always advertises, and serves files while it logs (points 1 and 3 below are done, in the data streams' own way). For background sync:
 
 1. **Advertise in Logging mode too.** Use a slow connectable advertisement, for example every 1–2 s, with the same service UUID. Advertise only when there's something to send, or only when the boat is stopped (speed below 2 km/h for 5+ min). That avoids radio use while fishing and lets the phone sync at the ramp.
 2. **Say what's waiting, in the advertisement.** Add manufacturer data with a version byte, the number of files waiting, the total bytes waiting, and a "trip ended" flag. The phone can then skip connecting when there's nothing new. Use a test company ID (0xFFFF) for personal use.

@@ -199,7 +199,7 @@ class _Run {
       ? steady.first.percent
       : percentFromMillivolts(readings.map((r) => r.millivolts).reduce(math.max));
 
-  static bool _light(BatteryReading r) => !r.transfer && r.backlightPct != null && r.backlightPct! <= 50;
+  static bool _light(BatteryReading r) => !r.transfer && r.backlightPct != null && r.backlightPct! <= 30; // the most a dim screen can be set to
 }
 
 /// The sets in [readings] (in boot and uptime order), oldest first. Ones the

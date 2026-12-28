@@ -5,8 +5,8 @@ import '../data/repository.dart';
 import '../main.dart';
 import 'sync_screen.dart';
 
-/// Settings > Dev: the GPS module's features (docs/gps-module.md), to try out.
-/// A change goes to the logger at the next sync, and the chip's own answer
+/// Settings > Dev: how bright the logger's screen is, and the GPS module's
+/// features (docs/gps-module.md), to try out. A change goes to the logger at the next sync, and the chip's own answer
 /// comes back with it.
 class DevScreen extends StatefulWidget {
   const DevScreen({super.key});
@@ -23,6 +23,9 @@ class _DevScreenState extends State<DevScreen> {
   bool _started = false;
   GpsFeatures _features = const GpsFeatures();
   bool _pending = false;
+  ScreenLevels _levels = const ScreenLevels();
+  bool _levelsPending = false;
+  bool _dragging = false;
   (DateTime, GpsEvent)? _report;
 
   @override
@@ -50,7 +53,13 @@ class _DevScreenState extends State<DevScreen> {
     if (!mounted) return;
     final report = await _repo.gpsReport();
     if (!mounted) return;
+    final levels = await _repo.screenLevels();
+    if (!mounted) return;
+    final levelsPending = await _repo.screenLevelsPending();
+    if (!mounted) return;
     setState(() {
+      if (!_dragging) _levels = levels;
+      _levelsPending = levelsPending != null;
       _features = features;
       _pending = pending != null;
       _report = report;
@@ -65,6 +74,53 @@ class _DevScreenState extends State<DevScreen> {
     });
     await _repo.setGpsFeatures(f);
     await _load();
+  }
+
+  Future<void> _setLevels(ScreenLevels s) async {
+    setState(() {
+      _levels = s;
+      _levelsPending = true;
+      _dragging = false;
+    });
+    await _repo.setScreenLevels(s);
+    await _load();
+  }
+
+  Widget _level({
+    required IconData icon,
+    required String title,
+    required String about,
+    required int value,
+    required int min,
+    required int max,
+    required int step,
+    required ScreenLevels Function(int) change,
+  }) {
+    final label = value == 0 ? 'Off' : '$value%';
+    int of(double v) => v.round();
+    return ListTile(
+      leading: Icon(icon),
+      title: Text('$title: $label'),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(about),
+          Slider(
+            value: value.clamp(min, max).toDouble(),
+            min: min.toDouble(),
+            max: max.toDouble(),
+            divisions: (max - min) ~/ step,
+            label: label,
+            semanticFormatterCallback: (v) => v < 1 ? 'Off' : '${v.round()}%',
+            onChanged: (v) => setState(() {
+              _dragging = true;
+              _levels = change(of(v));
+            }),
+            onChangeEnd: (v) => _setLevels(change(of(v))),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _sync() async {
@@ -130,6 +186,37 @@ class _DevScreenState extends State<DevScreen> {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: Text('Logger screen', style: t.titleLarge),
+                ),
+                _level(
+                  icon: Icons.brightness_high_rounded,
+                  title: 'Bright',
+                  about: 'For 30 seconds after a press.',
+                  value: _levels.bright,
+                  min: ScreenLevels.floor,
+                  max: 100,
+                  step: 5,
+                  change: (v) => ScreenLevels(bright: v, dim: _levels.dim),
+                ),
+                _level(
+                  icon: Icons.brightness_low_rounded,
+                  title: 'Dim',
+                  about: 'The rest of the time. At 0 the screen goes off and the light shows the state.',
+                  value: _levels.dim,
+                  min: 0,
+                  max: ScreenLevels.floor,
+                  step: 1,
+                  change: (v) => ScreenLevels(bright: _levels.bright, dim: v),
+                ),
+                if (_levelsPending)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Text('The logger gets this at the next sync.',
+                        style: t.bodyMedium?.copyWith(
+                            color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w600)),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                   child: Text('GPS module', style: t.titleLarge),
                 ),
                 _switch(
@@ -158,7 +245,7 @@ class _DevScreenState extends State<DevScreen> {
                   status: _status(_features.powerSave, (f) => f.powerSave, (e) => e.powerSave),
                   onChanged: (on) => _set(_features.withPowerSave(on)),
                 ),
-                if (_pending)
+                if (_pending || _levelsPending)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                     child: FilledButton.icon(

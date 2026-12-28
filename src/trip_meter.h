@@ -7,7 +7,7 @@
 //     showing it as the last trip until the next one starts.
 //   - with no home, the local calendar day: it starts from zero with the first
 //     track point or catch of a new day.
-// Either way it carries on through switch-offs and Transfer mode. It's kept in NVS: catches are saved as they happen, distance and time on the
+// Either way it carries on through switch-offs and syncs. It's kept in NVS: catches are saved as they happen, distance and time on the
 // water every few minutes and when the logger switches off, so a sudden power
 // loss costs at most a few minutes of distance. (The app works out trips for
 // itself from the data streams.)

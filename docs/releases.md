@@ -57,7 +57,7 @@ Open the [releases page](https://github.com/jasonshelley/gps-logger/releases) in
 
 ## Firmware updates over Bluetooth
 
-The logger takes new firmware from the app in Transfer mode (protocol: [ble-protocol.md](ble-protocol.md#firmware-updates)). What keeps it safe on a logger that's in use:
+The logger takes new firmware from the app over Bluetooth (protocol: [ble-protocol.md](ble-protocol.md#firmware-updates)). What keeps it safe on a logger that's in use:
 
 | Check | What it stops |
 | --- | --- |
@@ -66,8 +66,10 @@ The logger takes new firmware from the app in Transfer mode (protocol: [ble-prot
 | ECDSA P-256 signature from the GitHub build, checked against the key built into the firmware | Anything that didn't come from your builds |
 | The image's own header and checksum | A corrupted image |
 | Written to the spare slot; the running firmware isn't touched | A failed or cancelled update leaving it broken |
-| Self-test within 60 s of the first start (SD card mounted, GPS data arriving), at most 3 starts | A build that crashes or breaks logging: the logger goes back to the old firmware by itself |
+| Self-test within 60 s of the first start (SD card mounted, GPS data arriving, Bluetooth up), at most 3 starts. A program frozen for 2 minutes restarts, which counts | A build that crashes, freezes, breaks logging or couldn't be updated again: the logger goes back to the old firmware by itself |
 | Both catch buttons held while turning on, for 3 s | A build that passes its self-test but misbehaves: boots the other slot by hand |
+
+Before the logger goes in a closed box, update it **twice** with firmware on protocol version 6 or later. The spare slot holds what it ran before, and firmware older than that needs BOOT to sync, so going back to it would mean opening the box.
 
 ### In the app
 

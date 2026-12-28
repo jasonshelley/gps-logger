@@ -50,6 +50,7 @@ abstract final class Cmd {
   static const setGps = 0x1C;
   static const archives = 0x1D;
   static const openArchive = 0x1E;
+  static const screen = 0x1F;
   static const fwInfo = 0x20;
   static const otaBegin = 0x21;
   static const otaData = 0x22;
@@ -78,6 +79,7 @@ abstract final class Evt {
   static const gps = 0x9B;
   static const archive = 0x9C;
   static const archivesEnd = 0x9D;
+  static const screen = 0x9F;
   static const archiveOpen = 0x9E;
   static const error = 0xEE;
 }
@@ -243,6 +245,35 @@ class GpsFeatures {
 
 Uint8List encodeGetGps() => Uint8List.fromList([Cmd.getGps]);
 Uint8List encodeSetGps(GpsFeatures f) => Uint8List.fromList([Cmd.setGps, f.flags]);
+
+/// How bright the logger's screen is, in percent: for 30 s after a press, and
+/// the rest of the time (0 for a black screen).
+class ScreenLevels {
+  const ScreenLevels({this.bright = 90, this.dim = 5});
+
+  /// "90,5", as the phone keeps it.
+  factory ScreenLevels.parse(String s) {
+    final p = s.split(',');
+    return ScreenLevels(bright: int.parse(p[0]), dim: int.parse(p[1]));
+  }
+
+  /// The logger takes a bright level from here to 100, so the screen can
+  /// always be read, and a dim level from 0 to here.
+  static const floor = 30;
+
+  final int bright;
+  final int dim;
+
+  @override
+  bool operator ==(Object other) => other is ScreenLevels && other.bright == bright && other.dim == dim;
+  @override
+  int get hashCode => Object.hash(bright, dim);
+  @override
+  String toString() => '$bright,$dim';
+}
+
+Uint8List encodeGetScreen() => Uint8List.fromList([Cmd.screen]);
+Uint8List encodeSetScreen(ScreenLevels s) => Uint8List.fromList([Cmd.screen, s.bright, s.dim]);
 
 /// START_FRESH: archive every log on the card (docs/ble-protocol.md, "Start fresh").
 /// The word guards against a stray byte doing it.
@@ -438,6 +469,12 @@ enum GpsSettingState {
   noAnswer;
 
   static GpsSettingState fromCode(int c) => c >= 0 && c < values.length ? values[c] : unknown;
+}
+
+/// The logger's screen levels (SCREEN).
+class ScreenEvent extends LoggerEvent {
+  const ScreenEvent(this.levels);
+  final ScreenLevels levels;
 }
 
 /// The GPS module's features on the logger, and what the chip said (GPS).
@@ -681,6 +718,9 @@ LoggerEvent decodeEvent(Uint8List b) {
     case Evt.demo:
       need(2);
       return DemoEvent(b[1] != 0);
+    case Evt.screen:
+      need(3);
+      return ScreenEvent(ScreenLevels(bright: b[1], dim: b[2]));
     case Evt.gps:
       need(7);
       return GpsEvent(

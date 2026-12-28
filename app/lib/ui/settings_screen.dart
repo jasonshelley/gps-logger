@@ -182,7 +182,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ListTile(
                 leading: const Icon(Icons.science_rounded),
                 title: const Text('Dev'),
-                subtitle: const Text('GPS module features to try out'),
+                subtitle: const Text('Logger screen and GPS features to try out'),
                 onTap: () => Navigator.of(context).push(DevScreen.route()),
               ),
               const SizedBox(height: 24),

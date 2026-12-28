@@ -19,6 +19,7 @@
 #include "migrate.h"
 #include "ota.h"
 #include "power.h"
+#include "screen_levels.h"
 #include "screen_power.h"
 #include "st7789.h"
 #include "status_led.h"
@@ -51,24 +52,35 @@ static uint32_t s_lastFastUi = 0;
 static ScreenPower s_screen;
 
 static void wakeScreen(uint32_t now) { s_screen.keepOn(now); }
-static uint8_t backlight() { return s_screen.lit() ? BACKLIGHT_BRIGHT_PERCENT : 0; }
+static uint32_t s_dimShownUntil = 0;  // a dim level just set in the app is shown until then, 0 if none
+
+static uint8_t backlight() { return s_screen.lit() && !s_dimShownUntil ? levels::bright() : levels::dim(); }
+// Nothing needs drawing.
+static bool screenBlack() { return s_screen.off() && !levels::dim(); }
 
 static void updateScreen(uint32_t now) {
-  switch (s_screen.step(now)) {
-    case ScreenPower::Step::None: return;
-    case ScreenPower::Step::WakePanel:
-      lcdWake();
-      s_lastSlowUi = s_lastFastUi = 0;  // redraw on the next pass, before it's lit
-      return;
-    case ScreenPower::Step::Light:
-      lcdSetBacklight(BACKLIGHT_BRIGHT_PERCENT);
-      break;
-    case ScreenPower::Step::TurnOff:
-      lcdSetBacklight(0);
-      lcdSleep();
-      break;
+  static bool asleep = false;  // the panel
+  static uint8_t shown = 255;  // the backlight's level
+  bool dimChanged = false;
+  if (levels::takeChanged(&dimChanged)) {  // set in the app: show it straight away
+    wakeScreen(now);
+    s_dimShownUntil = dimChanged ? (now + SCREEN_SHOW_DIM_MS) | 1 : 0;
   }
-  battery::setBacklight(backlight(), now);
+  if (s_dimShownUntil && (int32_t)(now - s_dimShownUntil) >= 0) s_dimShownUntil = 0;
+
+  ScreenPower::Step step = s_screen.step(now, asleep ? LCD_WAKE_MS : 0);
+  if (step == ScreenPower::Step::WakePanel) {
+    lcdWake();
+    s_lastSlowUi = s_lastFastUi = 0;  // redraw on the next pass, before it's lit
+    return;
+  }
+  if (step == ScreenPower::Step::Light) asleep = false;
+  if (backlight() != shown) lcdSetBacklight(shown = backlight());
+  if (step == ScreenPower::Step::TurnOff && screenBlack()) {
+    lcdSleep();
+    asleep = true;
+  }
+  battery::setBright(s_screen.lit(), now);
 }
 
 // ---- Auto-off: at home, no movement, no button and no phone for AUTO_OFF_MS ----
@@ -342,9 +354,9 @@ void loop() {
   bool updating = bletx::updating();
   if (updating) wakeScreen(now);
 
-  ui::animate(now, !s_screen.off() && !updating);
+  ui::animate(now, !screenBlack() && !updating);
   bool slow = now - s_lastSlowUi >= UI_SLOW_REFRESH_MS || s_lastSlowUi == 0;
-  if (!s_screen.off() && (slow || now - s_lastFastUi >= UI_FAST_REFRESH_MS)) {
+  if (!screenBlack() && (slow || ((s_screen.lit() || updating) && now - s_lastFastUi >= UI_FAST_REFRESH_MS))) {
     if (!ui::refreshFirmware(now)) ui::refreshLogger(now, slow);
     if (slow) s_lastSlowUi = now;
     s_lastFastUi = now;
@@ -359,6 +371,6 @@ void loop() {
 
   statusled::poll(now);
   updateScreen(now);
-  if (!s_screen.off()) lvglTask();
+  if (!screenBlack()) lvglTask();
   delay(bletx::status().sending || updating ? 1 : LOOP_IDLE_MS);
 }

@@ -82,7 +82,7 @@ Some details:
 
 For each segment: **from when its first move started (`seg_first`, the time the position first left the anchor's circle for that move) to its last move (`seg_last`)**. A segment with no move counts 0. Time on the water is the sum over all segments.
 
-So time spent at anchor between moves counts, because it's between the segment's first and last move. A logger that sits still all day counts nothing, and so does time before the first move or after the last one, such as waiting at the ramp. Time across a gap of over 15 min (logger off, in Transfer mode, or no good fix) doesn't count.
+So time spent at anchor between moves counts, because it's between the segment's first and last move. A logger that sits still all day counts nothing, and so does time before the first move or after the last one, such as waiting at the ramp. Time across a gap of over 15 min (logger off, or no good fix) doesn't count.
 
 Keeping a running total needs only: the closed segments' total, and the current segment's `seg_first` and `seg_last`.
 

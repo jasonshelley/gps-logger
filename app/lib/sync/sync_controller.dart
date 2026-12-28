@@ -216,6 +216,7 @@ class SyncController extends ChangeNotifier {
       if (home != null) 'home ${jsonEncode(home.toJson())}',
       if (await repo.loggerDemoPending() case final on?) 'demo $on',
       if (gps != null) 'gps ${gps.flags}',
+      if (await repo.screenLevelsPending() case final s?) 'screen $s',
       if (await repo.freshPending()) 'fresh ${await repo.freshSince()}',
     ];
     return waiting.isEmpty ? null : waiting.join('\n');
@@ -358,6 +359,7 @@ class SyncController extends ChangeNotifier {
         await _syncHome(session);
         await _syncDemo(session);
         await _syncGps(session);
+        await _syncScreen(session);
       }
       if (_cancelled) return;
       streams = await session.status();
@@ -510,6 +512,18 @@ class SyncController extends ChangeNotifier {
     } catch (e) {
       if (e is TransferException && e.loggerError == null) rethrow; // the link, not the setting
       debugPrint('[sync] demo: ${_friendly(e, 'Couldn\'t switch demo mode')}');
+    }
+  }
+
+  /// Sends the screen levels set on this phone's Dev screen, or reads the
+  /// logger's. Never fails the sync, the same as [_syncDemo].
+  Future<void> _syncScreen(LoggerSession session) async {
+    try {
+      final pending = await repo.screenLevelsPending();
+      await repo.screenFromLogger(await session.screen(pending), delivered: pending);
+    } catch (e) {
+      if (e is TransferException && e.loggerError == null) rethrow; // the link, not the setting
+      debugPrint('[sync] screen: ${_friendly(e, 'Couldn\'t set the screen')}');
     }
   }
 

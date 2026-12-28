@@ -245,6 +245,11 @@ uint8_t features() { return 0; }
 bool setFeatures(uint8_t) { return true; }
 uint8_t fixQuality() { return 1; }
 }
+namespace levels {
+uint8_t bright() { return 90; }
+uint8_t dim() { return 5; }
+bool set(uint8_t b, uint8_t d) { return valid(b, d); }
+}
 namespace ota {
 Error begin(uint32_t, uint32_t, bool) { return OK; }
 Error write(uint32_t, const uint8_t*, size_t) { return OK; }

@@ -412,6 +412,14 @@ class LoggerSession {
       encodeSetGps(f), (e) => e is GpsEvent, const Duration(seconds: 10),
       'the logger to take the GPS settings') as GpsEvent;
 
+  /// The logger's screen levels, after setting them to [to] if it's given.
+  Future<ScreenLevels> screen([ScreenLevels? to]) async => (await _request(
+          to == null ? encodeGetScreen() : encodeSetScreen(to),
+          (e) => e is ScreenEvent,
+          const Duration(seconds: 10),
+          'the screen levels') as ScreenEvent)
+      .levels;
+
   /// Archives what was logged before [from] (null for everything) on the
   /// logger's card, and starts its trip from zero if it began before then.
   Future<FreshEvent> startFresh([DateTime? from]) async => await _request(

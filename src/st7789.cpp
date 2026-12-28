@@ -1,5 +1,7 @@
 #include "st7789.h"
 
+#include "screen_levels.h"
+
 #include <Arduino.h>
 #include <SPI.h>
 
@@ -120,7 +122,7 @@ void lcdInit() {
   delay(120);
   writeCommand(0x29);  // display on
 
-  lcdSetBacklight(BACKLIGHT_BRIGHT_PERCENT);
+  lcdSetBacklight(levels::bright());
 }
 
 static void setWindow(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2) {

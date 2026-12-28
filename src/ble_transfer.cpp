@@ -17,6 +17,7 @@
 #include "fw_version.h"
 #include "gps.h"
 #include "ota.h"
+#include "screen_levels.h"
 #include "storage.h"
 #include "syncstore.h"
 #include "track_logger.h"
@@ -57,6 +58,7 @@ enum : uint8_t {
   CMD_SET_GPS = 0x1C,      // flags:u8 (gps_config.h)
   CMD_ARCHIVES = 0x1D,     // list what Start fresh put away
   CMD_OPEN_ARCHIVE = 0x1E, // from_day:u32 to_day:u32 streams:u8 name: STATUS and SYNC then read that archive
+  CMD_SCREEN = 0x1F,       // nothing to read, or bright:u8 dim:u8 to set (screen_levels.h)
   CMD_FW_INFO = 0x20,
   CMD_OTA_BEGIN = 0x21,    // size:u32 build:u32 flags:u8 (bit 0: allow an older build)
   CMD_OTA_DATA = 0x22,     // offset:u32 then bytes
@@ -85,6 +87,7 @@ enum : uint8_t {
   EVT_ARCHIVE = 0x9C,      // first_day:u32 last_day:u32 total:u32 then the folder's name (ASCII)
   EVT_ARCHIVES_END = 0x9D,
   EVT_ARCHIVE_OPEN = 0x9E,
+  EVT_SCREEN = 0x9F,       // bright:u8 dim:u8 (percent)
   EVT_ERROR = 0xEE,
 };
 
@@ -102,6 +105,7 @@ enum : uint8_t {
   ERR_BAD_FRESH = 15,      // START_FRESH without the word FRESH
   ERR_BAD_GPS = 16,        // SET_GPS with SouthPAN and power save together, or an unknown flag
   ERR_NO_ARCHIVE = 17,     // OPEN_ARCHIVE for a folder that isn't there
+  ERR_BAD_SCREEN = 18,     // SCREEN with a level out of range
 };
 
 // Commands are short, except OTA_DATA, which fills a write at the MTU of 247.
@@ -458,6 +462,16 @@ static void handleSetDemo(const uint8_t* arg, size_t len) {
   sendDemo();
 }
 
+// ---- The screen's levels (screen_levels.h) ----
+
+static void handleScreen(const uint8_t* arg, size_t len) {
+  if (len == 1) return sendError(ERR_BAD_LENGTH, "SCREEN needs both levels");
+  if (len && !levels::set(arg[0], arg[1])) return sendError(ERR_BAD_SCREEN, "Screen level out of range");
+  if (len) Serial.printf("[ble] screen bright %u%%, dim %u%%\n", arg[0], arg[1]);
+  uint8_t buf[3] = {EVT_SCREEN, levels::bright(), levels::dim()};
+  sendEvent(buf, sizeof(buf));
+}
+
 // ---- The GPS module's features (gps_config.h) ----
 
 static void sendGps() {
@@ -776,6 +790,8 @@ static void handleCommand(const Cmd& c) {
       return sendDemo();
     case CMD_SET_DEMO:
       return handleSetDemo(arg, argLen);
+    case CMD_SCREEN:
+      return handleScreen(arg, argLen);
     case CMD_GET_GPS:
       return sendGps();
     case CMD_SET_GPS:

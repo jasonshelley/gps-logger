@@ -1,6 +1,7 @@
 // The screen's on and off times (src/screen_power.h).
 #include <unity.h>
 
+#include "screen_levels.h"
 #include "screen_power.h"
 
 using Step = ScreenPower::Step;
@@ -78,6 +79,24 @@ static void test_clock_rollover() {
   expect(Step::TurnOff, s.step(0xFFFFF000u + SCREEN_ON_MS));
 }
 
+// Only dimmed: the panel never slept, so it's bright on the next pass.
+static void test_press_brightens_a_dim_screen_at_once() {
+  uint32_t now;
+  ScreenPower s = wentOff(now);
+  s.buttons(true, now += 5000);
+  expect(Step::WakePanel, s.step(now, 0));
+  expect(Step::Light, s.step(now, 0));
+}
+
+static void test_levels_that_can_be_set() {
+  TEST_ASSERT_TRUE(levels::valid(BACKLIGHT_BRIGHT_PERCENT, BACKLIGHT_DIM_PERCENT));
+  TEST_ASSERT_TRUE(levels::valid(100, 0));
+  TEST_ASSERT_TRUE(levels::valid(30, 30));
+  TEST_ASSERT_FALSE(levels::valid(29, 0));
+  TEST_ASSERT_FALSE(levels::valid(101, 0));
+  TEST_ASSERT_FALSE(levels::valid(90, 31));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_goes_off_after_its_time);
@@ -85,5 +104,7 @@ int main(int, char**) {
   RUN_TEST(test_press_that_lit_it_does_not_turn_the_page);
   RUN_TEST(test_squashed_button_does_not_keep_it_on);
   RUN_TEST(test_clock_rollover);
+  RUN_TEST(test_press_brightens_a_dim_screen_at_once);
+  RUN_TEST(test_levels_that_can_be_set);
   return UNITY_END();
 }

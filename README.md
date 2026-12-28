@@ -1,6 +1,6 @@
 # ESP32-C6 fishing GPS logger
 
-A handheld GPS logger on a Waveshare ESP32-C6-LCD-1.47. It records the boat's track, catches and battery to an SD card and never deletes them; a button per angler marks each catch (hold it to undo). Holding BOOT puts it into Transfer mode, where the Catch Log app syncs whatever it doesn't have yet over Bluetooth LE.
+A handheld GPS logger on a Waveshare ESP32-C6-LCD-1.47. It records the boat's track, catches and battery to an SD card and never deletes them; a button per angler marks each catch (hold it to undo). The Catch Log app syncs whatever it doesn't have yet over Bluetooth LE whenever it's opened nearby, while the logger goes on recording.
 
 - Requirements and decisions: [docs/requirements.md](docs/requirements.md)
 - Data on the card: [docs/data-format.md](docs/data-format.md)
@@ -15,7 +15,6 @@ A handheld GPS logger on a Waveshare ESP32-C6-LCD-1.47. It records the boat's tr
 | Waveshare ESP32-C6-LCD-1.47 | ESP32-C6 with in-package flash (the schematic says C6FH4, 4 MB; Jason's unit is a C6FH8, 8 MB). 172 × 320 ST7789 LCD, microSD slot, USB-C. The build uses a 4 MB layout, which runs on either |
 | GPS receiver | Any NMEA receiver at 9600 baud, 8N1 |
 | Membrane switch, red / yellow / green | Green and yellow are the catch buttons for anglers 1 and 2 (Jase and Matt unless the app renames them); red is the power button |
-| 1 two-position switch | Optional: Logging / Transfer. Holding BOOT does the same |
 | microSD card | FAT32 |
 | USB power bank | Powers it through the USB-C port. For a built-in battery, see [docs/battery-poc.md](docs/battery-poc.md) (two 18650s and a USB-C charger) |
 
@@ -61,7 +60,7 @@ All three buttons are active low: wire each between its GPIO and GND. The intern
 - GPIO 4 and 5 (labels IO4, IO5): SD CS and MISO, which are also strapping pins. The old sketch had the buttons here.
 - GPIO 6, 7, 14, 15, 21, 22: the LCD. Not on the header.
 - GPIO 8: the RGB LED (the [status light](#status-light)). Not on the header.
-- GPIO 9 (label BOOT): the BOOT button, used for the details page and switching modes.
+- GPIO 9 (label BOOT): the BOOT button, which shows the details page, as the power button does. Nothing needs it, so it can be shut in the box.
 - GPIO 12 and 13 (labels USB_N, USB_P): USB.
 
 IO20 and the TXD/RXD pins are spare (IO0 reads the battery, IO3 is the power button, IO23 switches the GPS's power, IO20 is kept for the charger's PGOOD).
@@ -170,13 +169,11 @@ The **number of pulses**, every 4 s, is the trip:
 | Two | The edge of home: past the circle but no trip yet, or just back inside it |
 | Three | On a trip |
 
-In Transfer mode it's blue: a pulse every 2 s while it waits for the phone, steady while the phone is connected.
-
 The LED is on the back of the board, so from the front only its glow can be seen, and a closed box hides it. With no home set there is always a trip, so it's always three pulses. When the logger starts, the LED shows red, yellow, white and green for half a second each, to check the colours. It's dark when the logger is switched off. To measure its current, `led red` (or yellow, green, blue, white, off) on the console holds it steady, and `led auto` goes back to pulsing.
 
-**Screen:** on for 30 s after any button press, a mode switch, or while the phone is connected in Transfer mode, then off altogether to save the battery (`SCREEN_ON_MS` in `config.h`). It also comes on by itself for a battery warning, when a charge starts or ends, and for the auto-off countdown. Logging carries on and the status light keeps pulsing, which is how to tell a dark logger from one that's switched off. The screen comes on as a button goes down. A catch button still logs its catch, dark or not; BOOT and the power button only turn the screen on. Some power banks switch themselves off below 50–100 mA, which the logger now draws less than.
+**Screen:** on for 30 s after any button press and during a firmware update, then dim (5%) to save the battery (`SCREEN_ON_MS` in `config.h`). Both levels are set in the app (Settings, Dev), and a dim level of 0 turns the screen off altogether. It also comes on by itself for a battery warning, when a charge starts or ends, and for the auto-off countdown. Logging carries on and the status light keeps pulsing, which is how to tell a dark logger from one that's switched off. The screen comes on, or brightens, as a button goes down. A catch button still logs its catch, dark or not; BOOT and the power button only turn the screen on. Some power banks switch themselves off below 50–100 mA, which the logger now draws less than.
 
-**BOOT button** (on the board): a press while the screen is off only turns it on. A press while it's on shows the **details page** for 30 s, and another press goes back (Logging mode only): date, time with seconds, satellites tracked of visible, HDOP, latitude and longitude, points logged this trip, card state, battery, how long it has run on this pack, when today's trip started, and the firmware's git commit. Holding it for 2 s switches modes (see [Switching modes](#switching-modes)). It never logs anything. (Holding BOOT while resetting still starts the bootloader for flashing.)
+**BOOT button** (on the board): a press while the screen is dim or off only brightens it. A press while it's on shows the **details page** for 30 s, and another press goes back: date, time with seconds, satellites tracked of visible, HDOP, latitude and longitude, points logged this trip, card state, battery, how long it has run on this pack, when today's trip started, and the firmware's git commit. Holding it for 2 s switches modes (see [Switching modes](#switching-modes)). It never logs anything. (Holding BOOT while resetting still starts the bootloader for flashing.)
 
 ### Trip meter
 
@@ -185,7 +182,7 @@ The screen's trip depends on whether a **home** is set (Catch Log > Settings > H
 - **With a home**, a trip is the time away from it. It starts once 30 good fixes in a row (about 30 s) are more than 100 m past the home circle (100 m radius to start), and ends once 30 in a row are back inside. Poor fixes are skipped, and the 100 m margin keeps a logger indoors by a window from ever starting a trip. At home the card says **Last trip** and keeps showing it until the next one starts. See [docs/metrics.md](docs/metrics.md#trips).
 - **With no home**, the trip is the day: it starts from zero with the first track point or catch of a new local day.
 
-Either way it carries on through switch-offs and Transfer mode.
+Either way it carries on through switch-offs and syncs.
 
 The trip is kept on the logger itself (NVS): catches are saved as they happen, and distance and time on the water every 5 minutes and when it switches off, so pulling the power costs at most a few minutes of distance. Undo works on catches since the last switch-on; earlier ones still count but can't be undone from the logger. The logger needs nothing from the app for this; the app works out trips, totals and tracks for itself from the data on the card.
 
@@ -198,33 +195,24 @@ The trip is kept on the logger itself (NVS): catches are saved as they happen, a
 Both follow the movement rule in [docs/metrics.md](docs/metrics.md), which the phone app uses too. A move only counts once the position has gone at least 25 m from where it was (more at a worse HDOP) and stayed out for 30 s, so GPS jitter while the logger sits still adds nothing. Time on the water runs from the first move to the last in each stretch of logging, so time at anchor between moves counts, but time on a desk, or waiting at the ramp before setting off, doesn't. A gap of over 15 minutes (logger off, in Transfer mode or without a fix) starts a new stretch, and neither the time nor the straight line across the gap counts.
 
 
-### Switching modes
-
-**Hold BOOT for 2 s** to switch between Logging and Transfer. The logger always starts in Logging mode. (The old mode switch on GPIO 3 is gone: that pin is the power button now.)
-
 ### Power
 
 The logger is meant to stay connected to its battery, and the power button turns it on and off:
 
 - **Off:** hold the power button for 3 s. The screen says "Switching off", and the logger writes a `power_off` event, cuts the GPS's power (the transistor switch on GPIO 23), puts the screen to sleep and goes into deep sleep. Estimated draw switched off: 0.5–2.5 mA.
 - **On:** hold any button (red, green or yellow) for about a second. The screen lights straight away with a green bar that fills while you hold; when it's full the logger is on. Let go sooner (a knock in a bag) and it goes back to sleep. Holding a catch button to turn on doesn't log a catch. Plugging in the battery also turns it on.
-- **A short press** while it's on does what a BOOT press does: if the screen is off it only turns it on; if it's on it shows the details page.
+- **A short press** while it's on does what a BOOT press does: if the screen is dim or off it only brightens it; if it's bright it shows the details page.
 - **Auto-off:** only at home. At home, on battery, with no movement, no button press and no phone for 1 hour (`AUTO_OFF_MS`), it switches itself off. While a trip is under way it never does, and the hour starts when the trip ends. With no GPS fix since it was turned on (indoors) it counts as home. For the last minute the screen counts down; any button keeps it on.
 - **Home:** the same home the trips use (Settings > Home in the app: a point and a radius, sent at the next sync, or `home here` on the console). With no home set, a GPS fix in the last 10 minutes counts as away, so it stays on outdoors and only switches off once it's been indoors a while.
 - **Low battery:** below `BATT_SHUTDOWN_MV` it switches off the same way (off, 0, for now). Turned on with a flat battery, it shows "Battery flat" and goes back to sleep.
 
-Transfer mode goes back to Logging by itself after 10 minutes with no phone connected (`TRANSFER_IDLE_MS`), so a logger left in Transfer doesn't miss a day's fishing.
+The logger restarts itself if its program freezes for 2 minutes (`WATCHDOG_MS`) or its Bluetooth won't advertise any more (`BLE_STUCK_MS`), so a closed box never has to be opened for that.
 
-### Transfer mode
+### Syncing
 
-Logging stops (battery readings carry on) and Bluetooth starts advertising as **GPS Logger**. The screen's trip carries on through Transfer mode. The screen shows:
+Bluetooth is on whenever the logger is: it advertises once a second as **GPS Logger**, and there's nothing to press. It goes on recording the track and counting catches while a phone syncs. The app syncs only what it doesn't have; nothing is removed from the card. There's no pairing, so anyone nearby with the app could sync from it. See [docs/ble-protocol.md](docs/ble-protocol.md).
 
-- the Bluetooth state: Waiting for phone (orange border) or Connected (green border)
-- what's being sent (for example "track 30 Nov"), with a progress bar
-- how much the connected phone still needs, or "Up to date"
-- the last result
-
-Catch buttons are ignored in this mode. The app syncs only what it doesn't have; nothing is removed from the card. See [docs/ble-protocol.md](docs/ble-protocol.md).
+Firmware from before protocol version 6 has a Transfer mode instead: hold BOOT for 2 s to sync, and again to go back to recording.
 
 ### Anglers
 
@@ -286,7 +274,7 @@ src/main.cpp            setup and main loop, mode switching, auto-off
 src/power.*             soft power-off: deep sleep, power-button wake
 src/st7789.*            LCD driver (from Waveshare's demo)
 src/lvgl_port.*         LVGL display glue
-src/ui.*                logger and transfer screens
+src/ui.*                logger screens
 src/gps.*               UART1 + TinyGPSPlusPlus, fix filter, lock/comms state
 src/gps_config.*        the GPS module's switchable features (docs/gps-module.md)
 src/ubx.*               u-blox messages in and out of the GPS's serial stream

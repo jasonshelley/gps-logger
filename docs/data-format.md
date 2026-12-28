@@ -78,15 +78,15 @@ Firmware a0e22d2 (the first stream firmware) wrote rows without a button (`boot`
 
 | `type` | When | `detail` |
 |---|---|---|
-| `boot` | At power-on, before anything else | `fw <git commit> reset <ESP reset reason> mode <logging or transfer>` |
+| `boot` | At power-on, before anything else | `fw <git commit> reset <ESP reset reason>` |
 | `clock` | The first time the GPS sets the clock after a boot | empty. Its `time_utc`, `boot` and `uptime_ms` date every undated row of that boot |
 | `anglers` | At boot, and whenever the app or console changes them | Who is on each button: `1:3:Jase:blue\|2:7:Matt:orange` (button:person_id:name:colour) |
-| `mode` | Switching between Logging and Transfer | `logging` or `transfer` |
+| `mode` | Older firmware only: switching between Logging and Transfer | `logging` or `transfer` |
 | `home` | The home was set or cleared (app or console; trips and auto-off share it) | `lat lon radius_m`, or `none` |
 | `base` | Once a night, between sessions: where the logger spent the night ([game.md](game.md#sessions-and-trips)). Timed at the fix that settled it | `home`, or `lat lon night N`: away from home, N nights at this base so far (2 or more make a trip) |
 | `trip_start` | The logger left its base (home, or where it spent the night): a session started ([metrics.md](metrics.md#trips)). Timed at the first fix out past the margin, about 30 s before the row's place in the file | `left home` |
 | `trip_end` | It got back to its base: the session ended. Timed at the first fix back inside, about 30 s before the row was written | `back home` |
-| `catch` | A catch button pressed (Logging mode only) | empty |
+| `catch` | A catch button pressed | empty |
 | `undo` | A catch button held 2 s | The catch it cancels: `catch <boot>:<uptime_ms>` of that catch row. Migrated undos say `catch <time_utc>`, or nothing when that catch had no time (then it's the person's latest catch) |
 | `migrated` | After copying old logs into the streams | `files N track N catches N undos N skipped N` |
 | `power_off` | Soft power-off: the power button held 3 s, auto-off, or a low battery | Why: `power button`, `idle at home for 60 min` (`no movement for 120 min` before firmware with the home area), `low battery <mV> mV` (below `BATT_SHUTDOWN_MV`, off for now) or `battery flat` (turned on below it) |
@@ -98,7 +98,7 @@ Firmware a0e22d2 (the first stream firmware) wrote rows without a button (`boot`
 | `fw_ok` | The new firmware passed its self-test and is kept | its git commit |
 | `fw_rollback` | The new firmware failed its self-test and the logger went back to the old one (written by the old firmware, at its next start) | Why: `self-test: no SD card`, `self-test: no GPS data`, `no self-test pass in 3 starts` |
 
-An undo cancels exactly one catch; the catch row stays. Catches are only ever undone within the same trip on the logger (since power-on or the last Transfer mode).
+An undo cancels exactly one catch; the catch row stays. Catches are only ever undone within the same trip on the logger (or, in older firmware, since the last Transfer mode).
 
 ### power
 
@@ -111,7 +111,7 @@ A reading every 60 s in both modes, and every 10 s once the battery is at or bel
 | `uptime_ms` | `1850012` | |
 | `battery_mv` | `3962` | Smoothed voltage at the board's 5V pin. 0 before the first reading |
 | `source` | `battery` | `battery` (a Li-ion cell), `external` (USB or a charger, including a charge worked out from the voltage, when `battery_mv` is still the cells'), or `unknown` (no divider fitted) |
-| `mode` | `logging` | The load at the time: `logging` or `transfer` (Bluetooth on) |
+| `mode` | `logging` | The load at the time: `transfer` while a phone is connected (in older firmware, in Transfer mode), `logging` otherwise |
 | `backlight_pct` | `15` | The backlight level at the time, another part of the load |
 | `check` | `0C3D` | |
 
@@ -135,7 +135,7 @@ Each person has a **permanent id**. A catch row records the button, the id and t
 
 ## The screen's trip
 
-The trip on the logger's screen starts at power-on (the power button or plugging in the battery) and ends on entering Transfer mode or switching off; going back to Logging starts a new one. It lives in RAM only and is never rebuilt from the card. The app works out its own trips from the streams.
+The trip on the logger's screen is the logger's own count, kept in the chip's NVS and carried through switch-offs and syncs ([metrics.md](metrics.md)). It's never rebuilt from the card. The app works out its own trips from the streams.
 
 ## Local time and the time zone map
 

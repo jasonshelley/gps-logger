@@ -822,6 +822,44 @@ class Repository {
     );
   }
 
+  // --- The logger's screen ------------------------------------------------
+
+  static const _screenKey = 'screen_levels';
+  static const _screenPendingKey = 'screen_levels_pending';
+
+  Future<ScreenLevels> screenLevels() async {
+    final raw = await _setting(_screenKey);
+    return raw == null ? const ScreenLevels() : ScreenLevels.parse(raw);
+  }
+
+  /// Sets how bright the logger's screen is. The logger gets it at the next sync.
+  Future<void> setScreenLevels(ScreenLevels s) async {
+    await db.transaction((txn) async {
+      await _setSetting(txn, _screenKey, '$s');
+      await _setSetting(txn, _screenPendingKey, '$s');
+    });
+    _notify();
+  }
+
+  /// Levels the logger doesn't have yet, or null.
+  Future<ScreenLevels?> screenLevelsPending() async {
+    final raw = await _setting(_screenPendingKey);
+    return raw == null ? null : ScreenLevels.parse(raw);
+  }
+
+  /// The logger's levels are [s]. As with [gpsFromLogger], a change newer than
+  /// [delivered] stays pending, and with nothing pending the phone follows.
+  Future<void> screenFromLogger(ScreenLevels s, {ScreenLevels? delivered}) async {
+    await db.transaction((txn) async {
+      final rows = await txn.query('settings', where: 'key = ?', whereArgs: [_screenPendingKey], limit: 1);
+      final pending = rows.isEmpty ? null : rows.first['value'] as String;
+      if (pending != null && pending != delivered?.toString()) return;
+      await _setSetting(txn, _screenPendingKey, null);
+      await _setSetting(txn, _screenKey, '$s');
+    });
+    _notify();
+  }
+
   // --- Batteries ----------------------------------------------------------
 
   /// The sets of batteries the logger has run on, oldest first, from the
