@@ -23,6 +23,7 @@
 #include "status_led.h"
 #include "storage.h"
 #include "track_logger.h"
+#include "trip_meter.h"
 #include "ui.h"
 
 #include <lvgl.h>
@@ -36,13 +37,11 @@ static_assert(sizeof(kButtonColours) / sizeof(kButtonColours[0]) == kButtons,
               "ANGLER_BUTTON_COLOURS needs one colour per catch button");
 static Button* s_catchButtons[kButtons];
 
-// BOOT: press for Details and back to Catches, hold to switch between Logging and Transfer.
-// (It's inside the box once that's built; the power button does the press too.)
+// BOOT: press for Details and back to Catches. (It's inside the box once that's
+// built; the power button does the same.)
 static Button s_boot(PIN_BTN_BOOT, BUTTON_DEBOUNCE_MS, BUTTON_HOLD_MS);
 // Power button: press for the next page (like BOOT), hold to switch off.
 static Button s_power(PIN_POWER_BUTTON, BUTTON_DEBOUNCE_MS, POWER_OFF_HOLD_MS);
-static Mode s_mode = Mode::Logging;
-static uint32_t s_transferActiveAt = 0;  // entering Transfer, or the phone last connected
 
 static uint32_t s_lastSlowUi = 0;
 static uint32_t s_lastFastUi = 0;
@@ -175,23 +174,6 @@ static void checkCharging(uint32_t now) {
   if (is != charge::State::Full) wakeScreen(now);
 }
 
-static void enterMode(Mode m, const char* why) {
-  if (m == s_mode) return;
-  s_mode = m;
-  battery::setTransfer(m == Mode::Transfer, millis());
-  Serial.printf("[mode] %s (%s)\n", modeName(m), why);
-  tracklog::logMode(m == Mode::Transfer, millis());  // entering Transfer ends the trip
-  if (m == Mode::Transfer) {
-    bletx::start();
-    s_transferActiveAt = millis();
-  } else {
-    bletx::stop();
-  }
-  ui::showMode(m);
-  s_lastSlowUi = s_lastFastUi = 0;  // redraw straight away
-  wakeScreen(millis());
-}
-
 static void handleCatchButton(int i, uint32_t now) {
   Button& b = *s_catchButtons[i];
   bool press = b.takePress(), hold = b.takeHold();
@@ -214,6 +196,22 @@ static void handleCatchButton(int i, uint32_t now) {
     Serial.printf("[btn] %s held: undo\n", anglers::get(i).name);
     ui::showUndo(i, demo::on() ? demo::onUndo(i) : tracklog::logUndo(i, now), now);
   }
+}
+
+// GPS fixes and catches, logged as they come.
+static void record(uint32_t now) {
+  if (gpsrx::poll(now)) {
+    GoodFix fix;
+    if (gpsrx::currentFix(fix, now)) tracklog::onLocation(fix, now);
+  }
+  for (int i = 0; i < kButtons; i++) handleCatchButton(i, now);
+}
+
+// During the slow jobs a phone can ask for (storage::setMeanwhile): keep recording.
+static void meanwhile() {
+  uint32_t now = millis();
+  for (Button* b : s_catchButtons) b->update(now);
+  record(now);
 }
 
 void setup() {
@@ -245,7 +243,7 @@ void setup() {
   anglers::begin();
   home::begin();
   datalog::begin();                // this boot's number, for the events and power rows
-  tracklog::begin(s_mode == Mode::Transfer ? "transfer" : "logging");  // the boot event; starts the trip
+  tracklog::begin();               // the boot event; starts the trip
   if (power::wokeByButton()) tracklog::logEvent("power_on", "button", millis());
   ota::logBoot();  // why the last update was rolled back, if it was
   // Turned on with a flat battery: say so, and go back to sleep.
@@ -258,18 +256,15 @@ void setup() {
   }
   migrate::run();                  // old gps*.csv logs into the data streams, once
   tracklog::logAnglers(millis());  // who is on each button, as of this boot
-  ui::begin(s_mode);
+  ui::begin();
   gpsrx::begin();
+  storage::setMeanwhile(meanwhile);
+  bletx::start();
 
-  Serial.printf("[mode] %s at boot\n", modeName(s_mode));
-  if (s_mode == Mode::Transfer) {
-    battery::setTransfer(true, millis());
-    bletx::start();
-    s_transferActiveAt = millis();
-  }
   wakeScreen(millis());
   noteActivity(millis());
-  Serial.printf("CPU %lu MHz. Ready. Type 'help' for console commands.\n", (unsigned long)getCpuFrequencyMhz());
+  Serial.printf("CPU %lu MHz, free heap %lu bytes. Ready. Type 'help' for console commands.\n",
+                (unsigned long)getCpuFrequencyMhz(), (unsigned long)ESP.getFreeHeap());
 }
 
 void loop() {
@@ -290,11 +285,10 @@ void loop() {
   s_screen.buttons(anyDown, now);
 
   if (s_power.takeHold()) power::off("power button");  // never returns
-  if (s_boot.takeHold())
-    enterMode(s_mode == Mode::Logging ? Mode::Transfer : Mode::Logging, "BOOT held");
+  s_boot.takeHold();  // does nothing
   if (s_boot.takePress() | s_power.takePress()) {
     // A press that turned the screen on does only that; the next one turns the page.
-    if (s_screen.pressTurnsPage() && s_mode == Mode::Logging) ui::nextPage(now);
+    if (s_screen.pressTurnsPage()) ui::nextPage(now);
     wakeScreen(now);
   }
 
@@ -305,8 +299,7 @@ void loop() {
     ui::anglersChanged();
   }
 
-  // GPS is parsed in both modes so the clock stays right, but only Logging mode logs.
-  bool newLocation = gpsrx::poll(now);
+  record(now);
   if (gpsrx::featuresSettled()) {
     char what[96];
     gpsrx::describeFeatures(what, sizeof(what));
@@ -315,69 +308,45 @@ void loop() {
   }
   storage::ensureMounted(now);  // retries every few seconds after a card error
 
-  bool fastLoop = false;
-  if (s_mode == Mode::Logging) {
-    if (newLocation) {
-      GoodFix fix;
-      if (gpsrx::currentFix(fix, now)) tracklog::onLocation(fix, now);
-    }
-    for (int i = 0; i < kButtons; i++) handleCatchButton(i, now);
-    ui::animate(now, !s_screen.off());
+  bletx::loop(now);
+  bool phone = bletx::status().connected;
+  battery::setTransfer(phone, now);
+  if (phone) noteActivity(now);
+  if (bletx::anglersChanged()) {
+    tracklog::logAnglers(now);
+    ui::anglersChanged();
+  }
+  if (bletx::restartDue(now)) {
+    Serial.println("[ota] restarting into the new firmware");
+    ui::showNotice("Firmware updated", "Restarting");
+    lv_refr_now(nullptr);
+    statusled::off();
+    bletx::stop();
+    trip::save();     // the trip and the gauge carry on after the restart
+    battery::save();
+    delay(300);
+    ESP.restart();
+  }
+  bool updating = bletx::updating();
+  if (updating) wakeScreen(now);
 
-    bool slow = now - s_lastSlowUi >= UI_SLOW_REFRESH_MS || s_lastSlowUi == 0;
-    if (!s_screen.off() && (slow || now - s_lastFastUi >= UI_FAST_REFRESH_MS)) {
-      ui::refreshLogger(now, slow);
-      if (slow) s_lastSlowUi = now;
-      s_lastFastUi = now;
-    }
-  } else {
-    // Presses in Transfer mode are ignored (logging is off).
-    bool any = false;
-    for (Button* b : s_catchButtons) any |= b->takePress() | b->takeHold();
-    if (any) {
-      Serial.println("[btn] ignored in Transfer mode");
-      wakeScreen(now);
-    }
-    bletx::loop(now);
-    if (bletx::anglersChanged()) {
-      tracklog::logAnglers(now);
-      ui::anglersChanged();
-    }
-    fastLoop = bletx::status().sending || bletx::updating();
-    if (bletx::restartDue(now)) {
-      Serial.println("[ota] restarting into the new firmware");
-      ui::showNotice("Firmware updated", "Restarting");
-      lv_refr_now(nullptr);
-      statusled::off();
-      bletx::stop();
-      delay(300);
-      ESP.restart();
-    }
-    if (bletx::status().connected) {
-      wakeScreen(now);  // stay readable while the phone is talking to us
-      noteActivity(now);
-      s_transferActiveAt = now;
-    }
-    // Signed: s_transferActiveAt can be a millisecond after 'now' when enterMode() set it this pass.
-    if ((int32_t)(now - s_transferActiveAt) >= (int32_t)TRANSFER_IDLE_MS)
-      enterMode(Mode::Logging, "no phone for 10 min");
-    if (!s_screen.off() && (now - s_lastFastUi >= UI_FAST_REFRESH_MS || s_lastFastUi == 0)) {
-      ui::refreshTransfer(now);
-      s_lastFastUi = now;
-    }
+  ui::animate(now, !s_screen.off() && !updating);
+  bool slow = now - s_lastSlowUi >= UI_SLOW_REFRESH_MS || s_lastSlowUi == 0;
+  if (!s_screen.off() && (slow || now - s_lastFastUi >= UI_FAST_REFRESH_MS)) {
+    if (!ui::refreshFirmware(now)) ui::refreshLogger(now, slow);
+    if (slow) s_lastSlowUi = now;
+    s_lastFastUi = now;
   }
 
-  // Both modes: the clock event, power rows, and retrying rows after a card error.
-  tracklog::tick(now, s_mode == Mode::Transfer, backlight());
+  // The clock event, power rows, and retrying rows after a card error.
+  tracklog::tick(now, phone, backlight());
   checkCharging(now);
   checkAutoOff(now);
   checkLowBattery(now);
   ota::selfTest(now);
 
-  statusled::poll(now, s_mode == Mode::Logging      ? statusled::Phone::None
-                       : bletx::status().connected ? statusled::Phone::Connected
-                                                   : statusled::Phone::Waiting);
+  statusled::poll(now);
   updateScreen(now);
   if (!s_screen.off()) lvglTask();
-  delay(fastLoop ? 1 : LOOP_IDLE_MS);
+  delay(bletx::status().sending || updating ? 1 : LOOP_IDLE_MS);
 }

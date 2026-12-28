@@ -117,12 +117,12 @@ static bool writeEvent(time_t utc, uint32_t uptimeMs, const char* type, int butt
 
 // ---- Public ----
 
-void begin(const char* mode) {
+void begin() {
   trip::begin(millis());
   play::begin();
   demo::begin();
   char detail[96];
-  snprintf(detail, sizeof(detail), "fw %s reset %d mode %s", FW_VERSION, (int)esp_reset_reason(), mode);
+  snprintf(detail, sizeof(detail), "fw %s reset %d mode logging", FW_VERSION, (int)esp_reset_reason());
   writeEvent(0, millis(), "boot", -1, nullptr, -1, detail);
 }
 
@@ -227,13 +227,6 @@ UndoResult logUndo(int button, uint32_t nowMs) {
   return ok ? UndoResult::Undone : UndoResult::NotSaved;
 }
 
-void logMode(bool transfer, uint32_t nowMs) {
-  writeEvent(nowUtc(), nowMs, "mode", -1, nullptr, -1, transfer ? "transfer" : "logging");
-  // The trip (the day) carries on through Transfer mode; save
-  // it in case the logger is switched off from there.
-  if (transfer) trip::save();
-}
-
 void logHome(uint32_t nowMs) {
   bool set;
   double lat, lon;
@@ -259,7 +252,7 @@ void logEvent(const char* type, const char* detail, uint32_t nowMs) {
   writeEvent(nowUtc(), nowMs, type, -1, nullptr, -1, detail);
 }
 
-static void logPower(uint32_t nowMs, bool transfer, uint8_t backlightPct) {
+static void logPower(uint32_t nowMs, bool phone, uint8_t backlightPct) {
   // time_utc,boot,uptime_ms,battery_mv,source,mode,backlight_pct
   // On charge counts as external: it isn't the cells' own discharge.
   const char* src = battery::charging() != charge::State::None       ? "external"
@@ -280,7 +273,7 @@ static void logPower(uint32_t nowMs, bool transfer, uint8_t backlightPct) {
   o.comma();
   o.str(src);
   o.comma();
-  o.str(transfer ? "transfer" : "logging");
+  o.str(phone ? "transfer" : "logging");
   o.comma();
   o.u(backlightPct);
   datalog::append(datalog::Power, utc, row);
@@ -306,7 +299,7 @@ static void checkShutdown(uint32_t nowMs) {
   power::off(detail);
 }
 
-void tick(uint32_t nowMs, bool transfer, uint8_t backlightPct) {
+void tick(uint32_t nowMs, bool phone, uint8_t backlightPct) {
   if (!s_clockLogged && clk::isSet()) {
     // Gives every undated row of this boot its time: utc - (uptime_ms - row's uptime_ms) / 1000.
     s_clockLogged = true;
@@ -322,7 +315,7 @@ void tick(uint32_t nowMs, bool transfer, uint8_t backlightPct) {
   if (!s_powerLogged || nowMs - s_lastPowerMs >= interval) {
     s_powerLogged = true;
     s_lastPowerMs = nowMs;
-    logPower(nowMs, transfer, backlightPct);
+    logPower(nowMs, phone, backlightPct);
   }
   datalog::tick(nowMs);
   checkShutdown(nowMs);

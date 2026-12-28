@@ -12,7 +12,6 @@ namespace statusled {
 static bool s_held = false;       // the console has the LED
 static bool s_stopped = false;    // off() was called
 static bool s_pulsing = false;
-static bool s_steady = false;     // held on, not pulsing
 static Colour s_colour = Colour::Off;
 static uint8_t s_count = 1;       // pulses in the group being shown
 static uint8_t s_level = 0;       // what the LED is showing of it
@@ -42,7 +41,7 @@ void begin() {
   s_checkAt = 0;
 }
 
-void poll(uint32_t nowMs, Phone phone) {
+void poll(uint32_t nowMs) {
   if (s_held || s_stopped) return;
 
   if (s_checkStep < kCheckSteps) {
@@ -60,19 +59,7 @@ void poll(uint32_t nowMs, Phone phone) {
 
   Gps gps = gpsFor(gpsrx::commsOk(nowMs), storage::mounted() && datalog::lastWriteOk(),
                    gpsrx::hasPosition(nowMs), gpsrx::hasLock(nowMs));
-  Pulse p = pulseFor(phone, gps, trip::zone());
-  if (!p.periodMs) {
-    if (!s_steady) show(p.colour, LED_LEVEL);
-    s_steady = true;
-    return;
-  }
-  if (s_steady) {  // the phone has gone: dark, and a full gap before the next pulse
-    s_steady = s_pulsing = false;
-    s_level = 0;
-    s_startedAt = nowMs;
-    show(Colour::Off, 0);
-    return;
-  }
+  Pulse p = pulseFor(gps, trip::zone());
 
   if (s_pulsing) {
     uint32_t ms = nowMs - s_startedAt;
@@ -82,7 +69,7 @@ void poll(uint32_t nowMs, Phone phone) {
     if (ms >= (uint32_t)(s_count - 1) * LED_STEP_MS + LED_PULSE_MS) s_pulsing = false;
     return;
   }
-  if (nowMs - s_startedAt < p.periodMs) return;
+  if (nowMs - s_startedAt < LED_GROUP_MS) return;
   // The colour and count are settled for the whole group.
   s_colour = p.colour;
   s_count = p.count;
@@ -102,7 +89,7 @@ void hold(Colour c, uint8_t level) {
 
 void resume() {
   s_held = false;
-  s_pulsing = s_steady = false;
+  s_pulsing = false;
   s_level = 0;
   s_checkStep = kCheckSteps;
   s_startedAt = millis();

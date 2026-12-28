@@ -28,8 +28,8 @@ static const uint32_t kSaveEveryMs = 10UL * 60 * 1000;
 // pulls the voltage down.
 static uint8_t s_backlight = BACKLIGHT_BRIGHT_PERCENT;  // the screen starts bright
 static uint32_t s_backlightSinceMs = 0;
-static bool s_transfer = false;       // Bluetooth is on
-static uint32_t s_transferSinceMs = 0;  // ... or off since then
+static bool s_transfer = false;       // a phone is connected
+static uint32_t s_transferSinceMs = 0;  // ... or gone since then
 static uint16_t s_mvBright = 0;       // smoothed voltage just before the screen went off, 0 if not usable
 static bool s_sagPending = false;     // measure the sag at the first steady reading
 static uint16_t s_sagMv = 0;          // bright screen's sag, averaged; 0 until measured
@@ -102,7 +102,7 @@ void poll(uint32_t nowMs) {
       if (s_mvBright && sag >= 0 && sag <= 400 && s_charge.state() == charge::State::None)
         s_sagMv = s_sagMv ? (uint16_t)((s_sagMv * 3 + sag + 2) / 4) : (uint16_t)sag;
     }
-    // Bright for a long time in Logging mode (buttons pressed often): the bright reading plus the
+    // Bright for a long time with no phone (buttons pressed often): the bright reading plus the
     // measured sag stands in, so the gauge doesn't stall.
     if (!steady && !off && !s_transfer && s_sagMv && nowMs - s_backlightSinceMs >= BATT_STEADY_FALLBACK_MS &&
         (!s_lastSteadyMs || nowMs - s_lastSteadyMs >= BATT_STEADY_FALLBACK_MS)) {

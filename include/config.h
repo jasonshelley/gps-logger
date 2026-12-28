@@ -32,8 +32,7 @@
 #define LED_LEVEL         255   // 0-255; full, so it has a chance in daylight
 #define LED_PULSE_MS      400   // each pulse, from dark to dark
 #define LED_STEP_MS       600   // from pulse to pulse within a group of one, two or three
-#define LED_GROUP_MS      4000  // from group to group in Logging mode
-#define LED_WAITING_MS    2000  // Transfer mode, until the phone connects (then steady)
+#define LED_GROUP_MS      4000  // from group to group
 #define LED_CHECK_MS      500   // each colour of the start-up check
 
 // ---- SD card (same SPI bus) ----
@@ -72,7 +71,7 @@
 #define PIN_POWER_BUTTON  3
 // The board's BOOT button. Held at reset it starts the ROM bootloader; after
 // boot it's a plain input (external pull-up): a press wakes the screen and
-// steps through the screen pages, a hold switches between Logging and Transfer.
+// steps through the screen pages.
 #define PIN_BTN_BOOT      9
 
 #define BUTTON_DEBOUNCE_MS    50
@@ -99,9 +98,6 @@
 // With no home area set, a good fix this recent counts as away (outdoors,
 // maybe on the water), so the logger stays on; an older one may switch off.
 #define HOME_UNSET_FIX_STALE_MS (10UL * 60 * 1000)
-// Transfer mode goes back to Logging after this long without a phone connected,
-// so a logger left in Transfer doesn't miss a day's fishing.
-#define TRANSFER_IDLE_MS      600000
 
 // ---- Anglers: names and colours, set by the phone app, kept on the card ----
 #define MAX_ANGLERS           4
@@ -137,8 +133,9 @@
 
 // ---- Writing to the card (docs/data-format.md) ----
 // Every row is written as it's logged, so switching off loses at most one row.
-// Rows wait in RAM only while the card is failing; the oldest go first when full.
-#define LOG_BUFFER_ROWS       32
+// Rows wait in RAM only while the card is failing or a phone's command is working on
+// its folders; the oldest go first when full.
+#define LOG_BUFFER_ROWS       64
 #define LOG_ROW_MAX           192
 // Power rows: battery voltage every minute, or every 10 s once it's at or
 // below BATT_LOW_MV, so the data shows closely when the logger browns out.
@@ -158,9 +155,9 @@
 #define SUN_DEFAULT_LON       151.21
 #define PAGE_TIMEOUT_MS       30000     // the Details page goes back to Catches after this long
 #define UI_SLOW_REFRESH_MS    1000
-#define UI_FAST_REFRESH_MS    500       // logger screen, details page seconds, transfer progress
-// The screen is on for SCREEN_ON_MS after any button press, a mode change or a
-// phone connecting, then goes off altogether, backlight and panel; the status light
+#define UI_FAST_REFRESH_MS    500       // logger screen, details page seconds, update progress
+// The screen is on for SCREEN_ON_MS after any button press and during a firmware
+// update, then goes off altogether, backlight and panel; the status light
 // carries on. The backlight is the biggest load we control: about 1 mA per percent
 // (bench, 2026-11-30: 135 mA logging at 90 %, and 50 mA at the 15 % it used to dim to).
 #define BACKLIGHT_BRIGHT_PERCENT 90
@@ -170,7 +167,7 @@
 // ---- Power ----
 // 80 MHz is plenty for 1 Hz GPS, a small screen and BLE, and draws less than the default 160.
 #define CPU_FREQ_MHZ          80
-#define LOOP_IDLE_MS          10        // main loop sleep between passes (1 ms while sending a file)
+#define LOOP_IDLE_MS          10        // main loop sleep between passes (1 ms while sending to the phone)
 
 // ---- Battery voltage (docs/battery-poc.md) ----
 // 100k from the 5V pin to GPIO 0, 100k from GPIO 0 to GND, 100 nF across the lower one.
@@ -211,8 +208,12 @@
 #define BATT_SHUTDOWN_MV      0
 #define BATT_SHUTDOWN_HOLD_MS 60000
 
-// ---- Bluetooth LE transfer ----
+// ---- Bluetooth LE ----
+// On from start to switch-off, so the phone finds the logger whenever the app is open.
 #define BLE_DEVICE_NAME       "GPS Logger"
+#define BLE_ADVERT_UNITS      1600   // between adverts, in 0.625 ms: 1 s. Slower saves power, and is found later
+#define BLE_ADVERT_CHECK_MS   5000   // with no phone connected, how often to check it's still advertising
+#define BLE_IDLE_MS           (5UL * 60 * 1000)  // a connected phone that asks for nothing for this long is let go
 
 // ---- Firmware updates over Bluetooth (src/ota.cpp, docs/releases.md) ----
 #define OTA_MIN_BATT_MV       3700   // on battery, refuse to start an update below this

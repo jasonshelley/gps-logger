@@ -1,16 +1,14 @@
 #pragma once
-// The two screens (requirements Q10): Logger and Transfer.
+// The logger's screen, and the one a firmware update shows.
 // Call only from the main loop task.
 
 #include <stdint.h>
 
-#include "inputs.h"
 #include "track_logger.h"
 
 namespace ui {
 
-void begin(Mode initial);
-void showMode(Mode m);
+void begin();
 
 // Logger screen: two pages (Catches and Details; see ui.cpp).
 // 'slow' is unused: everything is cheap to refresh, since unchanged text isn't redrawn.
@@ -22,7 +20,7 @@ void showUndo(int angler, tracklog::UndoResult r, uint32_t nowMs);
 // The anglers changed: rebuilds the catches card.
 void anglersChanged();
 // Moves the catch tiles' waves and bubbles, about 15 times a second, while 'bright'
-// and Catches is showing. Call every loop pass in Logging mode; cheap when idle.
+// and Catches is showing. Call every loop pass; cheap when idle.
 void animate(uint32_t nowMs, bool bright);
 // The other logger page: Catches > Details > Catches. Details goes back to
 // Catches by itself after PAGE_TIMEOUT_MS.
@@ -32,7 +30,9 @@ void nextPage(uint32_t nowMs);
 // While it's on, the top bar says DEMO instead of the time.
 void demoChanged();
 
-void refreshTransfer(uint32_t nowMs);
+// Shows the firmware screen while an update comes in, until the restart, and for a
+// while after one fails. True while it's showing.
+bool refreshFirmware(uint32_t nowMs);
 
 // A full-screen notice over either screen (switching off, the auto-off
 // warning, a flat battery). 'line2' may be empty. hideNotice() removes it.

@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
   lv_disp_drv_init(&drv);
   drv.hor_res = LCD_WIDTH; drv.ver_res = LCD_HEIGHT; drv.flush_cb = flush; drv.draw_buf = &db;
   lv_disp_drv_register(&drv);
-  ui::begin(Mode::Logging);
+  ui::begin();
   if (argc > 1) {  // "pulse": frames of a catch by the second angler, every 50 ms
     shot("p_start.ppm");
     g.c[1]++;

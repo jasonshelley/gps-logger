@@ -1,30 +1,25 @@
 #pragma once
-// Bluetooth LE sync with the phone app. Protocol: docs/ble-protocol.md (v5).
+// Bluetooth LE sync with the phone app. Protocol: docs/ble-protocol.md (v6).
+// On the whole time the logger is, and it goes on recording while a phone syncs.
 //
 // NimBLE callbacks only queue requests; all SD access and notifications
 // happen in loop(), on the main task.
 
 #include <stdint.h>
 
-#include "sync_progress.h"
-
 namespace bletx {
 
 struct Status {
   bool advertising = false;
   bool connected = false;
-  bool sending = false;
-  char segment[24] = "";    // piece being sent, or last sent, e.g. "track 30 Nov"
-  SyncProgress progress;    // of the whole sync, not just that piece
-  int32_t bytesLeft = -1;   // bytes the connected phone doesn't have yet; -1 = unknown
-  char lastMsg[48] = "";    // e.g. "Up to date"
+  bool sending = false;  // a piece is on its way: run the loop fast
 };
 
 // Turns Bluetooth on (first call) and starts advertising.
 void start();
 // Stops any transfer, disconnects the phone and stops advertising.
 void stop();
-// Call every loop pass while in Transfer mode.
+// Call every loop pass.
 void loop(uint32_t nowMs);
 
 const Status& status();

@@ -13,9 +13,7 @@
 //   two     the edge of home: past the circle but no trip yet, or just back in it
 //   three   on a trip
 //
-// A group of pulses starts every LED_GROUP_MS. In Transfer mode it's blue instead:
-// pulsing every LED_WAITING_MS while it waits for the phone, steady while the phone
-// is connected. The screen's border and trip strip use the same colours (ui.cpp).
+// A group of pulses starts every LED_GROUP_MS. The screen's border and trip strip use the same colours (ui.cpp).
 //
 // The LED holds its last colour for as long as it has power, even while the chip
 // is in deep sleep or restarting, so off() has to run before switching off.
@@ -35,10 +33,7 @@ enum class Gps : uint8_t { Fault, NoFix, Rough, Good };  // Fault: the card's to
 struct Pulse {
   Colour colour;
   uint8_t count;      // pulses in a group
-  uint32_t periodMs;  // from group to group; 0: steady
 };
-
-enum class Phone : uint8_t { None, Waiting, Connected };  // None: Logging mode
 
 inline Gps gpsFor(bool gpsComms, bool cardOk, bool position, bool good) {
   if (!gpsComms || !cardOk) return Gps::Fault;
@@ -47,15 +42,13 @@ inline Gps gpsFor(bool gpsComms, bool cardOk, bool position, bool good) {
 }
 
 // What to show (test/test_status_led).
-inline Pulse pulseFor(Phone phone, Gps gps, fence::Zone zone) {
-  if (phone == Phone::Connected) return {Colour::Blue, 1, 0};
-  if (phone == Phone::Waiting) return {Colour::Blue, 1, LED_WAITING_MS};
+inline Pulse pulseFor(Gps gps, fence::Zone zone) {
   Colour c = gps == Gps::Fault   ? Colour::Red
              : gps == Gps::NoFix ? Colour::Yellow
              : gps == Gps::Rough ? Colour::White
                                  : Colour::Green;
   uint8_t n = zone == fence::Zone::Home ? 1 : zone == fence::Zone::Edge ? 2 : 3;
-  return {c, n, LED_GROUP_MS};
+  return {c, n};
 }
 
 // How bright a pulse is 'ms' after it started, 0-LED_LEVEL: a smooth swell and
@@ -75,7 +68,7 @@ inline uint8_t groupLevel(uint32_t ms, uint8_t count) {
 // a check that it works and that the colours are the right way round.
 void begin();
 // Call every loop.
-void poll(uint32_t nowMs, Phone phone);
+void poll(uint32_t nowMs);
 // Dark, for good: before deep sleep or a restart.
 void off();
 

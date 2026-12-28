@@ -40,6 +40,12 @@ bool append(Stream s, time_t utc, const char* fields);
 // Writes rows waiting after a card error. Cheap when there are none.
 void tick(uint32_t nowMs);
 
+// Keeps new rows in RAM while something else works on the card's folders (the
+// phone's commands), then writes them. Rows keep their order. Up to
+// LOG_BUFFER_ROWS wait, which is about a minute of logging.
+void hold();
+void release();
+
 // Bulk mode, for the one-off migration at boot: keeps the current file open
 // between rows instead of opening and closing it for each one. Nothing else may
 // touch the card until endBulk().

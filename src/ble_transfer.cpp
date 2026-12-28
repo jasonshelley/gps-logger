@@ -33,7 +33,9 @@ static const char* kTxUuid = "1f5f0003-56c8-49fb-9d0c-055269d0a2e3";  // device 
 // v5: the data streams. The file commands of v1-v4 (LIST, GET, CONFIRM), the
 // trip meter (METER, METER_RESET) and ERASE_LOGS are gone: the logger never
 // deletes data, and the app works out trips for itself.
-static const uint8_t kProtocolVersion = 5;
+// v6: the same messages, from a logger that is always findable and goes on
+// recording while a phone is connected.
+static const uint8_t kProtocolVersion = 6;
 
 enum : uint8_t {
   CMD_HELLO = 0x01,        // [phone_id:16]
@@ -106,6 +108,7 @@ enum : uint8_t {
 static const size_t kMaxCmd = 244;
 static const size_t kMaxChunk = 240;          // payload bytes per DATA notification at most
 static const uint32_t kMaxPiece = 64 * 1024;  // a dropped link loses at most this much of a sync
+static const size_t kBlock = 8 * 1024;        // read from the card at a time
 // Firmware updates: the phone keeps at most kOtaWindow bytes un-acknowledged,
 // and the logger acknowledges every kOtaAckEvery bytes. The window fits in the
 // command queue (kQueueLen commands of up to 239 data bytes), so nothing is dropped.
@@ -132,6 +135,7 @@ static NimBLECharacteristic* s_tx = nullptr;
 static Status s_status;
 static bool s_v5Client = false;  // sent HELLO with a phone id
 static uint32_t s_otaAcked = 0;   // bytes of the update acknowledged to the phone
+static uint32_t s_heardMs = 0;    // the phone's last command, or when it connected
 static uint32_t s_restartAt = 0;  // millis() to restart into new firmware; 0 = not due
 
 // The sync walks this list (built at the first SYNC of a connection).
@@ -140,8 +144,11 @@ static size_t s_cursor = 0;
 static bool s_haveList = false;
 static uint32_t s_unread = 0;  // files and folders with data for this phone that couldn't be read
 
-// The piece being sent.
-static File s_file;
+// The piece being sent. It's read a block at a time and the file closed again, so
+// no file is ever open while the logger writes its own rows to the same one.
+static uint8_t s_block[kBlock];
+static uint32_t s_blockAt = 0;   // where in the file s_block starts
+static size_t s_blockLen = 0;
 static uint8_t s_pieceStream = 0;
 static uint32_t s_pieceDay = 0;
 static uint32_t s_pieceStart = 0, s_pieceLen = 0, s_pieceSent = 0;
@@ -223,7 +230,7 @@ static void sendError(uint8_t code, const char* text) {
 }
 
 static void closePiece() {
-  if (s_file) s_file.close();
+  s_blockLen = 0;
   s_status.sending = false;
   s_pendingLen = 0;
   s_pendingBytes = 0;
@@ -236,32 +243,11 @@ static size_t chunkSize() {
   return (size_t)c < kMaxChunk ? (size_t)c : kMaxChunk;
 }
 
-// "track 30 Nov" or "events undated", for the screen.
-static void describe(uint8_t stream, uint32_t day, char* out, size_t len) {
-  static const char* kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-  const char* name = datalog::name((datalog::Stream)stream);
-  uint32_t m = (day / 100) % 100;
-  if (day == 0 || m < 1 || m > 12) snprintf(out, len, "%s undated", name);
-  else snprintf(out, len, "%s %lu %s", name, (unsigned long)(day % 100), kMonths[m - 1]);
-}
-
-// Bytes on the card that the phone hasn't acknowledged, over 's_segments'.
-static int32_t bytesLeft() {
-  uint64_t left = 0;
-  for (const auto& s : s_segments) {
-    uint32_t a = syncstore::acked(s.stream, s.day);
-    if (s.size > a) left += s.size - a;
-  }
-  return left > 0x7FFFFFFF ? 0x7FFFFFFF : (int32_t)left;
-}
-
 static bool refreshList() {
   if (!storage::ensureMounted(millis())) return false;
   if (!syncstore::listSegments(s_segments, s_unread)) return false;
   s_cursor = 0;
   s_haveList = true;
-  s_status.bytesLeft = syncstore::haveClient() ? bytesLeft() : -1;
-  s_status.progress.start(s_status.bytesLeft > 0 ? s_status.bytesLeft : 0);
   return true;
 }
 
@@ -319,70 +305,57 @@ static void handleStatus() {
   sendEvent(end, sizeof(end));
 }
 
+// Reads the block at 'offset' of the piece's segment. False if the card failed.
+static bool readBlock(uint32_t offset) {
+  s_blockLen = 0;
+  char path[80];
+  if (!syncstore::segmentPath(s_pieceStream, s_pieceDay, path, sizeof(path))) return false;
+  File f = SD.open(path, FILE_READ);
+  if (!f) return false;
+  size_t want = s_pieceStart + s_pieceLen - offset;
+  if (want > kBlock) want = kBlock;
+  size_t n = f.seek(offset) ? f.read(s_block, want) : 0;
+  f.close();
+  if (n != want) return false;
+  s_blockAt = offset;
+  s_blockLen = n;
+  return true;
+}
+
 // SYNC -> the next piece the phone doesn't have (SEGMENT, DATA..., SEGMENT_END),
-// or SYNC_DONE when it has everything.
+// or SYNC_DONE when it has everything. "Everything" is up to when the list was
+// made: today's files grow all the time, and what's added goes in the next list.
 static void handleSync() {
   if (!syncstore::haveClient()) return sendError(ERR_NO_PHONE_ID, "Send HELLO with a phone id first");
-  if (!s_haveList && !refreshList()) return sendError(ERR_SD, "SD card not available");
-  while (s_cursor < s_segments.size()) {
-    syncstore::Segment& seg = s_segments[s_cursor];
+  if (!storage::ensureMounted(millis()) || (!s_haveList && !refreshList())) return sendError(ERR_SD, "SD card not available");
+  for (; s_cursor < s_segments.size(); s_cursor++) {
+    const syncstore::Segment& seg = s_segments[s_cursor];
     uint32_t from = syncstore::acked(seg.stream, seg.day);
-    char path[80];
-    if (!syncstore::segmentPath(seg.stream, seg.day, path, sizeof(path))) {
-      s_cursor++;
-      continue;
-    }
-    File f = SD.open(path, FILE_READ);
-    if (!f) {
-      // Skipped, so the rest still comes, but the phone is told (SYNC_DONE).
-      if (seg.size > from) {
-        s_unread++;
-        Serial.printf("[ble] couldn't open %s\n", path);
-      }
-      s_cursor++;
-      continue;
-    }
-    uint32_t size = f.size();  // may have grown since the list was made (power rows)
-    if (size <= from) {
-      f.close();
-      s_cursor++;
-      continue;
-    }
-    if (from > 0 && !f.seek(from)) {
-      f.close();
-      storage::markFailed();
-      return sendError(ERR_READ, "Read failed");
-    }
-    if (size > seg.size) {
-      s_status.progress.grew(size - seg.size);
-      seg.size = size;
-    }
-    uint32_t len = size - from;
-    if (len > kMaxPiece) len = kMaxPiece;  // the rest comes at the next SYNC
-    s_file = f;
+    if (seg.size <= from) continue;
     s_pieceStream = seg.stream;
     s_pieceDay = seg.day;
     s_pieceStart = from;
-    s_pieceLen = len;
+    s_pieceLen = seg.size - from < kMaxPiece ? seg.size - from : kMaxPiece;  // the rest comes at the next SYNC
+    if (!readBlock(from)) {
+      // Skipped, so the rest still comes, but the phone is told (SYNC_DONE).
+      s_unread++;
+      Serial.printf("[ble] couldn't read %s %lu\n", datalog::name((datalog::Stream)seg.stream), (unsigned long)seg.day);
+      continue;
+    }
     s_pieceSent = 0;
     s_crc = 0;
     s_pendingLen = 0;
     s_status.sending = true;
-    s_status.progress.pieceStarted();
-    describe(seg.stream, seg.day, s_status.segment, sizeof(s_status.segment));
-    snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Syncing");
     uint8_t buf[14];
     buf[0] = EVT_SEGMENT;
     buf[1] = seg.stream;
     put32(buf + 2, seg.day);
     put32(buf + 6, from);
-    put32(buf + 10, len);
+    put32(buf + 10, s_pieceLen);
     sendEvent(buf, sizeof(buf));
     return;
   }
   s_haveList = false;  // a later SYNC looks again, for anything logged since
-  s_status.bytesLeft = 0;
-  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), s_unread ? "Some files unreadable" : "Up to date");
   uint8_t done[2] = {EVT_SYNC_DONE, (uint8_t)(s_unread < 255 ? s_unread : 255)};
   sendEvent(done, sizeof(done));
 }
@@ -399,8 +372,6 @@ static void handleAck(const uint8_t* arg, size_t len) {
   if (crc != s_doneCrc) return sendError(ERR_CRC_MISMATCH, "CRC doesn't match; send SYNC again");
   if (!syncstore::recordAck(stream, day, end)) return sendError(ERR_SD, "Couldn't save the upload log");
   s_haveDone = false;
-  s_status.progress.pieceAcked();
-  if (s_status.bytesLeft > 0) s_status.bytesLeft = bytesLeft();
   uint8_t buf[10];
   buf[0] = EVT_ACKED;
   buf[1] = stream;
@@ -525,7 +496,6 @@ static void handleStartFresh(const uint8_t* arg, size_t len) {
   if (len < 5 || memcmp(arg, "FRESH", 5) != 0) return sendError(ERR_BAD_FRESH, "START_FRESH needs FRESH");
   if (!storage::ensureMounted(millis())) return sendError(ERR_SD, "SD card not available");
   closePiece();
-  datalog::endBulk();
   syncstore::closeClient();  // its upload log moves with /data
   char path[48];
   time_t from = len >= 9 ? (time_t)get32(arg + 5) : 0;
@@ -671,7 +641,6 @@ static void handleSetAngler(const uint8_t* arg, size_t len, bool withId) {
   if (r == anglers::SetResult::Invalid) return sendError(ERR_BAD_ANGLERS, why);
   if (r == anglers::SetResult::SaveFailed) return sendError(ERR_SD, why);
   s_anglersChanged = true;
-  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Anglers set");
   sendAnglers();
 }
 
@@ -694,7 +663,6 @@ static void fwEnded(const char* msg) {
 }
 
 static void otaError(ota::Error e) {
-  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "%s", ota::errorText(e));
   fwEnded(ota::errorText(e));
   sendError(e, ota::errorText(e));
 }
@@ -720,7 +688,6 @@ static void handleOtaBegin(const uint8_t* arg, size_t len) {
   ota::Error e = ota::begin(get32(arg), get32(arg + 4), (arg[8] & 1) != 0);
   if (e != ota::OK) return otaError(e);
   s_otaAcked = 0;
-  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Updating firmware");
   s_fw = FwStatus();
   s_fw.phase = FwStatus::Receiving;
   s_fw.toBuild = ota::incomingBuild();
@@ -755,15 +722,12 @@ static void handleOtaData(const uint8_t* arg, size_t len) {
   s_fw.received = got;
   if (got - s_otaAcked >= kOtaAckEvery || got == ota::size()) {
     sendOtaAck();
-    snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Updating firmware %lu%%",
-             (unsigned long)((uint64_t)got * 100 / ota::size()));
   }
 }
 
 static void handleOtaEnd(const uint8_t* arg, size_t len) {
   ota::Error e = ota::finish(arg, len);
   if (e != ota::OK) return otaError(e);
-  snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Restarting into new firmware");
   s_fw.phase = FwStatus::Installed;
   s_fw.received = s_fw.size;
   s_fw.endedMs = millis();
@@ -833,13 +797,9 @@ static void handleCommand(const Cmd& c) {
     case CMD_OTA_END:
       return handleOtaEnd(arg, argLen);
     case CMD_ABORT:
-      if (s_status.sending) {
-        closePiece();
-        snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Cancelled");
-      }
+      closePiece();
       if (ota::active()) {
         ota::abort();
-        snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Update cancelled");
         fwEnded("Cancelled on the phone");
       }
       return;
@@ -858,20 +818,21 @@ static void pumpTransfer() {
       if (want > s_pieceLen - s_pieceSent) want = s_pieceLen - s_pieceSent;
       s_pending[0] = EVT_DATA;
       put32(s_pending + 1, s_pieceStart + s_pieceSent);
-      int n = s_file.read(s_pending + 5, want);
-      if (n <= 0) {
+      uint32_t at = s_pieceStart + s_pieceSent;
+      if ((at < s_blockAt || at >= s_blockAt + s_blockLen) && !readBlock(at)) {
         closePiece();
         storage::markFailed();
-        snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Read error");
         return sendError(ERR_READ, "Read failed");
       }
+      size_t n = s_blockAt + s_blockLen - at;
+      if (n > want) n = want;
+      memcpy(s_pending + 5, s_block + (at - s_blockAt), n);
       s_crc = crc32Update(s_crc, s_pending + 5, n);
       s_pendingLen = 5 + n;
       s_pendingBytes = n;
     }
     if (!s_tx->notify(s_pending, s_pendingLen, s_connHandle)) return;  // out of buffers; retry next pass
     s_pieceSent += s_pendingBytes;
-    s_status.progress.pieceSent(s_pendingBytes);
     s_pendingLen = 0;
   }
 
@@ -889,7 +850,8 @@ static void pumpTransfer() {
     s_doneEnd = end;
     s_doneCrc = s_crc;
     closePiece();
-    Serial.printf("[ble] sent %s to %lu, crc %08lx\n", s_status.segment, (unsigned long)end, (unsigned long)s_crc);
+    Serial.printf("[ble] sent %s %lu to %lu, crc %08lx\n", datalog::name((datalog::Stream)s_pieceStream),
+                  (unsigned long)s_pieceDay, (unsigned long)end, (unsigned long)s_crc);
     sendEvent(buf, sizeof(buf));
   }
 }
@@ -921,6 +883,8 @@ static void initBle() {
   adv->setAdvertisementData(advData);
   adv->setScanResponseData(scanData);
   adv->enableScanResponse(true);
+  adv->setMinInterval(BLE_ADVERT_UNITS);
+  adv->setMaxInterval(BLE_ADVERT_UNITS);
   s_initialised = true;
 }
 
@@ -928,25 +892,26 @@ static void endSession() {
   closePiece();
   if (ota::active()) {
     ota::abort();
-    snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Update stopped: disconnected");
     fwEnded("Stopped: the phone disconnected");
   }
   syncstore::closeClient();
   s_v5Client = false;
   s_haveList = false;
   s_haveDone = false;
-  s_status.bytesLeft = -1;
 }
+
+static bool s_started = false;
 
 void start() {
   if (!s_initialised) initBle();
-  if (!NimBLEDevice::getAdvertising()->isAdvertising()) NimBLEDevice::startAdvertising();
-  s_status.advertising = true;
-  Serial.println("[ble] advertising");
+  s_started = true;
+  s_status.advertising = NimBLEDevice::startAdvertising();
+  Serial.printf("[ble] advertising: %s\n", s_status.advertising ? "ok" : "failed");
 }
 
 void stop() {
   if (!s_initialised) return;
+  s_started = false;
   endSession();
   s_server->advertiseOnDisconnect(false);
   NimBLEDevice::stopAdvertising();
@@ -958,23 +923,49 @@ void stop() {
   Serial.println("[ble] stopped");
 }
 
-void loop(uint32_t) {
+// NimBLE advertises again by itself when a phone goes. Nobody can press anything to
+// mend it if that ever fails, so look every few seconds.
+static void keepAdvertising(uint32_t nowMs) {
+  static uint32_t s_checkedMs = 0;
+  if (!s_started || nowMs - s_checkedMs < BLE_ADVERT_CHECK_MS) return;
+  s_checkedMs = nowMs;
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  if (!adv->isAdvertising() && !s_connected) {
+    Serial.println("[ble] not advertising; starting again");
+    adv->start();
+  }
+  s_status.advertising = adv->isAdvertising();
+}
+
+void loop(uint32_t nowMs) {
   if (!s_initialised) return;
   bool wasConnected = s_status.connected;
   s_status.connected = s_connected;
   if (wasConnected && !s_connected) {
-    if (s_status.sending) snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Disconnected mid-sync");
     endSession();
     xQueueReset(s_cmdQueue);
     Serial.println("[ble] phone disconnected");
   } else if (!wasConnected && s_connected) {
+    s_heardMs = nowMs;
     Serial.println("[ble] phone connected");
   }
-  if (!s_connected) return;
+  if (!s_connected) return keepAdvertising(nowMs);
 
   Cmd c;
-  while (xQueueReceive(s_cmdQueue, &c, 0) == pdTRUE) handleCommand(c);
+  while (xQueueReceive(s_cmdQueue, &c, 0) == pdTRUE) {
+    // Rows logged while a command works on the card's folders wait until it's done.
+    datalog::hold();
+    handleCommand(c);
+    datalog::release();
+    s_heardMs = millis();
+  }
   pumpTransfer();
+  if (s_status.sending) s_heardMs = nowMs;
+  if ((int32_t)(nowMs - s_heardMs) >= (int32_t)BLE_IDLE_MS) {
+    Serial.println("[ble] the phone has gone quiet: letting it go");
+    s_heardMs = nowMs;
+    s_server->disconnect(s_connHandle);
+  }
 }
 
 bool restartDue(uint32_t nowMs) { return s_restartAt && (int32_t)(nowMs - s_restartAt) >= 0; }

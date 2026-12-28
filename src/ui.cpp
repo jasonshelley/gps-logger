@@ -36,8 +36,7 @@ LV_FONT_DECLARE(font_fredoka_12);
 namespace ui {
 
 static lv_obj_t* s_loggerScreen;
-static lv_obj_t* s_transferScreen;
-static lv_obj_t* s_firmwareScreen;  // Transfer mode while a firmware update comes in
+static lv_obj_t* s_firmwareScreen;  // while a firmware update comes in
 
 // ---- Logger screen: two pages, one press apart (cosy cabin look) ----
 // The look is docs/art-direction.md's: the pixel-art lake for the part of the day,
@@ -129,15 +128,6 @@ static const int kDetailRows = 12;
 static lv_obj_t* s_details;
 static lv_obj_t* s_detailValue[kDetailRows];
 
-// Transfer screen
-static lv_obj_t* s_transferBox;
-static lv_obj_t* s_bleLabel;
-static lv_obj_t* s_fileLabel;
-static lv_obj_t* s_progressBar;
-static lv_obj_t* s_progressLabel;
-static lv_obj_t* s_leftLabel;
-static lv_obj_t* s_lastMsgLabel;
-
 // ---- Firmware update screen ----
 static lv_obj_t* s_fwBox;
 static lv_obj_t* s_fwBuilds;    // "Build 138 > 139"
@@ -145,7 +135,7 @@ static lv_obj_t* s_fwPercent;   // "42%"
 static lv_obj_t* s_fwBar;
 static lv_obj_t* s_fwBytes;     // "512 / 1380 KB"
 static lv_obj_t* s_fwMsg;       // "Keep the phone close", "Installed. Restarting", an error
-// A failed or cancelled update stays on screen this long, then it's back to Transfer.
+// A failed or cancelled update stays on screen this long, then the logger's own screen is back.
 static const uint32_t kFwFailShowMs = 15000;
 
 static const lv_color_t kWhite = lv_color_hex(0xFFFFFF);
@@ -1157,37 +1147,6 @@ static void buildLogger() {
   applyPart(partNow());
 }
 
-static void buildTransfer() {
-  s_transferScreen = lv_obj_create(nullptr);
-  s_transferBox = makeBox(s_transferScreen);
-  lv_obj_set_style_border_color(s_transferBox, palette(LV_PALETTE_BLUE), 0);
-
-  makeLabel(s_transferBox, &font_fredoka_24, LV_ALIGN_TOP_MID, 0, 16, "Transfer");
-  s_bleLabel = makeLabel(s_transferBox, &font_fredoka_16, LV_ALIGN_TOP_MID, 0, 52, "");
-  makeSeparator(s_transferBox, 80);
-
-  makeLabel(s_transferBox, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 90, "Sending", kGrey);
-  s_fileLabel = makeLabel(s_transferBox, &font_fredoka_16, LV_ALIGN_TOP_MID, 0, 106);
-
-  s_progressBar = lv_bar_create(s_transferBox);
-  lv_obj_set_size(s_progressBar, 140, 14);
-  lv_obj_align(s_progressBar, LV_ALIGN_TOP_MID, 0, 130);
-  lv_bar_set_range(s_progressBar, 0, 1000);
-  lv_obj_set_style_bg_color(s_progressBar, palette(LV_PALETTE_GREEN), LV_PART_INDICATOR);
-  s_progressLabel = makeLabel(s_transferBox, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 150, "");
-
-  makeSeparator(s_transferBox, 175);
-  s_leftLabel = makeLabel(s_transferBox, &font_fredoka_20, LV_ALIGN_TOP_MID, 0, 186, "");
-  s_lastMsgLabel = makeLabel(s_transferBox, &font_fredoka_16, LV_ALIGN_TOP_MID, 0, 222, "");
-  lv_label_set_long_mode(s_lastMsgLabel, LV_LABEL_LONG_WRAP);
-  lv_obj_set_width(s_lastMsgLabel, 150);
-  lv_obj_set_style_text_align(s_lastMsgLabel, LV_TEXT_ALIGN_CENTER, 0);
-
-  lv_obj_t* hint = makeLabel(s_transferBox, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 272,
-                             "Sync from the\nCatch Log app", kGrey);
-  lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
-}
-
 static void buildFirmware() {
   s_firmwareScreen = lv_obj_create(nullptr);
   s_fwBox = makeBox(s_firmwareScreen);
@@ -1212,16 +1171,10 @@ static void buildFirmware() {
   lv_obj_set_style_text_align(s_fwMsg, LV_TEXT_ALIGN_CENTER, 0);
 }
 
-void begin(Mode initial) {
+void begin() {
   buildLogger();
-  buildTransfer();
   buildFirmware();
-  showMode(initial);
-}
-
-void showMode(Mode m) {
-  lv_obj_t* screen = m == Mode::Transfer ? s_transferScreen : s_loggerScreen;
-  if (lv_scr_act() != screen) lv_scr_load(screen);
+  lv_scr_load(s_loggerScreen);
 }
 
 // ---- Logger screen updates ----
@@ -1654,15 +1607,18 @@ void nextPage(uint32_t nowMs) {
   refreshLogger(nowMs, true);
 }
 
-// ---- Transfer screen ----
+// ---- Firmware screen ----
 
 // The firmware screen while an update comes in, until the restart, and for a
-// while after one fails. True if it's showing.
-static bool refreshFirmware(uint32_t nowMs) {
+// while after one fails; then back to the logger's own.
+bool refreshFirmware(uint32_t nowMs) {
   const bletx::FwStatus& fw = bletx::fwStatus();
   bool show = fw.phase == bletx::FwStatus::Receiving || fw.phase == bletx::FwStatus::Installed ||
               (fw.phase == bletx::FwStatus::Failed && nowMs - fw.endedMs < kFwFailShowMs);
-  if (!show) return false;
+  if (!show) {
+    if (lv_scr_act() != s_loggerScreen) lv_scr_load(s_loggerScreen);
+    return false;
+  }
   if (lv_scr_act() != s_firmwareScreen) lv_scr_load(s_firmwareScreen);
 
   char buf[48];
@@ -1697,36 +1653,6 @@ static bool refreshFirmware(uint32_t nowMs) {
   if (lv_obj_get_style_bg_color(s_fwBar, LV_PART_INDICATOR).full != c.full)
     lv_obj_set_style_bg_color(s_fwBar, c, LV_PART_INDICATOR);
   return true;
-}
-
-void refreshTransfer(uint32_t nowMs) {
-  if (refreshFirmware(nowMs)) return;
-  if (lv_scr_act() == s_firmwareScreen) lv_scr_load(s_transferScreen);
-  const bletx::Status& st = bletx::status();
-  char buf[48];
-
-  setBorder(s_transferBox,
-            palette(st.connected ? LV_PALETTE_GREEN : st.advertising ? LV_PALETTE_ORANGE : LV_PALETTE_RED));
-  if (st.connected) snprintf(buf, sizeof(buf), LV_SYMBOL_BLUETOOTH " Connected");
-  else if (st.advertising) snprintf(buf, sizeof(buf), LV_SYMBOL_BLUETOOTH " Waiting for phone");
-  else snprintf(buf, sizeof(buf), LV_SYMBOL_BLUETOOTH " Off");
-  setText(s_bleLabel, buf);
-
-  setText(s_fileLabel, st.segment[0] ? st.segment : "--");
-  int permille = st.progress.permille();
-  if (lv_bar_get_value(s_progressBar) != permille) lv_bar_set_value(s_progressBar, permille, LV_ANIM_OFF);
-  if (st.progress.total)
-    snprintf(buf, sizeof(buf), "%.1f / %.1f KB", st.progress.sent() / 1024.0, st.progress.total / 1024.0);
-  else buf[0] = 0;
-  setText(s_progressLabel, buf);
-
-  // How much the connected phone doesn't have yet.
-  if (st.bytesLeft < 0) snprintf(buf, sizeof(buf), "--");
-  else if (st.bytesLeft == 0) snprintf(buf, sizeof(buf), "Up to date");
-  else if (st.bytesLeft < 1024 * 1024) snprintf(buf, sizeof(buf), "%.0f KB to go", st.bytesLeft / 1024.0);
-  else snprintf(buf, sizeof(buf), "%.1f MB to go", st.bytesLeft / 1048576.0);
-  setText(s_leftLabel, buf);
-  setText(s_lastMsgLabel, st.lastMsg);
 }
 
 // ---- Notice (power) ----

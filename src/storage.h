@@ -42,6 +42,10 @@ void removeTree(const char* dir, int& deleted, int& failed);
 // written; nothing is lost then, but it may all be in the archive.
 bool archiveLogs(uint32_t boot, time_t from, char* out, size_t cap);
 
+// Called every so often during the slow jobs here (long folders, archiveLogs), so
+// GPS fixes and button presses aren't missed meanwhile. It mustn't touch the card.
+void setMeanwhile(void (*fn)());
+
 // Builds an absolute path: "x" -> "/x", "/x" -> "/x".
 void absPath(const char* in, char* out, size_t len);
 

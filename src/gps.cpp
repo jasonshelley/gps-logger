@@ -39,6 +39,8 @@ void begin() {
   if (s_powered) return;
   pinMode(PIN_GPS_POWER, OUTPUT);
   digitalWrite(PIN_GPS_POWER, LOW);  // transistor on: the GPS gets 3V3
+  // Room for about 4 s of sentences while the loop is busy with the card or the phone.
+  Serial1.setRxBufferSize(4096);
   // Serial1.begin() returns straight away; there's nothing to wait for.
   Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
   s_powered = true;

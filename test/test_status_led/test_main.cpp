@@ -11,10 +11,9 @@ using namespace statusled;
 void setUp() {}
 void tearDown() {}
 
-static void expect(Colour c, int count, uint32_t periodMs, Pulse got) {
+static void expect(Colour c, int count, Pulse got) {
   TEST_ASSERT_EQUAL_INT((int)c, (int)got.colour);
   TEST_ASSERT_EQUAL_INT(count, got.count);
-  TEST_ASSERT_EQUAL_UINT32(periodMs, got.periodMs);
 }
 
 static void test_gps_state() {
@@ -30,13 +29,7 @@ static void test_colour_is_the_gps_and_count_is_the_trip() {
   const Colour colour[] = {Colour::Red, Colour::Yellow, Colour::White, Colour::Green};
   const fence::Zone zone[] = {fence::Zone::Home, fence::Zone::Edge, fence::Zone::Away};
   for (int g = 0; g < 4; g++)
-    for (int z = 0; z < 3; z++) expect(colour[g], z + 1, LED_GROUP_MS, pulseFor(Phone::None, gps[g], zone[z]));
-}
-
-static void test_transfer_is_blue_whatever_else() {
-  expect(Colour::Blue, 1, LED_WAITING_MS, pulseFor(Phone::Waiting, Gps::Good, fence::Zone::Away));
-  expect(Colour::Blue, 1, LED_WAITING_MS, pulseFor(Phone::Waiting, Gps::Fault, fence::Zone::Home));
-  expect(Colour::Blue, 1, 0, pulseFor(Phone::Connected, Gps::Good, fence::Zone::Away));  // 0: steady
+    for (int z = 0; z < 3; z++) expect(colour[g], z + 1, pulseFor(gps[g], zone[z]));
 }
 
 static void test_groups_can_be_counted() {
@@ -66,7 +59,6 @@ int main(int, char**) {
   RUN_TEST(test_gps_state);
   RUN_TEST(test_colour_is_the_gps_and_count_is_the_trip);
   RUN_TEST(test_groups_can_be_counted);
-  RUN_TEST(test_transfer_is_blue_whatever_else);
   RUN_TEST(test_pulse_swells_and_fades);
   return UNITY_END();
 }

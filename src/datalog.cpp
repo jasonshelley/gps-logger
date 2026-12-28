@@ -35,6 +35,8 @@ static uint32_t s_lastRetryMs = 0;
 // checked the first time this boot that a stream writes to them.
 static char s_checked[kStreamCount][40];
 
+static bool s_hold = false;  // rows wait (hold())
+
 // Bulk mode: one file held open.
 static bool s_bulk = false;
 static File s_bulkFile;
@@ -171,12 +173,20 @@ bool append(Stream s, time_t utc, const char* fields) {
     rowcheck::seal(r.text, len, sizeof(r.text));
   }
   s_count++;
+  if (s_hold) return s_lastWriteOk;  // written at release()
   return writeQueued();
 }
 
 void tick(uint32_t nowMs) {
-  if (s_count == 0 || nowMs - s_lastRetryMs < 1000) return;
+  if (s_hold || s_count == 0 || nowMs - s_lastRetryMs < 1000) return;
   s_lastRetryMs = nowMs;
+  writeQueued();
+}
+
+void hold() { s_hold = true; }
+
+void release() {
+  s_hold = false;
   writeQueued();
 }
 

@@ -16,6 +16,12 @@ static bool s_mounted = false;
 static uint32_t s_lastAttemptMs = 0;
 static const uint32_t kRetryMs = 5000;
 
+static void (*s_meanwhile)() = nullptr;
+void setMeanwhile(void (*fn)()) { s_meanwhile = fn; }
+static void meanwhile() {
+  if (s_meanwhile) s_meanwhile();
+}
+
 static bool mount() {
   s_lastAttemptMs = millis();
   if (!SD.begin(PIN_SD_CS, SPI, SD_SPI_HZ)) {
@@ -110,6 +116,7 @@ int listEntries(const char* dir, const std::function<void(const char*, size_t, b
     fn(baseName(e.name()), e.isDirectory() ? 0 : e.size(), e.isDirectory());
     count++;
     e.close();
+    if (count % 8 == 0) meanwhile();
   }
   root.close();
   return count;
@@ -144,12 +151,15 @@ void removeTree(const char* dir, int& deleted, int& failed) {
   if (!SD.rmdir(dir)) Serial.printf("[sd] couldn't remove %s\n", dir);
 }
 
-// An open file as log_split.h reads it, letting other tasks run now and then.
+// An open file as log_split.h reads it, keeping up with everything else as it goes.
 struct RowSource {
   File& f;
   uint32_t reads = 0;
   int read(uint8_t* b, size_t n) {
-    if (++reads % 16 == 0) delay(1);
+    if (++reads % 4 == 0) {
+      meanwhile();
+      delay(1);
+    }
     return f.read(b, n);
   }
 };
