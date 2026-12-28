@@ -61,7 +61,7 @@ void lcdSetBacklight(uint8_t percent) {
   ledcWrite(PIN_LCD_BL, (uint32_t)percent * 10);
 }
 
-static bool s_awake = false;  // lcdInit() has run since the last lcdSleep()
+static bool s_awake = false;  // lcdInit() or lcdWake() has run since the last lcdSleep()
 
 void lcdSleep() {
   s_awake = false;
@@ -69,6 +69,14 @@ void lcdSleep() {
   writeCommand(0x10);  // sleep in: the panel draws a few microamps
   delay(5);
   digitalWrite(PIN_LCD_CS, HIGH);
+}
+
+void lcdWake() {
+  if (s_awake) return;
+  s_awake = true;
+  writeCommand(0x11);  // sleep out
+  delay(5);            // before the next command
+  writeCommand(0x29);  // display on
 }
 
 void lcdInit() {

@@ -152,6 +152,7 @@ void off(const char* why) {
   tracklog::logEvent("power_off", why, millis());  // written straight to the card
   battery::save();  // the gauge's learning about this pack
   trip::save();     // the trip carries on at the next switch-on
+  lcdWake();
   ui::showNotice("Switching off", why);
   lcdSetBacklight(BACKLIGHT_BRIGHT_PERCENT);
   lv_refr_now(nullptr);

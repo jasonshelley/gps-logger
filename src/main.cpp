@@ -18,6 +18,7 @@
 #include "migrate.h"
 #include "ota.h"
 #include "power.h"
+#include "screen_power.h"
 #include "st7789.h"
 #include "status_led.h"
 #include "storage.h"
@@ -46,20 +47,28 @@ static uint32_t s_transferActiveAt = 0;  // entering Transfer, or the phone last
 static uint32_t s_lastSlowUi = 0;
 static uint32_t s_lastFastUi = 0;
 
-// ---- Backlight: bright for a while after something happens, dim otherwise ----
-static uint32_t s_awakeUntil = 0;
-static uint8_t s_backlight = BACKLIGHT_BRIGHT_PERCENT;  // lcdInit() leaves it bright
+// ---- Screen: on for a while after something happens, off otherwise (screen_power.h) ----
+static ScreenPower s_screen;
 
-static void wakeScreen(uint32_t now) { s_awakeUntil = now + BACKLIGHT_AWAKE_MS; }
-static bool screenDim() { return s_backlight != BACKLIGHT_BRIGHT_PERCENT; }
+static void wakeScreen(uint32_t now) { s_screen.keepOn(now); }
+static uint8_t backlight() { return s_screen.lit() ? BACKLIGHT_BRIGHT_PERCENT : 0; }
 
-static void updateBacklight(uint32_t now) {
-  uint8_t want = (int32_t)(s_awakeUntil - now) > 0 ? BACKLIGHT_BRIGHT_PERCENT : BACKLIGHT_DIM_PERCENT;
-  if (want != s_backlight) {
-    lcdSetBacklight(want);
-    s_backlight = want;
-    battery::setBacklight(want, now);
+static void updateScreen(uint32_t now) {
+  switch (s_screen.step(now)) {
+    case ScreenPower::Step::None: return;
+    case ScreenPower::Step::WakePanel:
+      lcdWake();
+      s_lastSlowUi = s_lastFastUi = 0;  // redraw on the next pass, before it's lit
+      return;
+    case ScreenPower::Step::Light:
+      lcdSetBacklight(BACKLIGHT_BRIGHT_PERCENT);
+      break;
+    case ScreenPower::Step::TurnOff:
+      lcdSetBacklight(0);
+      lcdSleep();
+      break;
   }
+  battery::setBacklight(backlight(), now);
 }
 
 // ---- Auto-off: at home, no movement, no button and no phone for AUTO_OFF_MS ----
@@ -150,7 +159,7 @@ static void checkLowBattery(uint32_t now) {
 
 // ---- Charging, told from the voltage (charge_detect.h) ----
 // An event for each change, so the synced data shows how well it's told. The
-// screen brightens when a charge starts or ends, to show it's been noticed.
+// screen comes on when a charge starts or ends, to show it's been noticed.
 static void checkCharging(uint32_t now) {
   static charge::State s_was = charge::State::None;
   charge::State is = battery::charging();
@@ -276,17 +285,17 @@ void loop() {
   bool anyDown = s_power.isDown() || s_boot.isDown();
   for (Button* b : s_catchButtons) anyDown |= b->isDown();
   if (anyDown) noteActivity(now);
+  // The screen comes on as a button goes down; what the press does (a catch, say)
+  // follows as it's let go, the same as with the screen on.
+  s_screen.buttons(anyDown, now);
 
   if (s_power.takeHold()) power::off("power button");  // never returns
   if (s_boot.takeHold())
     enterMode(s_mode == Mode::Logging ? Mode::Transfer : Mode::Logging, "BOOT held");
   if (s_boot.takePress() | s_power.takePress()) {
-    // While the screen is dim, the first press only brightens it and stays on the
-    // logger screen; presses while it's bright step through the pages.
-    bool wasDim = screenDim();
+    // A press that turned the screen on does only that; the next one turns the page.
+    if (s_screen.pressTurnsPage() && s_mode == Mode::Logging) ui::nextPage(now);
     wakeScreen(now);
-    if (wasDim) updateBacklight(now);
-    else if (s_mode == Mode::Logging) ui::nextPage(now);
   }
 
   // The anglers were read with the card missing; the card is back.
@@ -313,10 +322,10 @@ void loop() {
       if (gpsrx::currentFix(fix, now)) tracklog::onLocation(fix, now);
     }
     for (int i = 0; i < kButtons; i++) handleCatchButton(i, now);
-    ui::animate(now, !screenDim());
+    ui::animate(now, !s_screen.off());
 
     bool slow = now - s_lastSlowUi >= UI_SLOW_REFRESH_MS || s_lastSlowUi == 0;
-    if (slow || now - s_lastFastUi >= UI_FAST_REFRESH_MS) {
+    if (!s_screen.off() && (slow || now - s_lastFastUi >= UI_FAST_REFRESH_MS)) {
       ui::refreshLogger(now, slow);
       if (slow) s_lastSlowUi = now;
       s_lastFastUi = now;
@@ -352,14 +361,14 @@ void loop() {
     // Signed: s_transferActiveAt can be a millisecond after 'now' when enterMode() set it this pass.
     if ((int32_t)(now - s_transferActiveAt) >= (int32_t)TRANSFER_IDLE_MS)
       enterMode(Mode::Logging, "no phone for 10 min");
-    if (now - s_lastFastUi >= UI_FAST_REFRESH_MS || s_lastFastUi == 0) {
+    if (!s_screen.off() && (now - s_lastFastUi >= UI_FAST_REFRESH_MS || s_lastFastUi == 0)) {
       ui::refreshTransfer(now);
       s_lastFastUi = now;
     }
   }
 
   // Both modes: the clock event, power rows, and retrying rows after a card error.
-  tracklog::tick(now, s_mode == Mode::Transfer, s_backlight);
+  tracklog::tick(now, s_mode == Mode::Transfer, backlight());
   checkCharging(now);
   checkAutoOff(now);
   checkLowBattery(now);
@@ -368,7 +377,7 @@ void loop() {
   statusled::poll(now, s_mode == Mode::Logging      ? statusled::Phone::None
                        : bletx::status().connected ? statusled::Phone::Connected
                                                    : statusled::Phone::Waiting);
-  updateBacklight(now);
-  lvglTask();
+  updateScreen(now);
+  if (!s_screen.off()) lvglTask();
   delay(fastLoop ? 1 : LOOP_IDLE_MS);
 }

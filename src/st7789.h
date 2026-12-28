@@ -18,5 +18,9 @@ void lcdDrawWindow(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, const uin
 
 // 0-100 %.
 void lcdSetBacklight(uint8_t percent);
-// Display off and sleep-in, for the soft power-off. lcdInit() wakes it again.
+// Display off and sleep-in. The panel keeps its picture and can still be drawn to.
+// lcdWake() brings it back; after a soft power-off, lcdInit() does.
 void lcdSleep();
+// Wakes the panel from lcdSleep(). Give it LCD_WAKE_MS before turning the backlight
+// up. Does nothing if it's awake.
+void lcdWake();

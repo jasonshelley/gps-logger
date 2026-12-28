@@ -23,14 +23,14 @@ static uint32_t s_chargeEndedMs = 0;    // ... since then
 static const uint32_t kSaveEveryMs = 10UL * 60 * 1000;
 
 // The load, for the gauge (battery_gauge.h): readings count as steady once the
-// screen has been dim for BATT_SETTLE_MS, the load the discharge curve was
-// measured at. Each bright-to-dim change also measures how far a bright screen
+// screen has been off for BATT_SETTLE_MS, close to the load the discharge curve was
+// measured at (a dim screen, about 15 mA more). Each time it goes off also measures how far a bright screen
 // pulls the voltage down.
 static uint8_t s_backlight = BACKLIGHT_BRIGHT_PERCENT;  // the screen starts bright
 static uint32_t s_backlightSinceMs = 0;
 static bool s_transfer = false;       // Bluetooth is on
 static uint32_t s_transferSinceMs = 0;  // ... or off since then
-static uint16_t s_mvBright = 0;       // smoothed voltage just before the screen dimmed, 0 if not usable
+static uint16_t s_mvBright = 0;       // smoothed voltage just before the screen went off, 0 if not usable
 static bool s_sagPending = false;     // measure the sag at the first steady reading
 static uint16_t s_sagMv = 0;          // bright screen's sag, averaged; 0 until measured
 static uint32_t s_lastSteadyMs = 0;   // last steady reading, 0 if none this boot
@@ -90,8 +90,8 @@ void poll(uint32_t nowMs) {
   // The gauge follows the smoothed voltage on battery; USB or a charger ends the run.
   Source src = source();
   if (src == Source::Battery) {
-    bool dim = s_backlight < BACKLIGHT_BRIGHT_PERCENT;
-    bool steady = dim && !s_transfer && nowMs - s_backlightSinceMs >= BATT_SETTLE_MS &&
+    bool off = s_backlight < BACKLIGHT_BRIGHT_PERCENT;
+    bool steady = off && !s_transfer && nowMs - s_backlightSinceMs >= BATT_SETTLE_MS &&
                   nowMs - s_transferSinceMs >= BATT_SETTLE_MS;
     const bool settled = steady;
     uint16_t mv = s_mv;
@@ -104,7 +104,7 @@ void poll(uint32_t nowMs) {
     }
     // Bright for a long time in Logging mode (buttons pressed often): the bright reading plus the
     // measured sag stands in, so the gauge doesn't stall.
-    if (!steady && !dim && !s_transfer && s_sagMv && nowMs - s_backlightSinceMs >= BATT_STEADY_FALLBACK_MS &&
+    if (!steady && !off && !s_transfer && s_sagMv && nowMs - s_backlightSinceMs >= BATT_STEADY_FALLBACK_MS &&
         (!s_lastSteadyMs || nowMs - s_lastSteadyMs >= BATT_STEADY_FALLBACK_MS)) {
       steady = true;
       mv = (uint16_t)(s_mv + s_sagMv);
@@ -159,10 +159,10 @@ bool onCharger() { return source() == Source::External || charging() == charge::
 void setBacklight(uint8_t percent, uint32_t nowMs) {
   if (percent == s_backlight) return;
   bool wasBright = s_backlight >= BACKLIGHT_BRIGHT_PERCENT;
-  bool dimming = wasBright && percent < BACKLIGHT_BRIGHT_PERCENT;
+  bool goingOff = wasBright && percent < BACKLIGHT_BRIGHT_PERCENT;
   // A sag measured only from a bright spell long enough for the smoothing to follow it.
-  s_mvBright = dimming && !s_transfer && nowMs - s_transferSinceMs >= 10000 && nowMs - s_backlightSinceMs >= 10000 ? s_mv : 0;
-  s_sagPending = dimming && s_mvBright;
+  s_mvBright = goingOff && !s_transfer && nowMs - s_transferSinceMs >= 10000 && nowMs - s_backlightSinceMs >= 10000 ? s_mv : 0;
+  s_sagPending = goingOff && s_mvBright;
   s_backlight = percent;
   s_backlightSinceMs = nowMs;
 }

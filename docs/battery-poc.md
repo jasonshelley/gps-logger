@@ -230,7 +230,7 @@ The estimates from the box draft, until we measure:
 | Part | Estimate |
 |---|---|
 | ESP32-C6 at 80 MHz, Bluetooth on | 40–80 mA |
-| Screen backlight, bright | 20–40 mA (the firmware dims it to 15 % after 30 s) |
+| Screen backlight, bright | 20–40 mA (the firmware turns the screen off after 30 s) |
 | GPS (NEO-7M) | about 40 mA |
 | SD writes | short bursts, small on average |
 | **Total** | **about 100–170 mA** |
@@ -280,7 +280,7 @@ What a 4-cell pack costs:
 
 In order of likely payoff, to be confirmed with the power meter:
 
-1. **Backlight off, not dimmed**, after the awake period, and on again with any button press. It's the biggest load the firmware controls.
+1. **Backlight off, not dimmed**, after 30 s, and on again with any button press. Built 2026-12-29, with the panel asleep too (`src/screen_power.h`). It should save about 15 mA of the 50; not measured yet.
 2. **GPS power saving.** The NEO-7M draws about 40 mA tracking continuously. u-blox's power save mode, or fewer fixes while the boat is stationary (the logger only writes a point a minute then), could roughly halve that.
 3. **Let the CPU sleep** between GPS sentences (ESP-IDF automatic light sleep) instead of spinning at 80 MHz. Needs care so no GPS bytes are lost on the UART.
 4. **Bluetooth:** it's already off in Logging mode and only starts in Transfer. Shut the radio down fully when leaving Transfer, too.
@@ -301,8 +301,8 @@ is on the details page (`src/battery_gauge.cpp`).
   screen dims or the logger is switched off. Until 2026-12-03 every reading
   counted, so after each dim spell or switch-off the percentage crept back up,
   and the time left with it (it looked as if sleeping used much less power).
-  Now the gauge only learns from readings taken once the screen has been dim
-  for 30 s (`BATT_SETTLE_MS`), the load the curve was measured at. It takes
+  Now the gauge only learns from readings taken once the screen has been off
+  for 30 s (`BATT_SETTLE_MS`), close to the load the curve was measured at. It takes
   the highest reading of each minute, so an SD write or a GPS burst doesn't
   count, and on the same pack the percentage only ever goes down. If the
   screen stays bright for over 10 minutes (`BATT_STEADY_FALLBACK_MS`), the
@@ -312,11 +312,11 @@ is on the details page (`src/battery_gauge.cpp`).
   dim, and because the percentage only goes down, the dip stayed: it looked
   like a big drop at every firmware update. Now it waits until Bluetooth has
   been off for 30 s.
-- **Sag:** each time the screen dims, the logger measures how far the bright
+- **Sag:** each time the screen goes off, the logger measures how far the bright
   screen had pulled the voltage down (`status` on the console). A large sag
   means a high-resistance pack: weak cells, a poor connection or thin wires.
 - **Time left** is learned on the pack that's fitted: the percentage used per
-  hour of running, at the mix of bright and dim the logger is actually used
+  hour of running, at the mix of screen on and off the logger is actually used
   with. It shows "--" until it has half an hour and 2% to go on, then "~14 h"
   (rough) until it has 2 hours and 5%, then "14 h". Time switched off isn't
   counted, so a drain while off doesn't skew it.
@@ -343,12 +343,12 @@ the charger. `src/charge_detect.cpp` works it out from the voltage alone:
 
 - **Charging:** discharging at one load, the voltage only falls. After a bright
   screen or Transfer mode it climbs back, but not above where it was. So 25 mV
-  above the lowest rested reading (screen dim and Bluetooth off for over 3
+  above the lowest rested reading (screen off and Bluetooth off for over 3
   minutes, last 45 such minutes) for 30 s is a charge.
 - **Full:** on charge, at 4.10 V or more, and level for an hour. The charger
   holds the voltage while the current tapers off, so level for a moment isn't
   full. 4.10 V leaves room for loss in the wiring and an uncalibrated divider.
-- **Off charge:** 20 mV below the highest reading for 15 s with the screen dim
+- **Off charge:** 20 mV below the highest reading for 15 s with the screen off
   (more with it bright or in Transfer mode), or level for 30 minutes below 4.10 V.
 
 In the model in `test/test_charge` (7 Ah pack, 1 A), plugging in shows within
