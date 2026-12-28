@@ -46,7 +46,7 @@ const fontScales = [1.0, 1.1, 1.3, 1.5, 2.0];
 class _IdleSync extends SyncController {
   _IdleSync(super.repo);
   @override
-  Future<void> start() async {}
+  Future<void> start({bool? bringBack}) async {}
   void show(SyncPhase p) {
     phase = p;
     notifyListeners();
@@ -196,6 +196,20 @@ void main() {
         await tester.pump(const Duration(milliseconds: 600));
         expect(_overflows(tester), isEmpty, reason: 'phase ${p.name}');
       }
+      // Bringing back what Start fresh put away.
+      sync.bringBack = true;
+      sync.archives = const [
+        ArchiveEvent(name: '20261227-043112', firstDay: 20261124, lastDay: 20261227, bytes: 18400000),
+        ArchiveEvent(name: 'boot42', firstDay: 20261130, lastDay: 20261130, bytes: 47000),
+      ];
+      for (final p in [SyncPhase.choosing, SyncPhase.transferring, SyncPhase.done]) {
+        sync.summary = SyncSummary()..pieces = 1;
+        sync.show(p);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(_overflows(tester), isEmpty, reason: 'bringing back, ${p.name}');
+      }
+      expect(find.text('Nothing new from that day'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(() => repo.db.close());
     });

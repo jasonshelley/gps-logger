@@ -294,24 +294,121 @@ void main() {
       expect(c.summary.newCatches, 2);
     });
 
-    test('start fresh clears the logger before anything syncs, so nothing old comes back', () async {
+    test('start fresh: the old data goes to the archive, and nothing old comes back', () async {
       final logger = aDay();
       await sync(logger);
       expect(await repo.trips(), isNotEmpty);
+      final id = await repo.phoneId();
       await repo.startFresh();
       expect(await repo.trips(), isEmpty);
       expect(await repo.freshPending(), isTrue);
-      logger.sent.clear();
+      expect(await repo.phoneId(), id); // so only what this phone hasn't had comes
       final c = await sync(logger);
       expect(c.phase, SyncPhase.done);
-      expect(c.summary.newPoints, 0);
+      expect((c.summary.newPoints, c.summary.newCatches), (0, 0));
       expect(await repo.trips(), isEmpty);
       expect(await repo.freshPending(), isFalse);
-      expect(logger.archived, isNotNull);
-      expect(logger.sent.indexOf(Cmd.startFresh), lessThan(logger.sent.indexOf(Cmd.status)));
+      expect(logger.archives, hasLength(1));
+      expect(logger.segments, isEmpty);
       // What's logged from now on syncs as usual.
       logger.addRows(LogStream.track, 20261201, [for (var i = 0; i < 10; i++) _trackRow(i)]);
       expect((await sync(logger)).summary.newPoints, 10);
+    });
+
+    // Start fresh pressed part way through the day, at 01:05: the trip after it
+    // is the one Jason lost on 2026-12-27.
+    for (final newFirmware in [true, false]) {
+      test('a trip logged after start fresh reaches the phone (${newFirmware ? 'new' : 'old'} firmware)', () async {
+        final logger = aDay(maxPiece: 1000)..freshFrom = newFirmware;
+        await repo.startFresh(now: DateTime.utc(2026, 11, 30, 1, 5, 0, 400));
+        final c = await sync(logger);
+        expect(c.phase, SyncPhase.done, reason: c.error);
+        expect(c.summary.newPoints, 300); // 01:05:00 to 01:09:59, none from before
+        final trip = (await repo.trips()).single;
+        expect(trip.stats.startMs, DateTime.utc(2026, 11, 30, 1, 5).millisecondsSinceEpoch);
+        expect(await repo.freshPending(), isFalse);
+        expect(logger.sent.indexOf(Cmd.startFresh), greaterThan(logger.sent.lastIndexOf(Cmd.ack)));
+        // Old firmware archives it all; the new one keeps the trip.
+        expect(logger.segments.containsKey((LogStream.track, 20261130)), newFirmware);
+        // More of the same day after that, and nothing twice.
+        logger.addRows(LogStream.track, 20261130, [for (var i = 600; i < 620; i++) _trackRow(i)]);
+        expect((await sync(logger)).summary.newPoints, 20);
+        expect((await repo.trips()).single.stats.pointCount, 320);
+      });
+    }
+
+    test('start fresh: a dropped link archives nothing, and the next sync carries on', () async {
+      final logger = aDay(maxPiece: 1000)..disconnectAfterBytes = 3000;
+      await repo.startFresh(now: DateTime.utc(2026, 11, 30, 1, 5));
+      expect((await sync(logger)).phase, SyncPhase.failed);
+      expect(logger.archives, isEmpty);
+      expect(await repo.freshPending(), isTrue);
+      final again = aDay(maxPiece: 1000)..acked.addAll(logger.acked);
+      expect((await sync(again)).phase, SyncPhase.done);
+      expect((await repo.trips()).single.stats.pointCount, 300);
+      expect(again.archives, hasLength(1));
+    });
+
+    test('start fresh waits while the logger is on a trip or can\'t read a file', () async {
+      final logger = aDay()..away = true;
+      await repo.startFresh(now: DateTime.utc(2026, 11, 30, 1, 5));
+      expect((await sync(logger)).summary.newPoints, 300);
+      expect((logger.archives.length, await repo.freshPending()), (0, true));
+      logger
+        ..away = false
+        ..unread = 1;
+      await sync(logger);
+      expect((logger.archives.length, await repo.freshPending()), (0, true));
+      logger.unread = 0;
+      await sync(logger);
+      expect((logger.archives.length, await repo.freshPending()), (1, false));
+    });
+
+    test('bringing back a day from an archive, also one made by old firmware', () async {
+      final logger = aDay(maxPiece: 1000);
+      // Other days in the archive, and a catch nothing can date.
+      logger.addRows(LogStream.track, 20261128, [
+        for (var i = 0; i < 50; i++) _trackRow(i).replaceFirst('2026-11-30', '2026-11-28')
+      ]);
+      logger.addRows(LogStream.events, 0, [',7,1000,catch,1,1,Jase,,,,']);
+      logger.archives['20261227-043112'] = Map.of(logger.segments);
+      logger.segments.clear();
+      // The logger has since logged more, on a day the archive has too.
+      logger.addRows(LogStream.track, 20261130, [for (var i = 700; i < 720; i++) _trackRow(i)]);
+      await sync(logger);
+      expect((await repo.trips()).single.stats.pointCount, 20);
+
+      final before = {for (final e in logger.archives['20261227-043112']!.entries) e.key: List.of(e.value)};
+      final c = SyncController(repo);
+      c.addListener(() {
+        if (c.phase == SyncPhase.choosing) {
+          final a = c.archives.single;
+          expect((a.firstDay, a.lastDay, a.madeAt), (20261128, 20261130, DateTime.utc(2026, 12, 27, 4, 31, 12)));
+          c.choose(a, DateTime.utc(2026, 11, 30, 1).toLocal());
+        }
+      });
+      c.bringBack = true;
+      await c.runSession(LoggerSession(logger));
+      expect(c.phase, SyncPhase.done, reason: c.error);
+      expect((c.summary.newPoints, c.summary.newCatches, c.summary.undatedCatches), (600, 2, 0));
+      expect((await repo.trips()).single.stats.pointCount, 620);
+      expect(logger.archives['20261227-043112'], before);
+      // The next sync goes on where the last one stopped.
+      expect((await sync(logger)).summary.newPoints, 0);
+      expect((await repo.trips()).single.stats.pointCount, 620);
+    });
+
+    test('bringing back needs newer firmware, and Start fresh to be done first', () async {
+      final logger = aDay()..freshFrom = false;
+      final c = SyncController(repo)..bringBack = true;
+      await c.runSession(LoggerSession(logger));
+      expect(c.phase, SyncPhase.failed);
+      expect(c.error, contains('firmware'));
+      await repo.startFresh();
+      final d = SyncController(repo)..bringBack = true;
+      await d.runSession(LoggerSession(logger));
+      expect(d.phase, SyncPhase.failed);
+      expect(d.error, contains('Sync first'));
     });
 
     test('a track already on the phone with no trip_start shows after the app updates', () async {
@@ -387,14 +484,12 @@ void main() {
       expect(await repo.gpsReport(), isNull);
     });
 
-    test('start fresh on firmware from before it stops the sync and stays queued', () async {
+    test('start fresh on firmware from before it: nothing old comes, and it stays queued', () async {
       final logger = aDay()..supportsFresh = false;
       await repo.startFresh();
-      logger.sent.clear();
       final c = await sync(logger);
-      expect(c.phase, SyncPhase.failed);
-      expect(c.error, contains('firmware'));
-      expect(logger.sent, isNot(contains(Cmd.sync)));
+      expect(c.phase, SyncPhase.done);
+      expect(c.summary.freshProblem, contains('firmware'));
       expect(await repo.trips(), isEmpty);
       expect(await repo.freshPending(), isTrue);
     });

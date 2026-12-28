@@ -43,6 +43,8 @@ abstract final class Cmd {
   static const startFresh = 0x1A;
   static const getGps = 0x1B;
   static const setGps = 0x1C;
+  static const archives = 0x1D;
+  static const openArchive = 0x1E;
   static const fwInfo = 0x20;
   static const otaBegin = 0x21;
   static const otaData = 0x22;
@@ -69,6 +71,9 @@ abstract final class Evt {
   static const demo = 0x99;
   static const fresh = 0x9A;
   static const gps = 0x9B;
+  static const archive = 0x9C;
+  static const archivesEnd = 0x9D;
+  static const archiveOpen = 0x9E;
   static const error = 0xEE;
 }
 
@@ -113,6 +118,8 @@ String describeLoggerError(int code, String text) {
       return 'The logger refused the home (not a real place, or the radius isn\'t 20 to 5000 m)';
     case 16:
       return 'The logger refused the GPS settings (SouthPAN and power save can\'t both be on)';
+    case 17:
+      return 'That archive isn\'t on the logger\'s card any more';
     case 20:
       return 'The logger\'s battery is too low to update. Charge it or plug it into USB';
     case 21:
@@ -234,7 +241,32 @@ Uint8List encodeSetGps(GpsFeatures f) => Uint8List.fromList([Cmd.setGps, f.flags
 
 /// START_FRESH: archive every log on the card (docs/ble-protocol.md, "Start fresh").
 /// The word guards against a stray byte doing it.
-Uint8List encodeStartFresh() => Uint8List.fromList([Cmd.startFresh, ...'FRESH'.codeUnits]);
+///
+/// With [from], only what was logged before then. Firmware from before
+/// 2026-12-28 ignores it and archives everything.
+Uint8List encodeStartFresh([DateTime? from]) {
+  final b = Uint8List(from == null ? 6 : 10);
+  b[0] = Cmd.startFresh;
+  b.setAll(1, 'FRESH'.codeUnits);
+  if (from != null) ByteData.sublistView(b).setUint32(6, from.millisecondsSinceEpoch ~/ 1000, Endian.little);
+  return b;
+}
+
+/// ARCHIVES: list what Start fresh has put away on the card.
+Uint8List encodeArchives() => Uint8List.fromList([Cmd.archives]);
+
+/// OPEN_ARCHIVE: STATUS and SYNC read the archive [name] from here on, only
+/// [streams] and only undated rows and days [fromDay] to [toDay] (YYYYMMDD, UTC).
+Uint8List encodeOpenArchive(String name, int fromDay, int toDay, Set<LogStream> streams) {
+  final b = Uint8List(10 + name.length);
+  b[0] = Cmd.openArchive;
+  ByteData.sublistView(b)
+    ..setUint32(1, fromDay, Endian.little)
+    ..setUint32(5, toDay, Endian.little);
+  b[9] = streams.fold(0, (m, s) => m | (1 << s.code));
+  b.setAll(10, name.codeUnits);
+  return b;
+}
 
 /// OTA_BEGIN: an image of [size] bytes with build number [build].
 /// [allowOlder] lets the logger take a build no newer than its own (a rollback).
@@ -447,6 +479,36 @@ class FreshEvent extends LoggerEvent {
   final String archive;
 }
 
+/// A folder of logs that Start fresh put away on the logger's card (ARCHIVE).
+class ArchiveEvent extends LoggerEvent {
+  const ArchiveEvent({required this.name, required this.firstDay, required this.lastDay, required this.bytes});
+
+  /// The folder's name: when it was made, "20261227-043112" (UTC), or
+  /// "boot42" if the logger didn't know the time.
+  final String name;
+
+  /// The days with track in it (YYYYMMDD, UTC), or 0 if it has none.
+  final int firstDay;
+  final int lastDay;
+  final int bytes;
+
+  /// When it was put away, or null.
+  DateTime? get madeAt {
+    final m = RegExp(r'^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)').firstMatch(name);
+    if (m == null) return null;
+    final v = [for (var i = 1; i <= 6; i++) int.parse(m.group(i)!)];
+    return DateTime.utc(v[0], v[1], v[2], v[3], v[4], v[5]);
+  }
+}
+
+class ArchivesEndEvent extends LoggerEvent {
+  const ArchivesEndEvent();
+}
+
+class ArchiveOpenEvent extends LoggerEvent {
+  const ArchiveOpenEvent();
+}
+
 /// What the logger's last firmware update did (FW_INFO).
 enum UpdateResult {
   none,
@@ -627,6 +689,13 @@ LoggerEvent decodeEvent(Uint8List b) {
       );
     case Evt.fresh:
       return FreshEvent(_text(b, 1));
+    case Evt.archive:
+      need(14);
+      return ArchiveEvent(firstDay: u32(1), lastDay: u32(5), bytes: u32(9), name: _text(b, 13));
+    case Evt.archivesEnd:
+      return const ArchivesEndEvent();
+    case Evt.archiveOpen:
+      return const ArchiveOpenEvent();
     case Evt.error:
       need(2);
       return ErrorEvent(b[1], _text(b, 2));

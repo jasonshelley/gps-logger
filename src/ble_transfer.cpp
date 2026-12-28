@@ -6,6 +6,7 @@
 #include <freertos/queue.h>
 
 #include <math.h>
+#include <string>
 #include <vector>
 
 #include "anglers.h"
@@ -49,9 +50,11 @@ enum : uint8_t {
   CMD_SET_HOME = 0x17,     // lat_e7:i32 lon_e7:i32 radius_m:u16 (radius 0 clears the home)
   CMD_GET_DEMO = 0x18,
   CMD_SET_DEMO = 0x19,     // on:u8
-  CMD_START_FRESH = 0x1A,  // "FRESH": archive every log on the card and start the trip from zero
+  CMD_START_FRESH = 0x1A,  // "FRESH" [from:u32]: archive what was logged before 'from' (UTC seconds), or everything
   CMD_GET_GPS = 0x1B,
   CMD_SET_GPS = 0x1C,      // flags:u8 (gps_config.h)
+  CMD_ARCHIVES = 0x1D,     // list what Start fresh put away
+  CMD_OPEN_ARCHIVE = 0x1E, // from_day:u32 to_day:u32 streams:u8 name: STATUS and SYNC then read that archive
   CMD_FW_INFO = 0x20,
   CMD_OTA_BEGIN = 0x21,    // size:u32 build:u32 flags:u8 (bit 0: allow an older build)
   CMD_OTA_DATA = 0x22,     // offset:u32 then bytes
@@ -77,6 +80,9 @@ enum : uint8_t {
   EVT_DEMO = 0x99,         // on:u8
   EVT_FRESH = 0x9A,        // the archive folder's path (ASCII)
   EVT_GPS = 0x9B,          // flags sea southpan power_save quality sats (u8 each) then the chip (ASCII)
+  EVT_ARCHIVE = 0x9C,      // first_day:u32 last_day:u32 total:u32 then the folder's name (ASCII)
+  EVT_ARCHIVES_END = 0x9D,
+  EVT_ARCHIVE_OPEN = 0x9E,
   EVT_ERROR = 0xEE,
 };
 
@@ -93,6 +99,7 @@ enum : uint8_t {
   ERR_BAD_HOME = 14,       // SET_HOME outside the world or with a silly radius
   ERR_BAD_FRESH = 15,      // START_FRESH without the word FRESH
   ERR_BAD_GPS = 16,        // SET_GPS with SouthPAN and power save together, or an unknown flag
+  ERR_NO_ARCHIVE = 17,     // OPEN_ARCHIVE for a folder that isn't there
 };
 
 // Commands are short, except OTA_DATA, which fills a write at the MTU of 247.
@@ -320,7 +327,7 @@ static void handleSync() {
   while (s_cursor < s_segments.size()) {
     syncstore::Segment& seg = s_segments[s_cursor];
     uint32_t from = syncstore::acked(seg.stream, seg.day);
-    char path[48];
+    char path[80];
     if (!syncstore::segmentPath(seg.stream, seg.day, path, sizeof(path))) {
       s_cursor++;
       continue;
@@ -509,9 +516,11 @@ static void handleSetGps(const uint8_t* arg, size_t len) {
 
 // ---- Start fresh (storage::archiveLogs) ----
 
-// START_FRESH "FRESH": every log so far moves to an archive folder on the card,
-// so it never syncs or shows again, and the trip starts from zero. The anglers,
-// home and settings stay. The word guards against a stray byte doing this.
+// START_FRESH "FRESH" [from:u32]: every log from before 'from' (UTC seconds; every
+// log so far without it) moves to an archive folder on the card, so it doesn't
+// sync or show again. The trip starts from zero, unless it began after that
+// moment. The anglers, home and settings stay. The word guards against a stray
+// byte doing this.
 static void handleStartFresh(const uint8_t* arg, size_t len) {
   if (len < 5 || memcmp(arg, "FRESH", 5) != 0) return sendError(ERR_BAD_FRESH, "START_FRESH needs FRESH");
   if (!storage::ensureMounted(millis())) return sendError(ERR_SD, "SD card not available");
@@ -519,12 +528,13 @@ static void handleStartFresh(const uint8_t* arg, size_t len) {
   datalog::endBulk();
   syncstore::closeClient();  // its upload log moves with /data
   char path[48];
-  bool ok = storage::archiveLogs(datalog::bootId(), path, sizeof(path));
+  time_t from = len >= 9 ? (time_t)get32(arg + 5) : 0;
+  bool ok = storage::archiveLogs(datalog::bootId(), from, path, sizeof(path));
   syncstore::openClient(s_phoneId);  // a new, empty upload log
   s_haveDone = false;
   s_haveList = false;
   if (!ok) return sendError(ERR_SD, "Couldn't move the logs");
-  trip::restart(millis());
+  if (from == 0 || trip::meter().startUtc < from) trip::restart(millis());
   tracklog::logHome(millis());  // the new data starts with where home is
   Serial.printf("[ble] started fresh: old logs in %s\n", path);
   uint8_t buf[1 + sizeof(path)];
@@ -532,6 +542,61 @@ static void handleStartFresh(const uint8_t* arg, size_t len) {
   size_t n = strlen(path);
   memcpy(buf + 1, path, n);
   sendEvent(buf, 1 + n);
+}
+
+// ---- Bringing back what Start fresh put away ----
+
+// ARCHIVES -> one ARCHIVE per folder with streams in it, then ARCHIVES_END. The
+// days are the track's.
+static void handleArchives() {
+  if (!storage::ensureMounted(millis())) return sendError(ERR_SD, "SD card not available");
+  std::vector<std::string> names;
+  storage::listEntries("/archive", [&](const char* name, size_t, bool isDir) {
+    if (isDir) names.emplace_back(name);
+  });
+  s_haveList = false;
+  s_haveDone = false;
+  for (const std::string& name : names) {
+    if (!syncstore::openArchive(name.c_str(), 0, UINT32_MAX, 0xFF)) continue;
+    std::vector<syncstore::Segment> segs;
+    uint32_t unread = 0;
+    if (!syncstore::listSegments(segs, unread)) continue;
+    uint32_t first = 0, last = 0;
+    uint64_t total = 0;
+    for (const auto& s : segs) {
+      total += s.size;
+      if (s.stream != datalog::Track || !s.day) continue;
+      if (!first || s.day < first) first = s.day;
+      if (s.day > last) last = s.day;
+    }
+    uint8_t buf[13 + 24];
+    buf[0] = EVT_ARCHIVE;
+    put32(buf + 1, first);
+    put32(buf + 5, last);
+    put32(buf + 9, total > 0xFFFFFFFF ? 0xFFFFFFFF : (uint32_t)total);
+    memcpy(buf + 13, name.data(), name.size());  // openArchive takes at most 24 characters
+    sendEvent(buf, 13 + name.size());
+  }
+  if (!syncstore::openClient(s_phoneId)) return sendError(ERR_SD, "SD card not available");
+  uint8_t end[1] = {EVT_ARCHIVES_END};
+  sendEvent(end, sizeof(end));
+}
+
+// OPEN_ARCHIVE from_day:u32 to_day:u32 streams:u8 name -> ARCHIVE_OPEN. Until the next
+// HELLO, STATUS, SYNC and ACK are about that archive. Nothing in it changes.
+static void handleOpenArchive(const uint8_t* arg, size_t len) {
+  if (len < 10) return sendError(ERR_BAD_LENGTH, "OPEN_ARCHIVE needs from, to, streams, name");
+  char name[25];
+  size_t n = len - 9;
+  if (n >= sizeof(name)) return sendError(ERR_NO_ARCHIVE, "No such archive");
+  memcpy(name, arg + 9, n);
+  name[n] = 0;
+  if (!syncstore::openArchive(name, get32(arg), get32(arg + 4), arg[8])) return sendError(ERR_NO_ARCHIVE, "No such archive");
+  s_haveList = false;
+  s_haveDone = false;
+  Serial.printf("[ble] reading archive %s, %lu to %lu\n", name, (unsigned long)get32(arg), (unsigned long)get32(arg + 4));
+  uint8_t buf[1] = {EVT_ARCHIVE_OPEN};
+  sendEvent(buf, sizeof(buf));
 }
 
 // ---- Anglers ----
@@ -753,6 +818,10 @@ static void handleCommand(const Cmd& c) {
       return handleSetGps(arg, argLen);
     case CMD_START_FRESH:
       return handleStartFresh(arg, argLen);
+    case CMD_ARCHIVES:
+      return handleArchives();
+    case CMD_OPEN_ARCHIVE:
+      return handleOpenArchive(arg, argLen);
     case CMD_SET_HOME:
       return handleSetHome(arg, argLen);
     case CMD_FW_INFO:

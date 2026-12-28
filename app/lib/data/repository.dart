@@ -352,7 +352,7 @@ class Repository {
 
   /// Settings that are data rather than preferences: "Erase all data"
   /// removes these and keeps every other setting.
-  static const _dataSettings = [_phoneIdKey, _meterResetKey, 'meter_reset_pending_ms'];
+  static const _dataSettings = [_meterResetKey, 'meter_reset_pending_ms', _freshPendingKey];
 
   /// Deletes everything synced or added to this phone: trips (real and
   /// sample), points, catches, events, power readings, received data and its
@@ -360,13 +360,17 @@ class Repository {
   /// id, so the next sync brings the logger's whole history across again.
   /// The anglers and other settings are kept. Photos stay in the gallery (copies
   /// added to the TV review go); nothing on the logger changes.
-  Future<void> eraseAll() async {
+  ///
+  /// With [keepPhoneId] the logger still knows what this phone has had, so the
+  /// next sync brings only what it hasn't.
+  Future<void> eraseAll({bool keepPhoneId = false}) async {
+    final gone = [..._dataSettings, if (!keepPhoneId) _phoneIdKey];
     await db.transaction((txn) async {
       for (final t in ['trip_conditions', 'trips', 'catches', 'points', 'files', 'events', 'power', 'segments']) {
         await txn.delete(t);
       }
       await txn.delete('settings',
-          where: 'key IN (${List.filled(_dataSettings.length, '?').join(', ')})', whereArgs: _dataSettings);
+          where: 'key IN (${List.filled(gone.length, '?').join(', ')})', whereArgs: gone);
     });
     try {
       if (await logDir.exists()) await logDir.delete(recursive: true);
@@ -380,24 +384,53 @@ class Repository {
 
   // --- Start fresh (docs/ble-protocol.md, "Start fresh") -------------------
   //
-  // Clears the phone now and asks the logger, at the next sync, to archive
-  // everything on its card, so old trips can't sync back.
+  // Clears the phone now. The next sync brings everything the logger has that
+  // this phone hasn't had, keeps what was logged after Start fresh was chosen,
+  // and only then has the logger archive its card, so old trips can't sync
+  // back and a new one is never archived before it's here.
 
+  /// When Start fresh was chosen (ms), until the logger has archived its logs.
+  /// '1' from app versions before 2026-12-28, which didn't keep the time.
   static const _freshPendingKey = 'start_fresh_pending';
 
   /// Erases this phone (as [eraseAll]), switches Demo off, and queues the
   /// logger's START_FRESH for the next sync.
-  Future<void> startFresh() async {
-    await eraseAll();
+  Future<void> startFresh({DateTime? now}) async {
+    // What the logger last said about home, trips and the clock won't be sent
+    // again, and says how to read what comes next.
+    final keep = [
+      for (final types in ["'home'", "'base'", "'trip_start', 'trip_end'", "'clock'"])
+        ...await db.query('events', where: 'type IN ($types) AND t IS NOT NULL', orderBy: 't DESC, id DESC', limit: 1),
+    ];
+    await eraseAll(keepPhoneId: true);
+    for (final r in keep) {
+      await db.insert('events', r);
+    }
     if (await loggerDemo()) await setLoggerDemo(false);
-    await _setSetting(db, _freshPendingKey, '1');
+    // To the second, as the logger's rows are.
+    await _setSetting(db, _freshPendingKey, '${(now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000 * 1000}');
     _notify();
   }
 
   /// The logger still has to archive its logs (Start fresh was chosen since the last sync).
-  Future<bool> freshPending() async => await _setting(_freshPendingKey) == '1';
+  Future<bool> freshPending() async => await _setting(_freshPendingKey) != null;
 
+  /// While [freshPending]: the logger's rows from before this are the old data
+  /// Start fresh cleared, and aren't kept. Null keeps everything.
+  Future<DateTime?> freshSince() async {
+    final ms = int.tryParse(await _setting(_freshPendingKey) ?? '');
+    return ms == null || ms <= 1 ? null : _utcMs(ms);
+  }
+
+  /// The logger has archived its logs and begins its files again from empty.
+  /// This phone's copies of the old ones are set aside, so the new files can't
+  /// run into them; what was read from them stays.
   Future<void> freshDelivered() async {
+    await db.delete('segments');
+    final dir = Directory(p.join(logDir.path, 'streams'));
+    if (await dir.exists()) {
+      await dir.rename(p.join(logDir.path, 'streams-until-${DateTime.now().millisecondsSinceEpoch}'));
+    }
     await _setSetting(db, _freshPendingKey, null);
     _notify();
   }
@@ -960,17 +993,26 @@ class Repository {
     return id;
   }
 
-  File _segmentFile(LogStream stream, int day) =>
-      File(p.join(logDir.path, 'streams', stream.name, day == 0 ? 'undated.csv' : '$day.csv'));
+  File _segmentFile(LogStream stream, int day, String? archive) => File(p.join(logDir.path,
+      archive == null ? 'streams' : 'archive-$archive', stream.name, day == 0 ? 'undated.csv' : '$day.csv'));
 
   /// Stores a piece of a segment from the logger and reads its rows. Once
   /// this returns, the piece is saved and may be acknowledged. Storing the
   /// same piece twice is harmless.
-  Future<PieceResult> importPiece(ReceivedPiece piece) async {
-    final file = _segmentFile(piece.stream, piece.day);
+  ///
+  /// Points, catches and battery readings from before [since], or from [until]
+  /// on, are left out.
+  /// [archive] is the logger's archive folder the piece is from, if any.
+  Future<PieceResult> importPiece(ReceivedPiece piece, {DateTime? since, DateTime? until, String? archive}) async {
+    bool out(DateTime? t) => _outside(t, since, until);
+    final file = _segmentFile(piece.stream, piece.day, archive);
     await file.parent.create(recursive: true);
-    final seg = await db.query('segments',
-        where: 'stream = ? AND day = ?', whereArgs: [piece.stream.code, piece.day], limit: 1);
+    // An archive's days would clash with the logger's current ones here, so
+    // for those each piece is read from the start of its first row.
+    final seg = archive != null
+        ? const <Map<String, Object?>>[]
+        : await db.query('segments',
+            where: 'stream = ? AND day = ?', whereArgs: [piece.stream.code, piece.day], limit: 1);
     var parsed = seg.isEmpty ? 0 : seg.first['parsed'] as int;
     final fileLen = await file.exists() ? await file.length() : 0;
 
@@ -995,6 +1037,7 @@ class Repository {
     // Read whole rows from where reading stopped; a row cut at the piece's
     // end waits for the next piece. Rows only ever start after a newline.
     final all = await file.readAsBytes();
+    if (archive != null && piece.offset > 0) parsed = all.lastIndexOf(0x0A, piece.offset - 1) + 1;
     final lastNl = all.lastIndexOf(0x0A);
     final upTo = lastNl < 0 ? 0 : lastNl + 1;
     var from = parsed;
@@ -1016,17 +1059,26 @@ class Repository {
           result.badRows = rows.bad;
           final before = Sqflite.firstIntValue(await txn.rawQuery('SELECT COUNT(*) FROM points')) ?? 0;
           final batch = txn.batch();
-          for (final pt in rows.rows) {
+          final keep = [
+            for (final pt in rows.rows)
+              if (!out(pt.time)) pt
+          ];
+          for (final pt in keep) {
             batch.insert('points', _pointRow(pt, null), conflictAlgorithm: ConflictAlgorithm.ignore);
           }
           await batch.commit(noResult: true);
           result.newPoints = (Sqflite.firstIntValue(await txn.rawQuery('SELECT COUNT(*) FROM points')) ?? 0) - before;
-          result.times.addAll(rows.rows.map((e) => e.t));
+          result.times.addAll(keep.map((e) => e.t));
         case LogStream.events:
           final rows = readEventRows(lines);
           result.badRows = rows.bad;
           final batch = txn.batch();
           for (final e in rows.rows) {
+            // Older events that say where home was, and so on, still count.
+            if (_catchTypes.contains(e.type)) {
+              if (out(e.time)) continue;
+              if (e.time == null) result.undated.add(e.key);
+            }
             batch.insert(
                 'events',
                 {
@@ -1052,6 +1104,7 @@ class Repository {
           result.badRows = rows.bad;
           final batch = txn.batch();
           for (final r in rows.rows) {
+            if (out(r.time)) continue;
             batch.insert(
                 'power',
                 {
@@ -1068,6 +1121,7 @@ class Repository {
           await batch.commit(noResult: true);
           result.power = rows.rows.length;
       }
+      if (archive != null) return;
       await txn.insert(
           'segments',
           {
@@ -1085,7 +1139,16 @@ class Repository {
   /// After a sync's pieces are stored: works out the catches from the events
   /// and the people from the `anglers` events, then rebuilds the trips.
   /// Returns the new catches and the trips touched.
-  Future<SyncedChanges> afterImport({Iterable<int> pointTimes = const []}) async {
+  ///
+  /// [since] and [until] are as for [importPiece], for rows that only now have a time.
+  /// Catches in [undated] that still have none are left out too: they came from
+  /// an archive, where nothing says which day they were.
+  Future<SyncedChanges> afterImport(
+      {Iterable<int> pointTimes = const [],
+      DateTime? since,
+      DateTime? until,
+      Set<String> undated = const {}}) async {
+    if (since != null) await _dropOutside(since, until, undated);
     await _learnPeople();
     final catches = await refreshCatches();
     final tripIds = await rebuildTrips();
@@ -1111,6 +1174,34 @@ class Repository {
       undoneCatches: catches.removed,
       tripIds: touched,
     );
+  }
+
+  static const _catchTypes = ['catch', 'undo'];
+
+  static bool _outside(DateTime? t, DateTime? since, DateTime? until) =>
+      t != null && (since != null && t.isBefore(since) || until != null && !t.isBefore(until));
+
+  /// Removes the undated catches and battery readings that turn out to be from
+  /// before [since], now that their boot's clock event is here. [until] is only
+  /// for catches in [undated]: those of an archive.
+  Future<void> _dropOutside(DateTime since, DateTime? until, Set<String> undated) async {
+    final clocks = bootClocks(await _events(types: ['clock']));
+    final batch = db.batch();
+    for (final e in await _events(types: _catchTypes)) {
+      if (e.time != null || e.boot == null || e.uptimeMs == null) continue;
+      final t = dateFromClock(clocks[e.boot], e.uptimeMs!);
+      final archived = undated.contains(e.key);
+      if (t == null ? archived : _outside(t, until == null || archived ? since : null, archived ? until : null)) {
+        batch.delete('events', where: 'key = ?', whereArgs: [e.key]);
+      }
+    }
+    if (until == null) {
+      for (final MapEntry(key: boot, value: c) in clocks.entries) {
+        final cut = c.uptimeMs - c.time.difference(since).inMilliseconds;
+        batch.delete('power', where: 't IS NULL AND boot = ? AND uptime_ms < ?', whereArgs: [boot, cut]);
+      }
+    }
+    await batch.commit(noResult: true);
   }
 
   Future<List<LogEvent>> _events({List<String>? types}) async => [
@@ -1304,6 +1395,9 @@ class PieceResult {
 
   /// Times of the track points read, to find the trips they're in.
   final List<int> times = [];
+
+  /// Keys of the catch and undo rows with no time.
+  final Set<String> undated = {};
 }
 
 /// What a sync changed, once the catches and trips were worked out.
