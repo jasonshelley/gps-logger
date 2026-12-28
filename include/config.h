@@ -159,12 +159,13 @@
 #define PAGE_TIMEOUT_MS       30000     // the Details page goes back to Catches after this long
 #define UI_SLOW_REFRESH_MS    1000
 #define UI_FAST_REFRESH_MS    500       // logger screen, details page seconds, transfer progress
-// The backlight is bright for BACKLIGHT_AWAKE_MS after any button press, a mode
-// change or a phone connecting, then dims. It's the biggest load we control: about
-// 1 mA per percent (bench, 2026-11-30: 50 mA logging at 15 %, 135 mA at 90 %).
+// The screen is on for SCREEN_ON_MS after any button press, a mode change or a
+// phone connecting, then goes off altogether, backlight and panel; the status light
+// carries on. The backlight is the biggest load we control: about 1 mA per percent
+// (bench, 2026-11-30: 135 mA logging at 90 %, and 50 mA at the 15 % it used to dim to).
 #define BACKLIGHT_BRIGHT_PERCENT 90
-#define BACKLIGHT_DIM_PERCENT    15
-#define BACKLIGHT_AWAKE_MS       30000
+#define SCREEN_ON_MS             30000
+#define LCD_WAKE_MS              120    // the panel's own time to settle after sleep (ST7789 datasheet)
 
 // ---- Power ----
 // 80 MHz is plenty for 1 Hz GPS, a small screen and BLE, and draws less than the default 160.
@@ -181,7 +182,7 @@
 #define BATT_SAMPLE_MS        1000
 #define BATT_MIN_PLAUSIBLE_MV 2500      // below this: no divider fitted, show "--"
 #define BATT_EXTERNAL_MV      4350      // above any Li-ion cell: USB or charger, show "USB"
-// The gauge learns from readings taken once the screen has been dim this long
+// The gauge learns from readings taken once the screen has been off this long
 // (battery_gauge.h); bright for longer than the fallback, it uses the bright
 // reading plus the measured sag instead.
 #define BATT_SETTLE_MS        30000

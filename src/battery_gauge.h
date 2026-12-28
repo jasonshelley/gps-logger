@@ -9,15 +9,15 @@
 // the pack is swapped.
 //
 // The voltage also depends on the load: a bright screen (about 135 mA) pulls
-// it down, and it bounces back when the screen dims or the logger is switched
-// off. So the gauge only learns from "steady" readings, taken at the same load
-// as the curve (the caller decides: screen dim and settled), takes the highest
+// it down, and it bounces back when the screen goes off or the logger is switched
+// off. So the gauge only learns from "steady" readings, taken close to the load
+// of the curve (the caller decides: screen off and settled), takes the highest
 // reading over each minute so a dip doesn't count, and the percentage it shows
 // only ever falls on the same pack. A rest that lets the voltage recover never
 // makes the percentage, or the time left, go up.
 //
 // Time remaining is learned on the pack that's fitted: how fast the
-// percentage falls while the logger runs on it, at the mix of bright and dim
+// percentage falls while the logger runs on it, at the mix of screen on and off
 // it's actually used with. A recharged or new pack starts the learning again:
 // the percentage up by more than kChargedRisePct after a charger was seen or
 // when it reads nearly full, or by more than kSwappedRisePct otherwise (a pack
@@ -61,7 +61,7 @@ class Gauge {
  public:
   void begin(const Stored& s);
   // Each battery reading while running on battery. 'steady': taken at the
-  // curve's load (screen dim and settled); other readings only keep the clock.
+  // curve's load (screen off and settled); other readings only keep the clock.
   void onBattery(uint16_t mv, uint32_t nowMs, bool steady);
   // On USB or a charger: ends the run, and a rise afterwards is a charge.
   void offBattery();

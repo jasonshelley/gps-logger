@@ -231,7 +231,7 @@ function shots(l,m0,t1){const F=[];l.forEach(([sec,url])=>{const at=m0+sec/60,f=
 // Drifts are drawn as lines, and everything else, motoring and docking, as dots (Jason, 2026-12-28). A dot is a step
 // from the last one in a straight line, so a boat sitting still doesn't pile them up. The step is a power of two, so
 // that dots stay where they are when the camera moves in and out, with more or fewer between them.
-const DOT_PX=32,stepAt=k=>Math.pow(2,Math.round(Math.log2(DOT_PX/k)));
+const DOT_PX=20,stepAt=k=>Math.pow(2,Math.round(Math.log2(DOT_PX/k)));
 const dotted=new WeakMap();
 function dots(P,step){let m=dotted.get(P);if(!m)dotted.set(P,m=new Map());if(m.has(step))return m.get(step);const l=[];let q=null;
  for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i];if(b.m==='g'||b.on){q=null;continue}if(!q)q=a;
@@ -280,16 +280,16 @@ function headline(r,what){const w=top(r.sc),gap=Math.abs(r.sc[0]-r.sc[1]);if(!r.
 const $=i=>document.getElementById(i);
 const LAND={fill:'#9BD770',wood:'#6FBF4A',wet:'#8CCB8A',sand:'#F6DE8D'};
 const PAINT=['#7440B4','#0B5FA5'];      // on the water, light blue needs to be darker
-let cam={k:1,x:0,y:0},view=null,world=null,camRaf=0,camStep=null,camF=1,gl=null;
+let cam={k:1,x:0,y:0},view=null,world=null,move=null,gl=null;
 // Which map lies under the marks: the shapes built in, or OpenFreeMap's tiles when we're somewhere else.
 function setGround(w){if(w===world)return;world=w;view=null;const g=w.ground;land.forEach(c=>show1(c,0));$('gl').className=g?'':gl?'on':'';if(!g)tiles()}
 // The part of the stage that shows (longer phones show past its sides), and the sharpness of what's drawn on a canvas.
 const pane={x:0,y:0,w:1920,h:1080,q:1,up:''},land=[...document.querySelectorAll('#land svg')],trails=[...document.querySelectorAll('#trail svg')];
-function fitPane(k,w,h){const r=k*(window.devicePixelRatio||1),W=Math.min(2720,Math.ceil(w/k)),H=Math.min(1480,Math.ceil(h/k));Object.assign(pane,{w:W,h:H,x:-(W-1920)/2,y:-(H-1080)/2,q:Math.min(1,r),up:` scale(${1/k})`});
+function fitPane(k,w,h){arrive();const r=k*(window.devicePixelRatio||1),W=Math.min(2720,Math.ceil(w/k)),H=Math.min(1480,Math.ceil(h/k));Object.assign(pane,{w:W,h:H,x:-(W-1920)/2,y:-(H-1080)/2,q:Math.min(1,r),up:` scale(${1/k})`});
  // Chrome draws a layer that moves at the screen's full sharpness whatever the page's own scale is, which here would be
  // several times too many pixels: so the big ones are laid out at their true size and scaled up to the stage.
  [$('marks'),...land,...trails].forEach(e=>{e.style.width=1920*k+'px';e.style.height=1080*k+'px'});$('tail').width=$('tail').height=Math.ceil(480*pane.q);
- camStep=null;cancelAnimationFrame(camRaf);if(view){view={...cam};still();paint()}}
+ if(view){view={...cam};still();paint()}}
 // the built-in shapes, in the replay map's cartoon colours. Past their edges it's sea.
 const shapes=m=>`<path d="M-90000,-90000H90000V90000H-90000Z" fill="${m.wood?LAND.wood:LAND.fill}"/>${['wood','wet','sand'].map(k=>m[k]?`<path d="${m[k]}" fill="${LAND[k]}"/>`:'').join('')}${['#F8F4E3','#1B4F72'].map(c=>`<path d="${m.water}" fill="#3FB6E8" stroke="${c}" stroke-linejoin="round"/>`).join('')}`;
 const aimAt=(c,v)=>{c.v=v;c.firstChild.setAttribute('transform',`translate(${v.x},${v.y}) scale(${v.k})`)};
@@ -298,8 +298,8 @@ const show1=(c,o)=>{if(c.seen!==o){c.seen=o;c.classList.toggle('on',o>0);c.style
 // the camera is still: one sharp picture of the land
 function still(){if(!world.ground)return;drawLand(land[1],view);show1(land[0],0);show1(land[1],1);show1(land[2],0)}
 const slide=(from,to)=>{const r=to.k/from.k;return`translate(${to.x-from.x*r}px,${to.y-from.y*r}px) scale(${r})`};
-function paint(){if(world.ground)land.forEach(c=>{if(c.v&&c.classList.contains('on'))c.style.transform=slide(c.v,view)+pane.up});$('marks').style.transform=slide(cam,view)+pane.up;
- if(gl&&!world.ground){const x=((960-view.x)/view.k)/world.k+world.ox,y=((540-view.y)/view.k)/world.k+world.oy;
+function paint(){if(world.ground)land.forEach(c=>{if(c.v&&c.classList.contains('on'))css(c,'transform',slide(c.v,view)+pane.up)});css($('marks'),'transform',slide(cam,view)+pane.up);tilesTo(view)}
+function tilesTo(view){if(gl&&!world.ground){const x=((960-view.x)/view.k)/world.k+world.ox,y=((540-view.y)/view.k)/world.k+world.oy;
   gl.jumpTo({center:[x*360-180,Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI],zoom:Math.log2(view.k*world.k/512)})}}
 // Half of the frames on a 120 Hz screen: the TV can't show more, and the phone has the casting to do as well.
 let frameAt=-1e9;const due=ts=>{if(ts===frameAt)return true;if(ts-frameAt<10)return false;frameAt=ts;return true};
@@ -317,24 +317,35 @@ const TILE_STYLE={version:8,sources:{omt:{type:'vector',url:'https://tiles.openf
  {id:'water',type:'fill',source:'omt','source-layer':'water',paint:{'fill-color':'#3FB6E8'}},
  {id:'outline',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#1B4F72','line-width':['interpolate',['linear'],['zoom'],8,1,14,3]}},
  {id:'river',type:'line',source:'omt','source-layer':'waterway',paint:{'line-color':'#3FB6E8','line-width':['interpolate',['linear'],['zoom'],8,1,14,4]}}]};
-// put the map rectangle b=[x0,y0,x1,y1] in the middle of the screen rectangle s, gliding there from the last view
-function aim(b,s,ms=1000){const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1]));cam={k,x:(s[0]+s[2])/2-(b[0]+b[2])/2*k,y:(s[1]+s[3])/2-(b[1]+b[3])/2*k};cancelAnimationFrame(camRaf);camStep=null;
+// Put the map rectangle b=[x0,y0,x1,y1] in the middle of the screen rectangle s, gliding there from the last view.
+// Everything the move shows is drawn before it starts. Then each picture gets its whole path at once, and the browser
+// slides them without this script (Web Animations), so a busy phone can't hold the camera up. o.also gives more things
+// to move, each [element, transform at a view, opacity at a time from 0 to 1], and o.done runs on arrival.
+const ZOOM_MS=1200,ramp=(f,a,b)=>Math.max(0,Math.min(1,(f-a)/(b-a)));
+function aim(b,s,o={}){if(move){const v=move.now();arrive(true);view=v}
+ const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1]));cam={k,x:(s[0]+s[2])/2-(b[0]+b[2])/2*k,y:(s[1]+s[3])/2-(b[1]+b[3])/2*k};
  $('cam').setAttribute('transform',`translate(${cam.x},${cam.y}) scale(${k})`);
- if(!view||calm){view={...cam};still();paint();return}
+ if(!view||calm){view={...cam};still();paint();if(o.done)o.done();return}
  // the middle of the screen moves in a straight line on the map while the scale eases
- const from=view,to=cam,mid=v=>[(960-v.x)/v.k,(540-v.y)/v.k],a=mid(from),z=mid(to);let t0=0;
+ const from=view,to=cam,mid=v=>[(960-v.x)/v.k,(540-v.y)/v.k],a=mid(from),z=mid(to);
  const at=f=>{const e=f<.5?4*f*f*f:1-Math.pow(2-2*f,3)/2,k=from.k*Math.pow(to.k/from.k,e),x=a[0]+(z[0]-a[0])*e,y=a[1]+(z[1]-a[1])*e;return{k,x:960-x*k,y:540-y*k}};
- // The land isn't drawn again on the way. A picture of everything the camera passes over lies at the bottom, the
- // view we leave fades out over it, and the view we're going to fades in.
- const g=world.ground,[wide,old]=land;let next=land[2],n=0;
+ // A picture of everything the camera passes over lies at the bottom, the view we leave fades out over it, and the
+ // view we're going to fades in.
+ const g=world.ground,[wide,old,next]=land,parts=[[$('marks'),v=>slide(to,v)+pane.up]];
  if(g){const B=[1/0,1/0,-1/0,-1/0];for(let i=0;i<=10;i++){const v=at(i/10),x0=(pane.x-v.x)/v.k,y0=(pane.y-v.y)/v.k;B[0]=Math.min(B[0],x0);B[1]=Math.min(B[1],y0);B[2]=Math.max(B[2],x0+pane.w/v.k);B[3]=Math.max(B[3],y0+pane.h/v.k)}
-  const u=Math.min(pane.w/(B[2]-B[0]),pane.h/(B[3]-B[1]));drawLand(wide,{k:u,x:pane.x+pane.w/2-(B[0]+B[2])/2*u,y:pane.y+pane.h/2-(B[1]+B[3])/2*u});show1(wide,1);show1(next,0)}
- const go=ts=>{if(!t0)t0=ts;const f=camF=Math.min(1,(ts-t0)/ms);view=at(f);
-  if(g){if(++n===4||(f===1&&n<4))drawLand(next,to);show1(old,Math.max(0,1-f/.4));if(n>=4||f===1)show1(next,Math.max(0,Math.min(1,(f-.55)/.35)));
-   if(f===1){show1(wide,0);land[1]=next;land[2]=old}}
-  paint();if(f===1){camStep=null;return}};
- camStep=go;const loop=ts=>{if(camStep!==go)return;if(due(ts))go(ts);if(camStep===go)camRaf=requestAnimationFrame(loop)};
- camRaf=requestAnimationFrame(loop)}
+  const u=Math.min(pane.w/(B[2]-B[0]),pane.h/(B[3]-B[1]));drawLand(wide,{k:u,x:pane.x+pane.w/2-(B[0]+B[2])/2*u,y:pane.y+pane.h/2-(B[1]+B[3])/2*u});drawLand(next,{...to});show1(wide,1);show1(next,.01);
+  const by=c=>{const v0=c.v;return v=>slide(v0,v)+pane.up};
+  parts.push([wide,by(wide),()=>1],[old,by(old),f=>1-ramp(f,0,.4)],[next,by(next),f=>ramp(f,.55,.9)])}
+ if(o.also)parts.push(...o.also());
+ const ms=o.ms||1000,N=40,m=move={done:o.done,parts,g,raf:0,anims:[],f:0,now:()=>at(m.anims.length?Math.min(1,(m.anims[0].currentTime||0)/ms):m.f)};
+ if(g){m.anims=parts.map(([e,tf,op])=>e.animate(Array.from({length:N+1},(_,i)=>{const f=i/N;return{transform:tf(at(f)),...(op?{opacity:Math.max(.01,op(f))}:{})}}),{duration:ms,fill:'both'}));m.anims[0].onfinish=()=>{if(move===m)arrive()};return}
+ // over OpenFreeMap's tiles the map has to be told each frame, so everything else goes with it
+ let t0=0;const go=ts=>{if(move!==m)return;if(due(ts)){if(!t0)t0=ts;m.f=Math.min(1,(ts-t0)/ms);const v=at(m.f);parts.forEach(([e,tf,op])=>{css(e,'transform',tf(v));if(op)e.style.opacity=op(m.f)});tilesTo(v);if(m.f===1){arrive();return}}m.raf=requestAnimationFrame(go)};
+ m.raf=requestAnimationFrame(go)}
+// the end of a move, or the end of it brought forward; dropped: something else has taken over
+function arrive(dropped){const m=move;if(!m)return;move=null;cancelAnimationFrame(m.raf);view={...cam};
+ m.parts.forEach(([e,tf])=>css(e,'transform',tf(view)));if(m.g){const[wide,old,next]=land;land[1]=next;land[2]=old;show1(next,1);show1(old,0);show1(wide,0)}
+ paint();if(m.done&&!dropped)m.done();m.anims.forEach(a=>{a.onfinish=null;a.cancel()})}
 const px=n=>n/cam.k;                                        // a size on screen, in map units
 function box(r){const all=r.list.reduce((a,s)=>a.concat(s.P),[]),P=all.length?all:[{x:0,y:0}],lo=k=>P.reduce((m,p)=>Math.min(m,p[k]),1/0),hi=k=>P.reduce((m,p)=>Math.max(m,p[k]),-1/0);return grow([lo('x'),lo('y'),hi('x'),hi('y')],150,120)}
 // at least w by h units, with a little room around
@@ -355,7 +366,7 @@ function drifts(ds,o){const best=bestDrift(ds),a=px(1);marks({list:[]},{nums:ds,
   +ds.map((d,i)=>S[d.s].C.filter(c=>c.d===d.n).map(c=>`<g ${popAt(c.x,c.y,.5+i*.3)}><circle cx="${c.x}" cy="${c.y}" r="${11*a}" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="${4*a}"/></g>`).join('')).join(''))}
 // the motoring as white dots, coming in along the way when it takes d seconds from t0
 function dotsIn(P,op,t0,d){const l=dots(P,stepAt(cam.k)),n=t0<0?1:24,by=Array.from({length:n},()=>[]);l.forEach(p=>by[Math.min(n-1,Math.floor(p.i/P.length*n))].push(p));
- return`<g opacity="${op}" fill="none" stroke="#fff" stroke-width="${px(8)}" stroke-linecap="round">${by.map((q,i)=>q.length?`<path d="${dotPath(q)}" ${n>1?`class="in" style="animation-delay:${(t0+i/n*d).toFixed(2)}s"`:''}/>`:'').join('')}</g>`}
+ return`<g opacity="${op}" fill="none" stroke="#fff" stroke-width="${px(6)}" stroke-linecap="round">${by.map((q,i)=>q.length?`<path d="${dotPath(q)}" ${n>1?`class="in" style="animation-delay:${(t0+i/n*d).toFixed(2)}s"`:''}/>`:'').join('')}</g>`}
 // a track with the points left out that wouldn't show, so that a long day stays quick to draw
 function thin(a){const d=px(1.5);let q=null;return a.filter((p,i)=>{if(!q||i===a.length-1||p.m==='g'||Math.hypot(p.x-q.x,p.y-q.y)>=d){q=p;return true}return false})}
 function marks(r,o){const all=r.list.reduce((a,s)=>a+s.P.length,0);let k=0;const dur=o.dur===undefined?5:o.dur,times=o.times;let ci=0;
@@ -410,7 +421,7 @@ const WHOLE_X=120,WHOLE_MAX_S=600;                          // the whole trip: h
 const FISH_S=2,PHOTO_S=4,INTRO_S=3,TITLE_S=2.5;                         // and the clock stops this long for each fish, each photo and the start
 const RW=1728,RH=316;
 const offMins=s=>s.P.reduce((a,p,i)=>p.m==='g'?a+p.t-s.P[i-1].t:a,0);// the logger was off: skipped
-const driveSecs=s=>INTRO_S+(s.t1-s.t0-offMins(s))*60/(s.x||DRIVE_X)+s.C.length*(s.fishS||FISH_S)+(s.heads||[]).length*TITLE_S+s.F.reduce((a,f)=>a+f.l.length,0)*PHOTO_S;
+const driveSecs=s=>INTRO_S+views(s).length*ZOOM_MS/1000+(s.t1-s.t0-offMins(s))*60/(s.x||DRIVE_X)+s.C.length*(s.fishS||FISH_S)+(s.heads||[]).length*TITLE_S+s.F.reduce((a,f)=>a+f.l.length,0)*PHOTO_S;
 // Every session one after another as if it were one, for the whole-trip replay: the same marks on one clock, with
 // the time between sessions left out. Each photo stop shows one photo.
 const wholes={};
@@ -420,14 +431,17 @@ function whole(list){const id=list.map(s=>s.i).join();if(wholes[id])return whole
   s.C.forEach(c=>w.C.push({...c,t:c.t+o}));s.F.forEach(f=>w.F.push({...f,t:f.t+o,l:f.l.slice(0,1)}));w.heads.push({t:w.t1,s,o});w.t1+=s.t1-s.t0;w.D.push({t0:s.t0+o,t1:w.t1,name:s.when});w.sc=add(w.sc,s.sc)});
  w.x=Math.max(WHOLE_X,(w.t1-offMins(w))*60/WHOLE_MAX_S);return wholes[id]=w}
 // What the camera looks at, and from when: close in on each drift, and out for the motoring, to see the run and the next
-// drift whole. A view stays at least VIEW_S on screen, so a hop between two drifts slides straight across instead.
+// drift whole. A view stays at least VIEW_S on screen, so a hop between two drifts slides straight across instead. The replay stops while the
+// camera moves, so drifts one after another in the same place share a view, as long as it's nearly as close.
 const VIEW_S=4;
 function views(s){const P=s.P;if(!P.length)return[];const x=s.x||DRIVE_X,min=VIEW_S*x/60,D=[];
  for(let i=1;i<P.length;i++)if(P[i].on){let j=i;while(j+1<P.length&&P[j+1].on&&P[j+1].m!=='g')j++;D.push([P[i-1].t,P[j].t]);i=j}
  const cut=[];let t=s.t0;D.forEach(([a,z])=>{if(z-a<min)return;if(a-t>=min||!cut.length&&a>t)cut.push([t,a,z]);cut.push([a,z]);t=z});
  if(s.t1-t>=min||!cut.length)cut.push([t,s.t1,s.t1]);
- return cut.map(([a,z,to])=>{const p=P.filter(p=>p.t>=a&&p.t<=(to||z)),q=p.length?p:[along(P,a)],lo=k=>q.reduce((m,v)=>Math.min(m,v[k]),1/0),hi=k=>q.reduce((m,v)=>Math.max(m,v[k]),-1/0),b=[lo('x'),lo('y'),hi('x'),hi('y')];
-  return{t:a,b:to===undefined?grow(b,40,40,13):grow(b,300,80)}})}
+ const V=cut.map(([a,z,to])=>{const p=P.filter(p=>p.t>=a&&p.t<=(to||z)),q=p.length?p:[along(P,a)],lo=k=>q.reduce((m,v)=>Math.min(m,v[k]),1/0),hi=k=>q.reduce((m,v)=>Math.max(m,v[k]),-1/0),b=[lo('x'),lo('y'),hi('x'),hi('y')];
+  return{t:a,near:to===undefined,b:to===undefined?grow(b,40,40,13):grow(b,300,80)}});
+ const size=b=>Math.max((b[2]-b[0])/(AREA.low[2]-AREA.low[0]),(b[3]-b[1])/(AREA.low[3]-AREA.low[1])),out=[];
+ V.forEach(v=>{const u=out[out.length-1];if(u&&u.near&&v.near){const b=[0,1].map(i=>Math.min(u.b[i],v.b[i])).concat([2,3].map(i=>Math.max(u.b[i],v.b[i]))),least=Math.min(u.least,size(v.b));if(size(b)<=least*2.2){u.b=b;u.least=least;return}}out.push({...v,least:size(v.b)})});return out}
 // The trace is coloured by the boat's speed, with the app's own colours (speedRamp in app/lib/ui/theme.dart), in steps.
 const SPEEDS=[[0,"#6366F1"],[5,"#0EA5E9"],[14,"#22D3EE"],[24,"#A3E635"],[35,"#FDE047"]];
 const speedStep=v=>Math.round(Math.min(SPEEDS[SPEEDS.length-1][0],v)/2)*2;
@@ -442,7 +456,6 @@ function trace(P,i0,i1,d){const at=p=>p.x.toFixed(2)+','+p.y.toFixed(2);let all=
 // The dots after point i0 up to point i1 (and up to time t): the same, for dots.
 function dotTrace(P,i0,i1,step,t){const l=dots(P,step).filter(p=>p.i>i0&&p.i<=i1&&(t===undefined||p.t<=t)),by=new Map();l.forEach(p=>{const s=speedStep(p.v||0);if(!by.has(s))by.set(s,[]);by.get(s).push(p)});
  return{all:dotPath(l),runs:[...by].map(([s,l])=>[s,dotPath(l)])}}
-const both=(a,b)=>({all:a.all+b.all,runs:a.runs.concat(b.runs)});
 // Hotspots: fish within 200 m of each other make one patch, which grows with each fish. How bright it glows goes by the
 // time fished there: q.T is [time, minutes fished within 200 m so far].
 function hotspots(C,P){const H=[],R=200/UNIT_M;C.forEach(c=>{let b=null,bd=R;H.forEach(q=>{const d=Math.hypot(q.x-c.x,q.y-c.y);if(d<bd){bd=d;b=q}});if(!b)H.push(b={x:c.x,y:c.y,n:0});b.x+=(c.x-b.x)/++b.n;b.y+=(c.y-b.y)/b.n;c.hot=b});
@@ -488,29 +501,30 @@ const parked=()=>{runRace.me=runRace.redraw=null;$('spots').innerHTML='';trails.
 function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$('dots').classList.remove('wait');$('lay').innerHTML='';
  if(P.length)['boat','tail'].forEach(i=>$(i).classList.add('on'));$('ends').style.transform=`translate(${(1728-1684)/2}px,4px) scale(${308/RH})`;
  // The trace so far is a picture. The last bit of it, up to the boat, is a small picture of its own drawn each frame,
- // and joins the big one every few seconds. When the camera moves, the old picture slides and the new one fades in.
- let first=0,until=P.length-1,dark=false,fresh=true,step=null,nextTo=-1;const drawn=[0,0];
+ // and joins the big one every few seconds. When the camera moves, the old picture slides and a new one fades in.
+ // Lines (a drift) and dots (the rest) each have an edge and, over it, their colours: INK is [edge, colour] widths.
+ let first=0,until=P.length-1,dark=false,fresh=true;$('tail').width=$('tail').width;const drawn=[0,0],INK=[[12,7],[8,5]];
  const edge=()=>dark?'#F8FAFC':'#14191D',cols=T=>T.runs.map(([v,d])=>`<path d="${d}" stroke="${speedColour(v)}"/>`).join('');
- const whole1=(j,v,i)=>{const c=trails[j],k=v.k,d=.8/k,st=stepAt(k),TR=(i0,i1)=>both(trace(P,i0,i1,d),dotTrace(P,i0,i1,st)),ink=T=>`<g stroke="${edge()}" stroke-width="${14/k}"><path d="${T.all}"/></g><g stroke-width="${9/k}">${cols(T)}</g>`,g=c.firstChild;aimAt(c,v);drawn[j]=i;c.step=st;
+ const bits=(i0,i1,d,st)=>[trace(P,i0,i1,d),dotTrace(P,i0,i1,st)],black=T=>T.all?`<path d="${T.all}"/>`:'';
+ const whole1=(j,v,i)=>{const c=trails[j],k=v.k,d=.8/k,st=stepAt(k),g=c.firstChild;aimAt(c,{...v});drawn[j]=i;c.step=st;
+  const ink=l=>l.map((T,n)=>`<g stroke="${edge()}" stroke-width="${INK[n][0]/k}">${black(T)}</g><g stroke-width="${INK[n][1]/k}">${cols(T)}</g>`).join('');
   g.setAttribute('fill','none');g.setAttribute('stroke-linecap','round');g.setAttribute('stroke-linejoin','round');
-  g.innerHTML=`<path d="${TR(first,until).all}" stroke="${dark?'#CFE3EE':'#1B4F72'}" stroke-width="${4/k}" opacity="${dark?.3:.22}"/>${first>0?`<g opacity=".35">${ink(TR(0,first-1))}</g>`:''}${ink(TR(first,i))}`};
+  g.innerHTML=`<path d="${bits(first,until,d,st).map(T=>T.all).join('')}" stroke="${dark?'#CFE3EE':'#1B4F72'}" stroke-width="${4/k}" opacity="${dark?.3:.22}"/>${first>0?`<g opacity=".35">${ink(bits(0,first-1,d,st))}</g>`:''}<g>${ink(bits(first,i,d,st))}</g>`};
  // the points since the last time join the big picture
- const join=i=>{const c=trails[0],T=both(trace(P,drawn[0],i,.8/c.v.k),dotTrace(P,drawn[0],i,c.step)),g=c.firstChild.lastChild;if(T.all){g.insertAdjacentHTML('beforeend',cols(T));g.previousSibling.insertAdjacentHTML('beforeend',`<path d="${T.all}"/>`)}drawn[0]=i};
- const trail=(b,X,Y)=>{
-  if(camStep){if(step!==camStep){if(!step&&!fresh&&trails[0].v)join(b.i);step=camStep;nextTo=-1;show1(trails[1],0)}if(nextTo<0&&(camF>.15||fresh)){whole1(1,cam,b.i);nextTo=b.i;fresh=false}const u=Math.max(0,Math.min(1,(camF-.35)/.3));show1(trails[0],1-u);show1(trails[1],nextTo<0?0:u)}
-  else{if(step){step=null;if(nextTo>=0){trails.reverse();drawn.reverse()}else fresh=true}
-   if(fresh||!trails[0].v||trails[0].v.k!==view.k||trails[0].v.x!==view.x||trails[0].v.y!==view.y){whole1(0,view,b.i);fresh=false}
-   else{const p=P[drawn[0]];if(b.i-drawn[0]>80||Math.hypot(p.x-b.x,p.y-b.y)*view.k>190)join(b.i)}
-   show1(trails[0],1);show1(trails[1],0)}
-  trails.forEach(c=>{if(c.v&&c.classList.contains('on'))css(c,'transform',slide(c.v,view)+pane.up)});
+ const join=i=>{const c=trails[0],l=c.firstChild.lastChild.children;if(i>drawn[0])bits(drawn[0],i,.8/c.v.k,c.step).forEach((T,n)=>{if(T.all){l[n*2].insertAdjacentHTML('beforeend',black(T));l[n*2+1].insertAdjacentHTML('beforeend',cols(T))}});drawn[0]=i};
+ const trail=(b,X,Y)=>{const v=trails[0].v;
+  if(fresh||!v||v.k!==view.k||v.x!==view.x||v.y!==view.y){whole1(0,view,b.i);fresh=false}
+  else{const p=P[drawn[0]];if(b.i-drawn[0]>80||Math.hypot(p.x-b.x,p.y-b.y)*view.k>190)join(b.i)}
+  show1(trails[0],1);show1(trails[1],0);css(trails[0],'transform',slide(trails[0].v,view)+pane.up);
   // the last bit, on a small canvas that goes along with the boat
   const c=$('tail'),g=c.getContext('2d'),q=pane.q,k=view.k,x=Math.round(X),y=Math.round(Y);g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);css(c,'transform',`translate(${x}px,${y}px)`);
-  g.setTransform(q*k,0,0,q*k,q*(view.x-x+240),q*(view.y-y+240));g.lineJoin='round';const i0=Math.max(first,camStep&&nextTo>=0&&camF>.65?drawn[1]:drawn[0]),Q=P.slice(i0,b.i+1);if(b.on)Q.push({...b,m:'d',v:(P[b.i+1]||P[b.i]||{}).v});
-  const T=both(trace(Q,0,Q.length-1,0),dotTrace(P,i0,b.i+1,trails[camStep&&nextTo>=0&&camF>.65?1:0].step,now));g.lineCap='round';g.lineWidth=14/k;g.strokeStyle=edge();g.stroke(new Path2D(T.all));g.lineCap='round';g.lineWidth=9/k;T.runs.forEach(([v,r])=>{g.strokeStyle=speedColour(v);g.stroke(new Path2D(r))})};
+  g.setTransform(q*k,0,0,q*k,q*(view.x-x+240),q*(view.y-y+240));g.lineJoin=g.lineCap='round';const i0=Math.max(first,drawn[0]),Q=P.slice(i0,b.i+1);if(b.on)Q.push({...b,m:'d',v:(P[b.i+1]||P[b.i]||{}).v});
+  [trace(Q,0,Q.length-1,0),dotTrace(P,i0,b.i+1,trails[0].step,now)].forEach((T,n)=>{if(!T.all)return;g.lineWidth=INK[n][0]/k;g.strokeStyle=edge();g.stroke(new Path2D(T.all));g.lineWidth=INK[n][1]/k;T.runs.forEach(([v,r])=>{g.strokeStyle=speedColour(v);g.stroke(new Path2D(r))})})};
  // Hotspots, fish and photo marks: each a small picture that keeps its size while the camera moves in and out.
  const pins=[];let pv=null;const pin=(x,y,e)=>{const d=document.createElement('div');d.append(e);$('spots').append(d);pins.push([d,x,y]);pv=null};
  const drawing=h=>{const d=document.createElement('div');d.innerHTML=`<svg class="pop" viewBox="-40 -70 80 110">${h}</svg>`;return d.firstChild};
- const place=()=>{if(pv===view)return;pv=view;pins.forEach(([d,x,y])=>{d.style.transform=`translate(${(x*view.k+view.x).toFixed(1)}px,${(y*view.k+view.y).toFixed(1)}px)`})};
+ const place=()=>{if(pv===view)return;pv=view;pins.forEach(([d,x,y])=>{css(d,'transform',pinAt(x,y)(view))})};
+ const pinAt=(x,y)=>v=>`translate(${(x*v.k+v.x).toFixed(1)}px,${(y*v.k+v.y).toFixed(1)}px)`;
  const H=hotspots(s.C,P);H.forEach(q=>{q.e=document.createElement('div');q.e.className='hs';q.e.append(glow(EMBER),q.b=glow(BLAZE));q.b.style.opacity=0;pin(q.x,q.y,q.e)});
  // a place cools while nothing bites, and heats up with each fish
  const glows=()=>H.forEach(q=>{if(q.now)css(q.b,'opacity',(Math.round(heatOf(q,now)*20)/20).toString())});
@@ -533,29 +547,37 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  const photo=p=>{const b=along(P,now),e=$('pic');if(p.bad||!p.img||!p.img.naturalWidth){e.innerHTML='';return false}const w=p.img.naturalWidth,h=p.img.naturalHeight,k=Math.min(1240/w,740/h),W=Math.round(w*k),H=Math.round(h*k),x=864-W/2,y=510-H/2;
   e.innerHTML=`<figure style="left:${x}px;top:${y}px;width:${W+20}px;height:${H+20}px;transform-origin:${b.x*view.k+view.x-96-x}px ${b.y*view.k+view.y-y}px"><figcaption>${clock(p.at)}</figcaption></figure>`;e.firstChild.prepend(p.img);tone(900,0,.03,.06,'square');tone(500,.05,.04,.06,'square');return true};
  const meet=e=>{if(e.q)queue.push({s:TITLE_S,on:()=>title(e.q)});else if(e.c)queue.push({s:s.fishS||FISH_S,on:()=>hit(e.c)});else{flag(e.f);e.f.l.forEach(p=>queue.push({s:PHOTO_S,on:()=>photo(p),off:()=>{$('pic').innerHTML=''}}));load(ei+1)}};
+ // face where the boat is generally heading (minutes on a drift, seconds under way), so GPS wobble doesn't spin it
+ const face=(b,dt)=>{const w=b.m==='d'?3:.35,p0=along(P,Math.max(from,now-w)),p1=along(P,Math.min(to,now+w)),far=Math.hypot(p1.x-p0.x,p1.y-p0.y);if(far>1.5||hd===null){const h=Math.atan2(p1.y-p0.y,p1.x-p0.x);if(hd===null)hd=h;else{const e=Math.atan2(Math.sin(h-hd),Math.cos(h-hd));hd+=e*Math.min(1,dt*4)}}};
  const draw=dt=>{const b=along(P,now);
-  // face where the boat is generally heading (minutes on a drift, seconds under way), so GPS wobble doesn't spin it
-  const w=b.m==='d'?3:.35,p0=along(P,Math.max(from,now-w)),p1=along(P,Math.min(to,now+w)),far=Math.hypot(p1.x-p0.x,p1.y-p0.y);if(far>1.5||hd===null){const h=Math.atan2(p1.y-p0.y,p1.x-p0.x);if(hd===null)hd=h;else{const e=Math.atan2(Math.sin(h-hd),Math.cos(h-hd));hd+=e*Math.min(1,dt*4)}}
-  if(vi+1<V.length&&V[vi+1].t<=now){while(vi+1<V.length&&V[vi+1].t<=now)vi++;aim(V[vi].b,AREA.low,1600)}
+  face(b,dt);
   const L=light(ms(now),P[b.i]);if(L&&L.dark!==dark){dark=L.dark;fresh=true}
-  const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=`rotate(${hd.toFixed(3)}rad)`;if(P.length)trail(b,X,Y);place();glows();css($('boat'),'transform',`translate(${X.toFixed(1)}px,${Y.toFixed(1)}px) ${turn}`);
-  const far1=L&&(L.shade[0]||L.shade[1]);$('shade').classList.toggle('on',!!far1&&P.length>0);if(far1)css($('shade'),'transform',`translate(${(X+L.shade[0]).toFixed(1)}px,${(Y+L.shade[1]).toFixed(1)}px) ${turn}`);
+  const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=`rotate(${hd.toFixed(3)}rad)`;if(P.length)trail(b,X,Y);place();glows();css($('boat'),'transform',pinAt(b.x,b.y)(view)+' '+turn);
+  const far1=L&&(L.shade[0]||L.shade[1]);$('shade').classList.toggle('on',!!far1&&P.length>0);if(far1)css($('shade'),'transform',shadeAt(b,L)(view)+' '+turn);
   const c=at(now);if($('clk').textContent!==c)$('clk').textContent=c;
   const x=q.X(now);[0,1].forEach(k=>{const l=got[k],x0=q.X(l.length?l[l.length-1]:s.t0);css($('e'+k),'transform',`translate(${x0}px,${q.Y(l.length)+(k?4:-4)}px) scaleX(${Math.max(0,(x-x0)/1728).toFixed(5)})`)});css($('ph'),'transform',`translateX(${(x-1.5).toFixed(1)}px)`);
   const near=Math.abs(q.Y(sc[0])-q.Y(sc[1]))<70,mid=(q.Y(sc[0])+q.Y(sc[1]))/2,up=sc[1]>sc[0]?1:0;[0,1].forEach(k=>{const y=Math.min(RH-40,near?Math.max(76,Math.min(RH-76,mid))+(k===up?-36:36):q.Y(sc[k]));css($('b'+k),'transform',`translate(${(x+52).toFixed(1)}px,${y}px)`)})};
+ const shadeAt=(b,L)=>v=>`translate(${(b.x*v.k+v.x+L.shade[0]).toFixed(1)}px,${(b.y*v.k+v.y+L.shade[1]).toFixed(1)}px)`;
+ // The camera goes to b while the boat, the clock and the score stand still (Jason, 2026-12-28: "The action needs to
+ // stop while zooming"). then: what follows.
+ let zooming=false;const zoomTo=(b,then)=>{if(!P.length){if(then)then();return}zooming=true;const at=along(P,now);face(at,0);if(fresh&&view&&now>s.t0)whole1(0,view,at.i),fresh=false;const turn=`rotate(${hd.toFixed(3)}rad)`,k0=view?view.k:1,both=!!trails[0].v&&!fresh;
+  if(both)join(at.i);aim(b,AREA.low,{ms:ZOOM_MS,also:()=>{whole1(1,cam,at.i);show1(trails[1],.01);const by=c=>{const v0=c.v;return v=>slide(v0,v)+pane.up},there=pinAt(at.x,at.y),i=[$('boat'),v=>there(v)+' '+turn];
+   return[i,[$('tail'),v=>there(v)+` scale(${v.k/k0})`,f=>1-ramp(f,.35,.65)],...(lit&&$('shade').classList.contains('on')?[[$('shade'),v=>shadeAt(at,lit)(v)+' '+turn]]:[]),...(both?[[trails[0],by(trails[0]),f=>1-ramp(f,.35,.65)]]:[]),[trails[1],by(trails[1]),f=>both?ramp(f,.35,.65):Math.max(.01,ramp(f,0,.3))],...pins.map(([d,x,y])=>[d,pinAt(x,y)])]},
+   done:()=>{zooming=false;if(runRace.me!==me)return;if(trails[1].v&&trails[1].v.k===view.k){trails.reverse();drawn.reverse();fresh=false}pv=null;last=0;draw(0);if(then)then()}})};
  runRace.redraw=()=>{fresh=true;pv=null;draw(0)};runRace.prog=()=>(now-s.t0)/(s.t1-s.t0);
  const next=()=>{stop=queue.shift()||null;if(stop&&stop.on()===false)next()};// a photo that won't load is passed over
- const end=()=>{over=true;if(P.length)aim(box({list:s.list||[s]}),AREA.low);horn([.45,1.6]);if(auto)timer=setTimeout(onward,6000)};
- const go=ts=>{if(runRace.me!==me)return;if(!due(ts)){raf=requestAnimationFrame(go);return}if(camStep)camStep(ts);if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
+ const end=()=>{over=true;zoomTo(box({list:s.list||[s]}));horn([.45,1.6]);if(auto)timer=setTimeout(onward,6000)};
+ const go=ts=>{if(runRace.me!==me)return;if(zooming||!due(ts)){raf=requestAnimationFrame(go);return}if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
   if(!paused){if(stop){stop.s-=dt;if(stop.s<=0){if(stop.off)stop.off();next()}}
+   else if(!over&&vi+1<V.length&&V[vi+1].t<=now){while(vi+1<V.length&&V[vi+1].t<=now)vi++;zoomTo(V[vi].b)}
    else if(!over){const b=along(P,now);now+=dt*(s.x||DRIVE_X)/60;if(b.m==='g'&&b.i+1<P.length)now=Math.max(now,P[b.i+1].t);// the logger was off
     if(ei<E.length&&E[ei].t<=now){now=E[ei].t;meet(E[ei++]);next()}else if(now>=s.t1){now=s.t1;end()}}
-   draw(dt)}else if(pv!==view)draw(0);
+   if(!zooming)draw(dt)}else if(pv!==view)draw(0);
   raf=requestAnimationFrame(go)};
  runRace.skip=t=>{now=t};
- if(P.length)aim(V[0].b,AREA.low);
+ zoomTo(V.length?V[0].b:null);
  if(calm){E.forEach(e=>{if(e.q){now=e.t;title(e.q)}else{if(s.heads){now=e.t;draw(0)}if(e.c)hit(e.c);else flag(e.f)}});now=s.t1;vi=V.length;if(P.length)aim(box({list:s.list||[s]}),AREA.low);draw(1);if(auto)timer=setTimeout(onward,12000);return}
- load(0);queue.push({s:INTRO_S,on:()=>{setTimeout(()=>horn([1.4]),300);$('ban').innerHTML=`<span class="vs"><i class="b0">${esc(A[0])}</i> v <i class="b1">${esc(A[1])}</i></span>`}});next();draw(1);raf=requestAnimationFrame(go)}
+ load(0);queue.push({s:INTRO_S,on:()=>{setTimeout(()=>horn([1.4]),300);$('ban').innerHTML=`<span class="vs"><i class="b0">${esc(A[0])}</i> v <i class="b1">${esc(A[1])}</i></span>`}});next();if(!zooming)draw(1);raf=requestAnimationFrame(go)}
 // Fished from one spot: over 20 minutes, and 80% of the time within 60 m of the middle (the walk in is on the track
 // too). Then the drive is the sun going over instead (rocks.js), as long as the spot turns out to be on the shore.
 function spot(s){const P=s.P,T=[];for(let i=1;i<P.length;i++)if(P[i].m!=='g')T.push([P[i],P[i].t-P[i-1].t]);const all=T.reduce((a,e)=>a+e[1],0);if(all<20)return null;

@@ -8,7 +8,7 @@
 // see is a rise. Discharging at one load, the voltage only ever falls; after a
 // heavier load it climbs back, but not above where it was. So:
 //
-//  - The reference is the lowest reading at rest: screen dim, Bluetooth off,
+//  - The reference is the lowest reading at rest: screen off, Bluetooth off,
 //    and at least kRestMs for the voltage to finish recovering.
 //  - Charging: kRiseMv above the reference for kRiseHoldMs, whatever the load
 //    is now (a heavier one only pulls the voltage down).
@@ -41,7 +41,7 @@ static const uint16_t kStallMin = 30;   // level this long below kFullMinMv: not
 
 class Detector {
  public:
-  // Each battery reading (about one a second). 'steady': screen dim and settled,
+  // Each battery reading (about one a second). 'steady': screen off and settled,
   // Bluetooth off. 'sagMv': how far a bright screen pulls this pack down, 0 if unknown.
   void onReading(uint16_t mv, uint32_t nowMs, bool steady, uint16_t sagMv);
   // Something else is known (a supply above any cell): forget it all.

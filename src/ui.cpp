@@ -1617,7 +1617,7 @@ void demoChanged() {
 void animate(uint32_t nowMs, bool bright) {
   static uint32_t s_lastPulse = 0;
   if (s_pulseAngler >= 0 && (!bright || s_page != Page::Catches || s_bannerUntil)) {
-    sizeBadge(s_pulseAngler, kBadge);  // dimmed, another page or a sign: stop where it rests
+    sizeBadge(s_pulseAngler, kBadge);  // screen off, another page or a sign: stop where it rests
     s_pulseAngler = -1;
   }
   if (s_pulseAngler >= 0 && nowMs - s_lastPulse >= kPulseFrameMs) {
