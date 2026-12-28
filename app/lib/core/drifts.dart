@@ -14,6 +14,8 @@
 ///   same place as each other (waiting about before and after).
 library;
 
+import 'dart:math' as math;
+
 import 'geo.dart';
 import 'log_csv.dart';
 
@@ -114,29 +116,36 @@ List<Drift> findDrifts(List<TrackPoint> p, List<int> catchMs) {
   return [for (final (a, b) in slow) Drift(a, b, p[a].t, p[b].t)];
 }
 
-/// Dots are at least this far apart on the ground at their lowest level.
-const dotStepM = 8.0;
-const dotMaxLevel = 14;
+/// The highest level a dot can have: the first of each stretch.
+const dotMaxLevel = 17;
 
-/// The dots for the track off the drifts: (point index, level). A dot goes
-/// down when the boat is [dotStepM] or more from the last dot (not along the
-/// track, so a boat sitting still doesn't pile them up). Its level is how many
-/// times its number along the stretch halves evenly (the first of a stretch
-/// gets [dotMaxLevel]), so showing only levels >= l leaves dots about
-/// 8·2^l m apart, and zooming out drops every second dot without moving any.
-List<(int, int)> trackDots(List<TrackPoint> pts, List<bool> inDrift, {int gapMs = 5 * 60 * 1000}) {
-  final out = <(int, int)>[];
+/// A dot on the track off the drifts.
+class TrackDot {
+  const TrackDot(this.t, this.lat, this.lon, this.speedKmh, this.level);
+  final int t;
+  final double lat;
+  final double lon;
+  final double speedKmh;
+  final int level;
+}
+
+/// The dots for the track off the drifts, [stepM] apart. Each is that far from
+/// the last one in a straight line, not along the track, so a boat sitting
+/// still doesn't pile them up. They fall between the points where those are
+/// further apart. A dot's level is how many times its number along the stretch
+/// halves evenly (the first of a stretch gets [dotMaxLevel]), so the dots of
+/// level l and up are about stepM * 2^l apart, and zooming out can drop every
+/// second dot without moving any.
+List<TrackDot> trackDots(List<TrackPoint> pts, List<bool> inDrift, double stepM, {int gapMs = 5 * 60 * 1000}) {
+  final out = <TrackDot>[];
+  if (pts.isEmpty || stepM <= 0) return out;
+  const mLat = 111320.0;
+  final mLon = mLat * math.cos(pts.first.lat * math.pi / 180);
+  double x(TrackPoint p) => (p.lon - pts.first.lon) * mLon;
+  double y(TrackPoint p) => (p.lat - pts.first.lat) * mLat;
   var n = 0;
-  TrackPoint? last;
-  for (var i = 0; i < pts.length; i++) {
-    final p = pts[i];
-    final gap = i > 0 && p.t - pts[i - 1].t > gapMs;
-    if (inDrift[i] || gap) {
-      n = 0;
-      last = null;
-      if (inDrift[i]) continue;
-    }
-    if (last != null && haversineM(last.lat, last.lon, p.lat, p.lon) < dotStepM) continue;
+  double? lx, ly;
+  void put(TrackPoint a, TrackPoint b, double u) {
     var lv = 0;
     if (n == 0) {
       lv = dotMaxLevel;
@@ -145,9 +154,34 @@ List<(int, int)> trackDots(List<TrackPoint> pts, List<bool> inDrift, {int gapMs 
         lv++;
       }
     }
-    out.add((i, lv));
     n++;
-    last = p;
+    lx = x(a) + (x(b) - x(a)) * u;
+    ly = y(a) + (y(b) - y(a)) * u;
+    out.add(TrackDot(a.t + ((b.t - a.t) * u).round(), a.lat + (b.lat - a.lat) * u, a.lon + (b.lon - a.lon) * u,
+        b.speedKmh ?? 0, lv));
+  }
+
+  for (var i = 1; i < pts.length; i++) {
+    final a = pts[i - 1], b = pts[i];
+    if (inDrift[i] || b.t - a.t > gapMs) {
+      n = 0;
+      lx = ly = null;
+      continue;
+    }
+    if (lx == null) put(a, b, 0);
+    final dx = x(b) - x(a), dy = y(b) - y(a), len2 = dx * dx + dy * dy;
+    if (len2 == 0) continue;
+    var from = 0.0;
+    while (true) {
+      // the next place on the way from a to b that is a step from the last dot
+      final ex = x(a) - lx!, ey = y(a) - ly!, h = ex * dx + ey * dy;
+      final z = h * h - len2 * (ex * ex + ey * ey - stepM * stepM);
+      if (z < 0) break;
+      final u = (math.sqrt(z) - h) / len2;
+      if (u <= from || u > 1) break;
+      put(a, b, u);
+      from = u;
+    }
   }
   return out;
 }

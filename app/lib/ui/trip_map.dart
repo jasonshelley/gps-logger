@@ -24,6 +24,10 @@ const _outline = '#0f172a';
 
 /// Dots: about 7 px across, 23 to 45 px apart on screen (as the TV review).
 const double _dotPx = 7;
+const double _dotGap = 23;
+
+/// The zoom from which every dot shows. Each zoom out from there drops half.
+const int _dotZoom = 17;
 
 /// The trip map: speed-shaded route, start and end, catch pins per angler,
 /// and the boat marker and reveal filters the replay drives.
@@ -71,52 +75,39 @@ class TripMapState extends State<TripMap> {
     return l;
   }();
   static const _drift = ['==', ['get', 'drift'], true];
-  Object? _speedColor;
 
-  // Dots off the drifts, every 8 m or more from the last one, each with its
-  // level: how many times its number along the stretch halves evenly. Zooming
-  // out drops the lower levels, so the gap stays 23 to 45 px on screen and a
-  // dot never moves (as dots() on the page and TV review).
+  // Dots off the drifts, each with its level: how many times its number along
+  // the stretch halves evenly. Zooming out drops the lower levels, so the gap
+  // stays 23 to 45 px on screen and a dot never moves (as dots() on the page
+  // and TV review).
   Map<String, dynamic> _dotsGeoJson() {
-    final pts = widget.data.track, feats = <Map<String, dynamic>>[];
-    for (final (i, lv) in trackDots(pts, _inDrift, gapMs: segmentGap.inMilliseconds)) {
-      final p = pts[i];
-      feats.add({
-        'type': 'Feature',
-        'properties': {'t': p.t, 'speed': p.speedKmh ?? 0, 'lv': lv},
-        'geometry': {
-          'type': 'Point',
-          'coordinates': [p.lon, p.lat]
-        },
-      });
-    }
-    return {'type': 'FeatureCollection', 'features': feats};
-  }
-
-  /// The zoom range for each level: level l is the lowest shown in [lo, hi).
-  List<(double, double)> _dotBands() {
     final pts = widget.data.track;
-    final lat = pts.isEmpty ? 0.0 : pts.first.lat;
-    final mPerPx0 = 40075016 * math.cos(lat * math.pi / 180) / 512; // at zoom 0
-    // at zoom z, level l dots are 8·2^l m apart; that's 23 px at z = log2(23·m0 / (8·2^l))
-    final z0 = math.log(23 * mPerPx0 / dotStepM) / math.ln2;
-    return [for (var l = 0; l <= dotMaxLevel; l++) (z0 - l, z0 - l + 1)];
+    if (pts.isEmpty) return _empty;
+    // the gap that is 23 px at zoom [_dotZoom]
+    final stepM = _dotGap * 40075016 * math.cos(pts.first.lat * math.pi / 180) / 512 / (1 << _dotZoom);
+    return {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final d in trackDots(pts, _inDrift, stepM, gapMs: segmentGap.inMilliseconds))
+          {
+            'type': 'Feature',
+            'properties': {'t': d.t, 'speed': d.speedKmh, 'lv': d.level},
+            'geometry': {
+              'type': 'Point',
+              'coordinates': [d.lon, d.lat]
+            },
+          }
+      ],
+    };
   }
 
-  // During a replay: dots still to come are faint grey; outside one, all show.
-  Future<void> _dotsAt(int? t) async {
-    final m = _map;
-    if (m == null) return;
-    final props = t == null
-        ? CircleLayerProperties(circleColor: _speedColor, circleOpacity: 1.0, circleStrokeOpacity: 1.0)
-        : CircleLayerProperties(
-            circleColor: ['case', ['<=', ['get', 't'], t], _speedColor, '#64748b'],
-            circleOpacity: ['case', ['<=', ['get', 't'], t], 1.0, 0.45],
-            circleStrokeOpacity: ['case', ['<=', ['get', 't'], t], 1.0, 0.3]);
-    for (var l = 0; l < _dotBands().length; l++) {
-      await m.setLayerProperties('dots-$l', props);
-    }
-  }
+  // The levels to show: all at zoom [_dotZoom], one less for each zoom out.
+  // The map works a filter out again at each whole zoom.
+  static final _dots = [
+    '>=',
+    ['get', 'lv'],
+    ['step', ['zoom'], _dotZoom, for (var z = 1; z <= _dotZoom; z++) ...[z, _dotZoom - z]],
+  ];
   static List<Object> _and(List<Object> a, List<Object> b) => ['all', a, b];
 
   @override
@@ -286,26 +277,21 @@ class TripMapState extends State<TripMap> {
         LineLayerProperties(lineColor: speedColor, lineWidth: 4.5, lineJoin: 'round', lineCap: 'round'),
         filter: _drift,
         enableInteraction: false);
-    // Dots: one circle layer per zoom band. Each band shows the dots whose
-    // level is high enough that they sit 23 to 45 px apart at that zoom.
     await m.addGeoJsonSource('dots', _dotsGeoJson());
-    final b = _dotBands();
-    for (var l = 0; l < b.length; l++) {
-      await m.addCircleLayer(
-          'dots',
-          'dots-$l',
-          CircleLayerProperties(
-            circleRadius: _dotPx / 2,
-            circleColor: speedColor,
-            circleStrokeColor: _outline,
-            circleStrokeWidth: 1.5,
-          ),
-          minzoom: l == b.length - 1 ? null : math.max(0.0, b[l].$1),
-          maxzoom: l == 0 ? null : b[l].$2,
-          filter: ['>=', ['get', 'lv'], l],
-          enableInteraction: false);
-    }
-    _speedColor = speedColor;
+    await m.addCircleLayer('dots', 'dots-ghost',
+        const CircleLayerProperties(circleRadius: _dotPx / 2, circleColor: '#64748b', circleOpacity: 0.0),
+        filter: _dots, enableInteraction: false);
+    await m.addCircleLayer(
+        'dots',
+        'dots',
+        CircleLayerProperties(
+          circleRadius: _dotPx / 2,
+          circleColor: speedColor,
+          circleStrokeColor: _outline,
+          circleStrokeWidth: 1.5,
+        ),
+        filter: _dots,
+        enableInteraction: false);
     await m.addCircleLayer(
         'ends',
         'ends',
@@ -462,19 +448,21 @@ class TripMapState extends State<TripMap> {
         if (t == _whole) {
           await m.setLayerFilter('route-line', _drift);
           await m.setLayerFilter('route-casing', _drift);
-          await _dotsAt(null);
+          await m.setLayerFilter('dots', _dots);
           await m.setLayerFilter('catch-pin', _always);
           await m.setLayerFilter('catch-halo', _always);
           await m.setLayerProperties('route-ghost', const LineLayerProperties(lineOpacity: 0.0));
+          await m.setLayerProperties('dots-ghost', const CircleLayerProperties(circleOpacity: 0.0));
           await m.setGeoJsonSource('boat', _empty);
         } else {
           final shown = ['<=', ['get', 't'], t];
           if (starting) {
             await m.setLayerProperties('route-ghost', const LineLayerProperties(lineOpacity: 0.45));
+            await m.setLayerProperties('dots-ghost', const CircleLayerProperties(circleOpacity: 0.45));
           }
           await m.setLayerFilter('route-line', _and(_drift, shown));
           await m.setLayerFilter('route-casing', _and(_drift, shown));
-          await _dotsAt(t);
+          await m.setLayerFilter('dots', _and(_dots, shown));
           await m.setLayerFilter('catch-pin', shown);
           await m.setLayerFilter('catch-halo', shown);
           final pos = positionAt(widget.data.track, t);

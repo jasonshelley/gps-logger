@@ -28,21 +28,34 @@ void main() {
     expect(findDrifts(const [], const []), isEmpty);
   });
 
-  test('dots thin out by level and never pile up', () {
-    // a straight run at 1 fix/s, 7 m apart, then 60 s sitting still
+  // Logged each second, and every six seconds as the old logger did.
+  for (final every in [1, 6]) {
+    test('dots thin out by level and never pile up, a fix every $every s', () {
+      // a straight run at 7 m a second, then sitting still
+      final t0 = DateTime.utc(2026, 12, 28);
+      TrackPoint at(int s) =>
+          TrackPoint(time: t0.add(Duration(seconds: s)), lat: -37.6 + (s < 600 ? s : 600) * 7 / 111320, lon: 149.5);
+      final pts = [for (var s = 0; s <= 900; s += every) at(s)];
+      final dots = trackDots(pts, List.filled(pts.length, false), 10);
+      expect(dots.last.t, lessThanOrEqualTo(t0.millisecondsSinceEpoch + 600000)); // none while still
+      for (final l in [0, 2, 4]) {
+        final shown = [for (final d in dots) if (d.level >= l) d];
+        expect(shown.length, 4200 ~/ (10 << l) + 1);
+        for (var k = 1; k < shown.length; k++) {
+          expect((shown[k].lat - shown[k - 1].lat) * 111320, closeTo(10.0 * (1 << l), .1));
+        }
+      }
+    });
+  }
+
+  test('a drift has no dots', () {
     final t0 = DateTime.utc(2026, 12, 28);
     final pts = [
-      for (var i = 0; i < 400; i++) TrackPoint(time: t0.add(Duration(seconds: i)), lat: -37.6 + i * 7 / 111320, lon: 149.5),
-      for (var i = 0; i < 60; i++) TrackPoint(time: t0.add(Duration(seconds: 400 + i)), lat: -37.6 + 399 * 7 / 111320, lon: 149.5),
+      for (var s = 0; s < 100; s++) TrackPoint(time: t0.add(Duration(seconds: s)), lat: -37.6 + s * 7 / 111320, lon: 149.5)
     ];
-    final dots = trackDots(pts, List.filled(pts.length, false));
-    expect(dots.where((d) => d.$1 >= 400), isEmpty); // nothing added while still
-    for (final l in [0, 2, 4]) {
-      final shown = [for (final d in dots) if (d.$2 >= l) pts[d.$1]];
-      for (var k = 1; k < shown.length; k++) {
-        final m = (shown[k].lat - shown[k - 1].lat) * 111320;
-        expect(m, inInclusiveRange(dotStepM * (1 << l), dotStepM * (1 << l) * 2 + 7));
-      }
-    }
+    final dots = trackDots(pts, [for (var s = 0; s < 100; s++) s > 40 && s <= 60], 10);
+    int sec(TrackDot d) => (d.t - t0.millisecondsSinceEpoch) ~/ 1000;
+    expect(dots.where((d) => sec(d) >= 41 && sec(d) < 60), isEmpty);
+    expect(dots.where((d) => sec(d) >= 60), isNotEmpty);
   });
 }
