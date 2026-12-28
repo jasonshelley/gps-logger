@@ -231,6 +231,11 @@ function boot(R){
  const VIEWS=(()=>{if(P.length<2)return[];if(!D.length)return[{t:0,box:boxOf(0,last_i,60)}];const v=[];
   v.push({t:0,run:1,box:boxOf(0,D[0].i1,60)});
   D.forEach((d,k)=>{v.push({t:d.a,box:boxOf(d.i0,d.i1,100)});v.push({t:d.b,run:1,box:k+1<D.length?boxOf(d.i1,D[k+1].i1,60):boxOf(d.i0,last_i,60)})});
+  // drifts one after another in the same place share one view (as the TV review): the box round both is no more
+  // than 2.2 times the smaller one, so the camera doesn't stop for a move that hardly shows
+  const uni=(a,b)=>{const x0=Math.min(a.cx-a.w/2,b.cx-b.w/2),x1=Math.max(a.cx+a.w/2,b.cx+b.w/2),y0=Math.min(a.cy-a.h/2,b.cy-b.h/2),y1=Math.max(a.cy+a.h/2,b.cy+b.h/2);return{cx:(x0+x1)/2,cy:(y0+y1)/2,w:x1-x0,h:y1-y0}};
+  for(let i=3;i<v.length;i++){const d0=v[i-2],d1=v[i];if(v[i].run||d0.run)continue;const u=uni(d0.box,d1.box),sm=Math.min(d0.box.w*d0.box.h,d1.box.w*d1.box.h);
+   if(u.w*u.h<=2.2*sm){d0.box=u;v.splice(i-1,2);i--}}
   // a run too short to see slides straight on; every view stays up at least HOLD_S
   const out=[];v.forEach((x,i)=>{const end=i+1<v.length?v[i+1].t:T;if(x.run&&i>0&&end-x.t<HOLD_S)return;out.push({...x})});
   for(let i=1;i<out.length;i++)out[i].t=Math.max(out[i].t,out[i-1].t+HOLD_S);return out})();
