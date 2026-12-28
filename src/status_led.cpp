@@ -100,6 +100,13 @@ void hold(Colour c, uint8_t level) {
   show(c, level);
 }
 
+uint32_t darkForMs(uint32_t nowMs) {
+  if (s_held || s_stopped) return 1000;
+  if (s_checkStep < kCheckSteps || s_pulsing || s_steady) return 0;
+  int32_t left = (int32_t)(s_startedAt + LED_GROUP_MS - nowMs);
+  return left > 0 ? left : 0;
+}
+
 void resume() {
   s_held = false;
   s_pulsing = s_steady = false;

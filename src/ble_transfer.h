@@ -21,7 +21,7 @@ struct Status {
 };
 
 // Turns Bluetooth on (first call) and starts advertising.
-void start();
+void start(bool bench = false);
 // Stops any transfer, disconnects the phone and stops advertising.
 void stop();
 // Call every loop pass while in Transfer mode.

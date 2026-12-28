@@ -31,7 +31,14 @@ class _DevScreenState extends State<DevScreen> {
     if (_started) return;
     _started = true;
     _repo = AppScope.of(context).repo;
+    _repo.addListener(_load); // a sync can finish while this is open
     _load();
+  }
+
+  @override
+  void dispose() {
+    _repo.removeListener(_load);
+    super.dispose();
   }
 
   /// Stops as soon as the screen is closed, rather than reading on behind it.

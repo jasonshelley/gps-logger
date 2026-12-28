@@ -40,6 +40,9 @@ TinyGPSPlus& parser();
 // HDOP, or 100 if none has arrived.
 double hdop();
 bool commsOk(uint32_t nowMs);
+// Bench: how long the GPS will stay quiet, 0 if it's talking or being set up. It sends
+// its lines in one burst a second; this stops 40 ms before the next.
+uint32_t quietForMs(uint32_t nowMs);
 // A good fix arrived within LOCK_TIMEOUT_MS.
 bool hasLock(uint32_t nowMs);
 // A position arrived within LOCK_TIMEOUT_MS, however rough.

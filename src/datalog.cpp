@@ -1,5 +1,7 @@
 #include "datalog.h"
 
+#include "bench.h"
+
 #include <Arduino.h>
 #include <Preferences.h>
 #include <SD.h>
@@ -171,11 +173,17 @@ bool append(Stream s, time_t utc, const char* fields) {
     rowcheck::seal(r.text, len, sizeof(r.text));
   }
   s_count++;
-  return writeQueued();
+  // Bench: track rows wait and go to the card 25 at a time, with the file opened once.
+  if (bench::batching() && s == Track && s_count < 25) return true;
+  if (!bench::batching() || s_count < 2) return writeQueued();
+  s_bulk = true;
+  bool ok = writeQueued();
+  endBulk();
+  return ok;
 }
 
 void tick(uint32_t nowMs) {
-  if (s_count == 0 || nowMs - s_lastRetryMs < 1000) return;
+  if (s_count == 0 || nowMs - s_lastRetryMs < 1000 || (bench::batching() && s_lastWriteOk)) return;
   s_lastRetryMs = nowMs;
   writeQueued();
 }

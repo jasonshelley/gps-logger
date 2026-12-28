@@ -83,5 +83,7 @@ void off();
 // measure its current. resume() goes back to pulsing.
 void hold(Colour c, uint8_t level);
 void resume();
+// Bench: how long until the next pulse is due, 0 during one.
+uint32_t darkForMs(uint32_t nowMs);
 
 }  // namespace statusled

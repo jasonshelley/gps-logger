@@ -911,16 +911,9 @@ static void initBle() {
   s_tx = svc->createCharacteristic(kTxUuid, NIMBLE_PROPERTY::NOTIFY, 5 + kMaxChunk);
   // NimBLE 2.x starts the GATT server (and its services) when advertising starts.
 
-  // 128-bit UUID in the advert (so the app can filter on it), name in the scan response.
-  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
-  NimBLEAdvertisementData advData;
-  advData.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
-  advData.setCompleteServices(NimBLEUUID(kServiceUuid));
-  NimBLEAdvertisementData scanData;
-  scanData.setName(BLE_DEVICE_NAME);
-  adv->setAdvertisementData(advData);
-  adv->setScanResponseData(scanData);
-  adv->enableScanResponse(true);
+  // Bench test build: a signal once a second (0.625 ms units), not NimBLE's 30-60 ms.
+  NimBLEDevice::getAdvertising()->setMinInterval(1600);
+  NimBLEDevice::getAdvertising()->setMaxInterval(1600);
   s_initialised = true;
 }
 
@@ -938,8 +931,25 @@ static void endSession() {
   s_status.bytesLeft = -1;
 }
 
-void start() {
+// Test build: 'bench' signals under another name and no service, so Catch Log, which
+// connects to any logger it sees, leaves it alone while its power is being measured.
+static void setAdvert(bool bench) {
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  NimBLEAdvertisementData advData;
+  advData.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
+  // 128-bit UUID in the advert (so the app can filter on it), name in the scan response.
+  advData.setCompleteServices(NimBLEUUID(bench ? "1f5f00ff-56c8-49fb-9d0c-055269d0a2e3" : kServiceUuid));
+  NimBLEAdvertisementData scanData;
+  scanData.setName(bench ? "Power test" : BLE_DEVICE_NAME);
+  adv->setAdvertisementData(advData);
+  adv->setScanResponseData(scanData);
+  adv->enableScanResponse(true);
+}
+
+void start(bool bench) {
   if (!s_initialised) initBle();
+  if (NimBLEDevice::getAdvertising()->isAdvertising()) NimBLEDevice::stopAdvertising();
+  setAdvert(bench);
   if (!NimBLEDevice::getAdvertising()->isAdvertising()) NimBLEDevice::startAdvertising();
   s_status.advertising = true;
   Serial.println("[ble] advertising");
@@ -958,8 +968,16 @@ void stop() {
   Serial.println("[ble] stopped");
 }
 
+extern "C" volatile uint32_t g_ble_rests;  // counted in the rebuilt bt.c (bench test build)
+
 void loop(uint32_t) {
   if (!s_initialised) return;
+  static uint32_t s_saidAt = 0, s_rests = 0;
+  if (millis() - s_saidAt >= 10000) {
+    Serial.printf("[test] the radio rested %lu times in the last 10 s\n", (unsigned long)(g_ble_rests - s_rests));
+    s_rests = g_ble_rests;
+    s_saidAt = millis();
+  }
   bool wasConnected = s_status.connected;
   s_status.connected = s_connected;
   if (wasConnected && !s_connected) {

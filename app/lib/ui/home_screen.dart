@@ -7,6 +7,7 @@ import 'cabin.dart';
 import '../data/repository.dart';
 import '../main.dart';
 import 'format.dart';
+import 'logger_strip.dart';
 import 'meter_cards.dart';
 import 'app_update_screen.dart';
 import 'route_thumbnail.dart';
@@ -156,6 +157,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (tripId != null && mounted) _openTrip(tripId);
   }
 
+  /// The sync under way or just done, without starting another.
+  Future<void> _showSync() async {
+    final tripId = await Navigator.of(context).push<int>(SyncScreen.route(show: true));
+    if (tripId != null && mounted) _openTrip(tripId);
+  }
+
   void _openTrip(int id) => Navigator.of(context).push(TripScreen.route(id));
 
   Future<void> _tryDemo() async {
@@ -169,6 +176,10 @@ class _HomeScreenState extends State<HomeScreen> {
         tooltip: 'Settings',
         icon: Badge(isLabelVisible: _updateWaiting, child: Icon(Icons.settings_rounded, color: colour)),
         onPressed: () => Navigator.of(context).push(SettingsScreen.route()),
+      );
+
+  Widget _strip() => SliverToBoxAdapter(
+        child: LoggerStrip(sync: AppScope.of(context).sync, onOpen: _showSync, onTrip: _openTrip),
       );
 
   @override
@@ -190,6 +201,7 @@ class _HomeScreenState extends State<HomeScreen> {
             slivers: [
               // With trips, the lake banner is the app bar; before that, a plain one.
               if (data == null || empty) SliverAppBar.large(title: const Text('Catch Log'), actions: [_settingsButton()]),
+              if (data == null || empty) _strip(),
               if (_updateWaiting) SliverToBoxAdapter(child: UpdateWaitingCard(updater: _updater!)),
               if (data == null)
                 const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
@@ -201,7 +213,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       icon: Icons.phishing_rounded,
                       title: 'No trips yet',
                       body:
-                          'Put the logger\'s switch on Transfer, then sync. '
+                          'Hold the logger\'s BOOT button for 2 seconds, then sync. '
                           'Each trip shows up here, mapped, with every catch.',
                       actions: [
                         FilledButton.icon(
@@ -244,6 +256,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
+                _strip(),
                 SliverToBoxAdapter(
                   child: TotalsCard(reading: data.totals, firstTrip: data.trips.lastOrNull?.stats.start),
                 ),

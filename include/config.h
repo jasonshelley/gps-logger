@@ -164,7 +164,7 @@
 // carries on. The backlight is the biggest load we control: about 1 mA per percent
 // (bench, 2026-11-30: 135 mA logging at 90 %, and 50 mA at the 15 % it used to dim to).
 #define BACKLIGHT_BRIGHT_PERCENT 90
-#define SCREEN_ON_MS             30000
+#define SCREEN_ON_MS             8000   // bench
 #define LCD_WAKE_MS              120    // the panel's own time to settle after sleep (ST7789 datasheet)
 
 // ---- Power ----

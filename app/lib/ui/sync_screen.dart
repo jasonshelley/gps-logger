@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -9,18 +10,22 @@ import '../sync/permissions.dart';
 import '../sync/sync_controller.dart';
 import 'firmware_screen.dart';
 import 'format.dart';
+import 'logger_strip.dart';
 
 class SyncScreen extends StatefulWidget {
-  const SyncScreen({super.key, this.bringBack = false});
+  const SyncScreen({super.key, this.bringBack = false, this.show = false});
 
   /// Brings back a day that Start fresh put away, instead of syncing.
   final bool bringBack;
 
+  /// Shows the last sync, if there was one, rather than starting another.
+  final bool show;
+
   /// Pops with a trip id when the person taps "View trip".
-  static Route<int> route({bool bringBack = false}) => PageRouteBuilder<int>(
+  static Route<int> route({bool bringBack = false, bool show = false}) => PageRouteBuilder<int>(
         transitionDuration: const Duration(milliseconds: 420),
         reverseTransitionDuration: const Duration(milliseconds: 300),
-        pageBuilder: (_, _, _) => SyncScreen(bringBack: bringBack),
+        pageBuilder: (_, _, _) => SyncScreen(bringBack: bringBack, show: show),
         transitionsBuilder: (_, a, _, child) {
           final curved = CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
           return SlideTransition(
@@ -46,11 +51,23 @@ class _SyncScreenState extends State<SyncScreen> {
     if (!_started) {
       _started = true;
       _sync.addListener(_onChange);
-      if (!_sync.busy) _sync.start(bringBack: widget.bringBack);
+      _begin();
     }
   }
 
+  bool _begun = false;
+
+  /// Starts what this screen is for. A sync that began by itself is shown as
+  /// it is; bringing a day back waits for it to finish.
+  void _begin() {
+    if (_begun || (_sync.busy && widget.bringBack)) return;
+    _begun = true;
+    if (_sync.busy || (widget.show && _sync.phase != SyncPhase.idle)) return;
+    _sync.start(bringBack: widget.bringBack);
+  }
+
   void _onChange() {
+    if (!_begun && !_sync.busy) scheduleMicrotask(() => mounted ? _begin() : null);
     if (_sync.phase != _lastPhase) {
       if (_sync.phase == SyncPhase.done && _sync.summary.anythingNew && _sync.summary.unreadFiles == 0) HapticFeedback.mediumImpact();
       _lastPhase = _sync.phase;
@@ -60,39 +77,16 @@ class _SyncScreenState extends State<SyncScreen> {
   @override
   void dispose() {
     _sync.removeListener(_onChange);
-    if (_sync.busy && _sync.phase != SyncPhase.transferring) _sync.cancel();
+    // A sync goes on without its screen; a search or a question doesn't.
+    if (_sync.busy && (_sync.phase == SyncPhase.scanning || _sync.phase == SyncPhase.choosing)) _sync.cancel();
     super.dispose();
-  }
-
-  Future<bool> _confirmLeave() async {
-    if (_sync.phase != SyncPhase.transferring) return true;
-    final leave = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Stop syncing?'),
-        content: const Text('Everything received so far is saved. The rest stays on the logger '
-            'and comes across next time.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep going')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Stop')),
-        ],
-      ),
-    );
-    if (leave == true) await _sync.cancel();
-    return leave == true;
   }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _sync,
-      builder: (context, _) => PopScope(
-        canPop: _sync.phase != SyncPhase.transferring,
-        onPopInvokedWithResult: (didPop, _) async {
-          if (didPop) return;
-          if (await _confirmLeave() && context.mounted) Navigator.of(context).pop();
-        },
-        child: Scaffold(
+      builder: (context, _) => Scaffold(
           appBar: AppBar(
             leading: IconButton(
               icon: const Icon(Icons.close_rounded),
@@ -112,7 +106,6 @@ class _SyncScreenState extends State<SyncScreen> {
               child: KeyedSubtree(key: ValueKey(_phaseKey()), child: _body(context)),
             ),
           ),
-        ),
       ),
     );
   }
@@ -136,7 +129,7 @@ class _SyncScreenState extends State<SyncScreen> {
           SyncPhase.checking => ('Checking for new data…', 'Connected to ${s.deviceName ?? 'the logger'}.'),
           _ => (
               'Looking for your logger…',
-              'Put its switch on Transfer and keep the phone within a few metres.'
+              'Hold the logger\'s BOOT button for 2 seconds, until its screen says Transfer. Keep the phone within a few metres.'
             ),
         };
         return _Centered(
@@ -189,7 +182,7 @@ class _SyncScreenState extends State<SyncScreen> {
           title: 'Logger not found',
           body: '',
           bodyWidget: const _Tips([
-            'Put the logger\'s switch on Transfer. Its screen says "Waiting for phone".',
+            'Hold the logger\'s BOOT button for 2 seconds. Its screen says Transfer.',
             'Keep the phone within a few metres of it.',
             'Only one phone can connect at a time. Close Catch Log on any other phone nearby.',
           ]),
@@ -519,6 +512,9 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(_RingPainter old) => old.v != v || old.color != color;
 }
 
+/// The logger records nothing in Transfer mode, so the end of a sync says so.
+const _putBack = 'The logger isn\'t recording yet. $backToRecording';
+
 class _Done extends StatelessWidget {
   const _Done({required this.sync});
   final SyncController sync;
@@ -546,6 +542,7 @@ class _Done extends StatelessWidget {
         '${s.undatedCatches} ${s.undatedCatches == 1 ? 'catch was' : 'catches were'} logged before the GPS had the time.',
       if (s.undoneCatches > 0) '${s.undoneCatches} ${s.undoneCatches == 1 ? 'catch was' : 'catches were'} undone on the logger.',
       if (s.badRows > 0) '${s.badRows} damaged ${s.badRows == 1 ? 'row was' : 'rows were'} skipped (cut off by a power switch-off).',
+      if (s.anythingNew) _putBack,
       if (sync.firmwareUpdateAvailable) 'New logger firmware (build ${sync.bundledBuild}) is ready to install.',
     ];
     final firmwareButton = sync.firmwareUpdateAvailable
@@ -580,7 +577,7 @@ class _Done extends StatelessWidget {
       return _Centered(
         visual: visual,
         title: unread > 0 ? 'Some files couldn\'t be read' : 'All caught up',
-        body: unread > 0 ? '' : 'This phone already has everything the logger has logged. You can put it back on Logging.',
+        body: unread > 0 ? '' : 'This phone already has everything the logger has logged. $_putBack',
         bodyWidget: noteWidget,
         actions: [
           FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
