@@ -68,7 +68,7 @@ class FakeLogger implements LoggerTransport {
 
   /// The GPS module's features: false for firmware from before them (ERROR 1).
   bool supportsScreen = true;
-  List<int> screen = [90, 5]; // bright, dim
+  List<int> screen = [90, 10]; // bright, dim
 
   bool supportsGps = true;
   int gpsFlags = 0;

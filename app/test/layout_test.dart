@@ -497,7 +497,7 @@ void main() {
       await settle();
       expect(find.text('Bright: 90%'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'top');
-      await show(find.text('Dim: 5%'));
+      await show(find.text('Dim: 10%'));
       await tester.ensureVisible(find.byType(Slider).last);
       await tester.pump();
       await tester.drag(find.byType(Slider).last, const Offset(-400, 0));

@@ -249,7 +249,7 @@ Uint8List encodeSetGps(GpsFeatures f) => Uint8List.fromList([Cmd.setGps, f.flags
 /// How bright the logger's screen is, in percent: for 30 s after a press, and
 /// the rest of the time (0 for a black screen).
 class ScreenLevels {
-  const ScreenLevels({this.bright = 90, this.dim = 5});
+  const ScreenLevels({this.bright = 90, this.dim = 10});
 
   /// "90,5", as the phone keeps it.
   factory ScreenLevels.parse(String s) {
