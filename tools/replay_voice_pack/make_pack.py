@@ -1,0 +1,71 @@
+"""Makes the replay's voice pack in Jason's cloned voice (Chatterbox, CPU).
+
+  node keys.js > keys.json
+  python make_pack.py keys.json ref.wav workdir out_dir
+
+Each clip is checked by a speech recogniser (faster-whisper) and made again, up to 3 times, when
+the names are misheard ("Matt" -> "Met"), "Jase" is drawn out (over 0.5 s), or too many words are wrong.
+Clips are kept in workdir/<md5>.wav, so a run can be stopped and started again.
+out_dir gets pack.m4a (all clips in a row, 0.15 s apart) and pack.json {clips:{key:[start,len]}}.
+"""
+import sys, os, json, re, hashlib, difflib, subprocess
+import numpy as np, soundfile as sf, torch, torchaudio as ta, torchaudio.functional as F
+
+keys = json.load(open(sys.argv[1])); ref, work, out = sys.argv[2], sys.argv[3], sys.argv[4]
+os.makedirs(work, exist_ok=True); os.makedirs(out, exist_ok=True)
+words = lambda s: re.sub(r"[^a-z' ]", ' ', s.lower().replace('-', ' ')).split()
+NUM = {'0':'zero','1':'one','2':'two','3':'three','4':'four','5':'five','6':'six','7':'seven','8':'eight','9':'nine','10':'ten','11':'eleven','12':'twelve','13':'thirteen','14':'fourteen','15':'fifteen'}
+def norm(ws):
+    o = []
+    for w in ws:
+        w = NUM.get(w, w)
+        if re.fullmatch(r"j[ae][iy]?[sc]e?s?|jays|jace|jason|jase|jace's|jase's|jason's", w): w = 'jace'
+        o.append(w)
+    return o
+
+def check(text, wav, sr, asr):
+    a = F.resample(torch.from_numpy(wav), sr, 16000).numpy()
+    segs, _ = asr.transcribe(a, word_timestamps=True)
+    ws = [w for s in segs for w in (s.words or [])]
+    heard = norm(words(' '.join(w.word for w in ws))); want = norm(words(text))
+    if 'matt' in want and not any(h in ('matt', "matt's", 'matty', 'mat', "mat's") for h in heard): return False, 'matt', heard
+    if 'jace' in want and 'jace' not in heard: return False, 'jase', heard
+    for w in ws:
+        if re.search(r'j[ae]', w.word.lower()) and re.search(r'[sc]e?\b', w.word.lower()) and w.end - w.start > .5:
+            return False, f'long jase {w.end-w.start:.2f}', heard
+    r = difflib.SequenceMatcher(None, want, heard).ratio()
+    return r >= .75, f'ratio {r:.2f}', heard
+
+def trim(w, sr):
+    e = np.abs(w) > .02; idx = np.where(e)[0]
+    if not len(idx): return w
+    a = max(0, idx[0] - int(.04 * sr)); b = min(len(w), idx[-1] + int(.08 * sr))
+    return w[a:b]
+
+todo = [(k, t) for k, t in keys.items() if not os.path.exists(f'{work}/{hashlib.md5(t.encode()).hexdigest()}.wav')]
+print(len(keys), 'clips,', len(todo), 'to make', flush=True)
+if todo:
+    from chatterbox.tts import ChatterboxTTS
+    from faster_whisper import WhisperModel
+    m = ChatterboxTTS.from_pretrained(device='cpu'); asr = WhisperModel('base.en', device='cpu', compute_type='int8')
+    for n, (k, t) in enumerate(todo):
+        best = None
+        for tries in range(3):
+            w = m.generate(t, audio_prompt_path=ref, exaggeration=.5, cfg_weight=.5)[0].numpy()
+            ok, why, heard = check(t, w, m.sr, asr)
+            print(n, repr(t), tries, ok, why, ' '.join(heard), flush=True)
+            if ok or best is None: best = w
+            if ok: break
+        sf.write(f'{work}/{hashlib.md5(t.encode()).hexdigest()}.wav', trim(best, m.sr), m.sr)
+
+# the pack: loudness evened out, 0.15 s of silence between clips
+SR = 24000; gap = np.zeros(int(.15 * SR), np.float32); parts = [gap]; idx = {}; pos = len(gap)
+for k, t in keys.items():
+    w, sr = sf.read(f'{work}/{hashlib.md5(t.encode()).hexdigest()}.wav', dtype='float32')
+    if sr != SR: w = F.resample(torch.from_numpy(w), sr, SR).numpy()
+    rms = np.sqrt(np.mean(w[np.abs(w) > .01] ** 2) + 1e-9); w = np.clip(w * (.1 / rms), -1, 1)
+    idx[k] = [round(pos / SR, 3), round(len(w) / SR, 3)]; parts += [w, gap]; pos += len(w) + len(gap)
+sf.write(f'{work}/pack.wav', np.concatenate(parts), SR)
+subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', f'{work}/pack.wav', '-c:a', 'aac', '-b:a', '64k', f'{out}/pack.m4a'], check=True)
+json.dump({'voice': 'Jason (cloned with his OK, 2026-12-28)', 'clips': idx}, open(f'{out}/pack.json', 'w'), separators=(',', ':'))
+print('pack', pos / SR, 's,', os.path.getsize(f'{out}/pack.m4a') // 1024, 'KB', flush=True)
