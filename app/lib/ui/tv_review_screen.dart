@@ -223,9 +223,11 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
       final files = await widget.pickPhotos();
       if (files.isEmpty) return;
       var undated = 0, elsewhere = 0;
+      final b = _open!.trip.stats.bounds;
+      final place = b == null ? null : (b.centerLat, b.centerLon);
       for (final f in files) {
         final bytes = await f.readAsBytes();
-        final at = photoTaken(f.name, bytes);
+        final at = photoTaken(f.name, bytes, place: place);
         if (at == null) {
           undated++;
         } else if (!_group.any((d) => photoInSession(at.millisecondsSinceEpoch, d.trip))) {
@@ -282,13 +284,13 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
 
   Widget _setup() {
     final t = Theme.of(context).textTheme;
-    final start = _open!.trip.stats.startMs;
+    final start = _open!.trip.stats.start;
     final shared = _server?.shared ?? false;
     final added = _shots.where((s) => s.file != null).length;
     return ListView(
       padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
       children: [
-        Text(Fmt.dayLong(Fmt.local(start)), style: t.headlineSmall),
+        Text(Fmt.dayLong(start), style: t.headlineSmall),
         const SizedBox(height: 4),
         Text([
           Fmt.tripName(start),

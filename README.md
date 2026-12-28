@@ -141,7 +141,7 @@ Every row is written to the card as it's logged, so switching off loses at most 
 
 Big numbers in cards, so it reads at a glance and with the backlight dimmed. From the top:
 
-- **Status strip**: a dot and the GPS state on the left (`GPS`, `No fix`, `No GPS` or `SD error`), local time (Sydney) on the right.
+- **Status strip**: a dot and the GPS state on the left (`GPS`, `No fix`, `No GPS` or `SD error`), local time where the logger is on the right.
 - **Catches** for each angler this trip: a tile per angler filled with their player colour (purple, light blue), name and big count in black on top; a 2 × 2 grid of smaller tiles for 3 or 4 anglers.
 - **Trip**: distance moved, then time on the water (h:mm).
 - Two half-width cards:
@@ -291,7 +291,7 @@ src/ui.*                logger and transfer screens
 src/gps.*               UART1 + TinyGPSPlusPlus, fix filter, lock/comms state
 src/gps_config.*        the GPS module's switchable features (docs/gps-module.md)
 src/ubx.*               u-blox messages in and out of the GPS's serial stream
-src/clock.*             system clock from GPS, Sydney local time
+src/clock.*             system clock from GPS, local time where the logger is
 src/track_logger.*      track, events and power rows; safe shutdown
 src/datalog.*           data streams: per-stream daily files, row-at-a-time writes, boot number
 src/rowcheck.*          stream file paths and the per-row check (pure, unit tested)

@@ -156,6 +156,26 @@ void main() {
       return c;
     }
 
+    test('days go by the clock where it was logged, not by the UTC file', () async {
+      // One file for 27 December UTC: 10 am on the 27th, then 8 am on the 28th in Sydney.
+      final l = FakeLogger();
+      String row(String t) => '2026-12-${t}Z,-33.86,151.21,5,12.0,90,0.9,8,10,1,3';
+      l.addRows(LogStream.track, 20261226, [for (var i = 10; i < 40; i++) row('26T23:$i:00')]);
+      l.addRows(LogStream.track, 20261227, [
+        for (var i = 10; i < 40; i++) row('27T05:$i:00'),
+        for (var i = 10; i < 40; i++) row('27T21:$i:00'),
+      ]);
+      l.addRows(LogStream.power, 20261227, ['2026-12-27T21:10:00Z,42,758,4100,battery,logging,90']);
+      final c = await sync(l);
+      expect(c.phase, SyncPhase.done, reason: c.error);
+      expect(c.summary.trackDays, {20261227, 20261228});
+      expect(c.current, 'Battery · Mon 28 Dec');
+      final t = (await repo.trips()).first.stats.start;
+      expect((t.day, t.hour, t.minute), (28, 8, 10));
+      final set = (await repo.batteries()).single;
+      expect((set.last!.day, set.last!.hour), (28, 8));
+    });
+
     test('a whole sync: points, events, power, catches dated and undone, a trip', () async {
       final logger = aDay();
       final c = await sync(logger);

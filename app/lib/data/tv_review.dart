@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import '../core/geo.dart';
+import '../core/place_time.dart';
 import '../core/replay_link.dart';
 import 'repository.dart';
 
@@ -26,8 +27,8 @@ bool _within((double, double)? a, (double, double)? b, double km) =>
     a != null && b != null && haversineM(a.$1, a.$2, b.$1, b.$2) <= km * 1000;
 
 DateTime _localDay(Trip t) {
-  final d = t.stats.start.toLocal();
-  return DateTime(d.year, d.month, d.day);
+  final d = t.stats.start;
+  return DateTime.utc(d.year, d.month, d.day);
 }
 
 /// The sessions that make up the same trip as [open], oldest first. Home fishing
@@ -117,7 +118,7 @@ Map<String, Object?>? reviewData({
     }
   }
   final (two, left) = reviewAnglers(names, fish);
-  final year = open.trip.stats.start.toLocal().year;
+  final year = open.trip.stats.start.year;
   final homeAt = home != null && home.set ? (home.lat, home.lon) : null;
   final unplaced = [...photos]..sort((a, b) => a.takenMs.compareTo(b.takenMs));
   final out = <Map<String, Object?>>[];
@@ -135,7 +136,7 @@ Map<String, Object?>? reviewData({
     'sessions': out,
     'season': [
       for (final t in [...all]..sort((a, b) => a.stats.startMs.compareTo(b.stats.startMs)))
-        if (t.stats.start.toLocal().year == year)
+        if (t.stats.start.year == year)
           {
             'start': t.stats.startMs ~/ 1000,
             'off': _offset(t.stats.start),
@@ -148,7 +149,7 @@ Map<String, Object?>? reviewData({
   };
 }
 
-int _offset(DateTime t) => t.toLocal().timeZoneOffset.inMinutes;
+int _offset(DateTime t) => t.timeZoneOffset.inMinutes;
 
 Map<String, Object?> _session(TripData d, List<String> two, List<ReviewPhoto> photos) {
   final thin = thinTrack(d.points);
@@ -172,7 +173,7 @@ Map<String, Object?> _session(TripData d, List<String> two, List<ReviewPhoto> ph
   }
   return {
     'start': start,
-    'off': _offset(thin.first.time),
+    'off': _offset(d.trip.stats.at(thin.first.time.millisecondsSinceEpoch)),
     'pts': pts,
     'catches': catches,
     'km': double.parse((d.trip.stats.distanceM / 1000).toStringAsFixed(2)),
@@ -188,21 +189,22 @@ String reviewPage(String asset, {required String ground, required List<int> font
     // '<' can't end the script early, whatever an angler is called
     .replaceFirst('@@DATA@@', jsonEncode(data).replaceAll('<', r'\u003c'));
 
-/// When a photo file was taken, as this phone's local time: from a camera's file
-/// name (20230224_065417.jpg), else the date the camera wrote inside it (EXIF).
-/// Null if neither says. Its own location is never used.
-DateTime? photoTaken(String name, List<int> bytes) =>
-    _date(RegExp(r'(?:^|\D)(20\d\d)(\d\d)(\d\d)[_-](\d\d)(\d\d)(\d\d)').firstMatch(name)) ?? _exifTaken(bytes);
+/// When a photo file was taken: from a camera's file name (20230224_065417.jpg),
+/// else the date the camera wrote inside it (EXIF). Both are the clock where it
+/// was taken, so they're read as the time at [place], where the session was.
+/// Null if neither says. The photo's own location is never used.
+DateTime? photoTaken(String name, List<int> bytes, {(double, double)? place}) =>
+    _date(RegExp(r'(?:^|\D)(20\d\d)(\d\d)(\d\d)[_-](\d\d)(\d\d)(\d\d)').firstMatch(name), place) ?? _exifTaken(bytes, place);
 
-DateTime? _date(RegExpMatch? m) {
+DateTime? _date(RegExpMatch? m, (double, double)? place) {
   if (m == null) return null;
   final v = [for (var i = 1; i <= 6; i++) int.parse(m.group(i)!)];
-  final d = DateTime(v[0], v[1], v[2], v[3], v[4], v[5]);
+  final d = fromPlaceClock(place?.$1, place?.$2, v[0], v[1], v[2], v[3], v[4], v[5]);
   return d.month == v[1] && d.day == v[2] && v[3] < 24 && v[4] < 60 && v[5] < 60 ? d : null;
 }
 
 /// DateTimeOriginal (tag 0x9003) from a JPEG's EXIF block.
-DateTime? _exifTaken(List<int> b) {
+DateTime? _exifTaken(List<int> b, (double, double)? place) {
   const mark = [0x45, 0x78, 0x69, 0x66, 0, 0]; // "Exif", then the TIFF header
   final end = b.length < 1 << 17 ? b.length : 1 << 17;
   var o = -1;
@@ -234,7 +236,7 @@ DateTime? _exifTaken(List<int> b) {
     final at = sub == null ? null : entry(sub, 0x9003);
     if (at == null || o + at + 19 > b.length) return null;
     final text = String.fromCharCodes(b.sublist(o + at, o + at + 19));
-    return _date(RegExp(r'^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)$').firstMatch(text));
+    return _date(RegExp(r'^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)$').firstMatch(text), place);
   } on FormatException {
     return null;
   }

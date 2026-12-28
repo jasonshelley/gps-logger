@@ -153,7 +153,10 @@ Future<TripConditions?> loadConditions(AppServices s, TripData d, {bool refresh 
 /// A trip photo shown over the map during the replay, like a print laid on
 /// the chart, with the time it was taken.
 class ReplayPhoto extends StatelessWidget {
-  const ReplayPhoto({super.key, required this.asset, this.bottom = 0.3});
+  const ReplayPhoto({super.key, required this.asset, required this.at, this.bottom = 0.3});
+
+  /// The trip's clock (TripStats.at).
+  final DateTime Function(int ms) at;
   final AssetEntity asset;
 
   /// Part of the screen's height covered at the bottom (the sheet).
@@ -162,7 +165,7 @@ class ReplayPhoto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final t = asset.createDateTime;
+    final t = at(asset.createDateTime.millisecondsSinceEpoch);
     final hh = t.hour % 12 == 0 ? 12 : t.hour % 12, mm = t.minute.toString().padLeft(2, '0');
     return Padding(
       padding: EdgeInsets.fromLTRB(28, 120, 28, size.height * bottom + 16),

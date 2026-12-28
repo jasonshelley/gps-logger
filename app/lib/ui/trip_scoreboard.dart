@@ -66,11 +66,14 @@ class TripScoreboard extends StatelessWidget {
 
 /// Every award of the session: its coin, who earned it and when.
 class AwardsCard extends StatelessWidget {
-  const AwardsCard({super.key, required this.game, required this.catches});
+  const AwardsCard({super.key, required this.game, required this.catches, required this.at});
   final TripGame game;
 
   /// The trip's catches, as scored (an award's catch index points into these).
   final List<StoredCatch> catches;
+
+  /// The trip's clock (TripStats.at).
+  final DateTime Function(int ms) at;
 
   @override
   Widget build(BuildContext context) {
@@ -93,7 +96,7 @@ class AwardsCard extends StatelessWidget {
 
   Widget _award(GameAward a, TextTheme t, ColorScheme cs) {
     final time = a.catchIndex == null ? null : catches[a.catchIndex!].time;
-    final when = a.catchIndex == null ? 'end of session' : (time == null ? '' : Fmt.time(time));
+    final when = a.catchIndex == null ? 'end of session' : (time == null ? '' : Fmt.time(at(time.millisecondsSinceEpoch)));
     final name = a.angler < game.names.length ? game.names[a.angler] : '?';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),

@@ -1,6 +1,7 @@
 #pragma once
-// Wall clock. The system clock is set from GPS time (UTC). The TZ rule in
-// config.h turns it into Sydney local time, AEST or AEDT as appropriate.
+// Wall clock. The system clock is set from GPS time (UTC). Local time is that
+// of the zone the logger is in, from its position (tz_map.h), with the zone's
+// own daylight saving. It's remembered while the logger is off.
 // The SD card's FAT timestamps also come from the system clock.
 
 #include <stdint.h>
@@ -11,6 +12,9 @@ class TinyGPSPlus;
 namespace clk {
 
 void begin();
+
+// Call with each good fix: moves local time to the zone there.
+void atPosition(double lat, double lon);
 
 // Sets the system clock from the GPS when its date and time are valid and fresh.
 // Call after feeding the GPS parser.
@@ -28,7 +32,7 @@ void formatIsoUtc(time_t t, char* out, size_t len);
 // Local date as YYYYMMDD in 'out' (9 bytes), e.g. "20261111".
 void localDateStamp(time_t t, char* out);
 
-// Local "DD/MM/YYYY", "HH:MM:SS" and zone name ("AEST" or "AEDT").
+// Local "DD/MM/YYYY", "HH:MM:SS" and zone name ("AEDT").
 void formatLocal(time_t t, char* date, size_t dateLen, char* timeStr, size_t timeLen,
                  char* zone, size_t zoneLen);
 

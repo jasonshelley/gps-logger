@@ -1,19 +1,49 @@
 #include "clock.h"
 
 #include <Arduino.h>
+#include <Preferences.h>
+#include <string.h>
 #include <TinyGPSPlus.h>
 #include <stdlib.h>
 #include <sys/time.h>
 
 #include "config.h"
+#include "tz_map.h"
 
 namespace clk {
 
 static bool s_set = false;
 
-void begin() {
-  setenv("TZ", LOCAL_TZ, 1);
+static tzmap::Chooser s_chooser;
+static char s_rule[48];
+
+static void useRule(const char* rule) {
+  strlcpy(s_rule, rule, sizeof(s_rule));
+  setenv("TZ", s_rule, 1);
   tzset();
+}
+
+void begin() {
+  char saved[sizeof(s_rule)] = "";
+  Preferences p;
+  if (p.begin("clock", true)) {
+    p.getString("tz", saved, sizeof(saved));
+    p.end();
+  }
+  useRule(saved[0] ? saved : LOCAL_TZ);
+}
+
+void atPosition(double lat, double lon) {
+  if (!s_chooser.add(lat, lon)) return;
+  const char* rule = tzmap::rule(s_chooser.zone());
+  if (!rule || !strcmp(rule, s_rule)) return;
+  useRule(rule);
+  Preferences p;
+  if (p.begin("clock", false)) {
+    p.putString("tz", s_rule);
+    p.end();
+  }
+  Serial.printf("Time zone now %s (%s)\n", tzmap::name(s_chooser.zone()), s_rule);
 }
 
 // Days from 1970-01-01 to the given civil date (proleptic Gregorian).

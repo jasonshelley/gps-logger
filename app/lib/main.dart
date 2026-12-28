@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'core/place_time.dart';
 import 'data/database.dart';
 import 'data/repository.dart';
 import 'sync/sync_controller.dart';
@@ -16,6 +17,7 @@ import 'update/app_update.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  loadZoneMap(await rootBundle.load(zoneMapAsset));
   final db = await openAppDatabase();
   final docs = await getApplicationDocumentsDirectory();
   final repo = Repository(db, logDir: Directory(p.join(docs.path, 'logs')));

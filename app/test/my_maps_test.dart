@@ -112,7 +112,7 @@ void main() {
     expect(await repo.lastSync(), synced);
 
     final listed = (await repo.oldTrips()).single;
-    expect((listed.mid, listed.title, listed.start), ('abc_1-2', 'Made-up Day', DateTime.utc(2023, 2, 25, 6, 40)));
+    expect((listed.mid, listed.title, listed.start!.toUtc().millisecondsSinceEpoch), ('abc_1-2', 'Made-up Day', DateTime.utc(2023, 2, 25, 6, 40).millisecondsSinceEpoch));
     expect(trips.last.source, OldSource.myMaps);
 
     await repo.removeSamples(); // Demo off doesn't take it
@@ -126,7 +126,7 @@ void main() {
 
   test('the date can be moved, but not onto another trip', () async {
     await repo.addOldTrip(map(), shift: const Duration(days: -1));
-    expect((await repo.trips()).single.stats.start, DateTime.utc(2023, 2, 24, 6, 40));
+    expect((await repo.trips()).single.stats.startMs, DateTime.utc(2023, 2, 24, 6, 40).millisecondsSinceEpoch);
     final other = parseMyMap(madeUpMap.replaceAll('149.0,', '149.0001,'), mid: 'other');
     await expectLater(repo.addOldTrip(other, shift: const Duration(days: -1)), throwsA(isA<MyMapsException>()));
     await repo.addOldTrip(other);
@@ -176,11 +176,11 @@ void main() {
     expect((await repo.sameOldTrip(gpx))!.title, 'Made-up Day');
     await repo.addOldTrip(gpx, shift: const Duration(days: -1));
     var trip = (await repo.trips()).single;
-    expect((trip.source, trip.stats.pointCount, trip.stats.start),
-        (OldSource.gpx, 11, morning.subtract(const Duration(days: 1))));
+    expect((trip.source, trip.stats.pointCount, trip.stats.startMs),
+        (OldSource.gpx, 11, morning.subtract(const Duration(days: 1)).millisecondsSinceEpoch));
     await repo.addOldTrip(gpx);
     trip = (await repo.trips()).single;
-    expect(trip.stats.start, morning);
+    expect(trip.stats.startMs, morning.millisecondsSinceEpoch);
     expect((await repo.oldTrips()).single.title, 'Day 5');
     expect((await repo.totals()).catches, 1);
 
@@ -192,8 +192,11 @@ void main() {
 
   test("the old logger's clock is put right: local time, a day late until midnight UTC", () {
     // Its label for a local time: that time marked UTC, a day on before 11 am (10 am outside daylight saving).
+    // The clock at Bemm River, whatever the phone's zone.
+    const bemm = (-37.76, 148.96);
+    bool summer(DateTime t) => t.month < 4;
     DateTime label(DateTime local) {
-      final early = Duration(hours: local.hour, minutes: local.minute) < local.timeZoneOffset;
+      final early = Duration(hours: local.hour, minutes: local.minute) < const Duration(hours: 10) + (summer(local) ? const Duration(hours: 1) : Duration.zero);
       return DateTime.utc(local.year, local.month, local.day + (early ? 1 : 0), local.hour, local.minute, local.second);
     }
 
@@ -201,12 +204,13 @@ void main() {
       DateTime(2023, 2, 24, 6, 40, 36), DateTime(2023, 2, 24, 14, 46), DateTime(2023, 3, 4, 10, 59, 54), //
       DateTime(2023, 3, 4, 11), DateTime(2023, 7, 1, 9, 59), DateTime(2023, 7, 1, 10),
     ]) {
-      expect(oldLoggerTime(label(local)), local.toUtc(), reason: '$local');
+      final utc = DateTime.utc(local.year, local.month, local.day, local.hour - (summer(local) ? 11 : 10), local.minute, local.second);
+      expect(oldLoggerTime(label(local), bemm), utc, reason: '$local');
     }
     // Only for its own files.
     final file = madeUpGpx(DateTime.utc(2023, 2, 24, 23, 0));
     expect(parseGpx([('a.gpx', file)]).single.start, DateTime.utc(2023, 2, 24, 23, 0));
     final old = file.replaceFirst('<trk>', '<name>JPI4 Track</name><trk>');
-    expect(parseGpx([('a.gpx', old)]).single.start, oldLoggerTime(DateTime.utc(2023, 2, 24, 23, 0)));
+    expect(parseGpx([('a.gpx', old)]).single.start, oldLoggerTime(DateTime.utc(2023, 2, 24, 23, 0), bemm));
   });
 }

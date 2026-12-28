@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../core/battery_sets.dart';
+import '../core/place_time.dart';
 import '../main.dart';
 import 'format.dart';
 
@@ -83,7 +84,7 @@ class BatterySetCard extends StatelessWidget {
 
   /// "12 days ago", by calendar day.
   static String daysAgo(DateTime t, DateTime now) {
-    final a = t.toLocal(), b = now.toLocal();
+    final a = wallClock(t), b = wallClock(now);
     final days = DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
     return days <= 0 ? 'today' : (days == 1 ? 'yesterday' : '$days days ago');
   }

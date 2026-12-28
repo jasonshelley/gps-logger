@@ -309,6 +309,7 @@ void main() {
                 catchItem: c,
                 number: i + 1,
                 tripStartMs: data.trip.stats.startMs,
+                at: data.trip.stats.at,
                 photos: const [],
                 conditions: i.isEven ? cond : null,
                 conditionsLoading: false,
@@ -379,7 +380,7 @@ void main() {
       });
       final sets = (await tester.runAsync(repo.batteries))!;
       expect(sets, hasLength(2));
-      expect(sets.last.first, DateTime.utc(2026, 12, 11, 11));
+      expect(sets.last.first!.millisecondsSinceEpoch, DateTime.utc(2026, 12, 11, 11).millisecondsSinceEpoch);
       expect(sets.last.on, const Duration(hours: 18));
 
       await tester.pumpWidget(_app(services, BatteriesScreen(key: UniqueKey()), scale));
@@ -588,7 +589,7 @@ void main() {
         }
       }
 
-      final at = trip.stats.start.toLocal();
+      final at = trip.stats.start;
       String two(int n) => n.toString().padLeft(2, '0');
       final name = '${at.year}${two(at.month)}${two(at.day)}_${two(at.hour)}${two(at.minute)}${two(at.second)}.jpg';
       await tester.pumpWidget(_app(

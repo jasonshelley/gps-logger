@@ -1,9 +1,11 @@
 import 'package:intl/intl.dart';
 
-/// Formatting in the phone's local time zone (Sydney for Jason).
-abstract final class Fmt {
-  static DateTime local(int ms) => DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
+import '../core/place_time.dart';
 
+/// Formatting. Dates and times show as the clock where they happened: pass a
+/// [placeTime] (a trip's stats.start or stats.at). Anything else, such as when
+/// the app last checked for updates, shows on the phone's clock.
+abstract final class Fmt {
   static String duration(Duration d) {
     final h = d.inHours, m = d.inMinutes % 60;
     if (h == 0) return '$m min';
@@ -18,29 +20,27 @@ abstract final class Fmt {
 
   static String speed(double? kmh) => kmh == null ? '–' : '${kmh.toStringAsFixed(1)} km/h';
 
-  static String time(DateTime t) => DateFormat('h:mm a').format(t.toLocal()).toLowerCase();
-
-  static String timeMs(int ms) => time(local(ms));
+  static String time(DateTime t) => DateFormat('h:mm a').format(wallClock(t)).toLowerCase();
 
   /// "Saturday 25 February", with the year when it isn't this year.
   static String dayLong(DateTime t, {DateTime? now}) {
-    final l = t.toLocal();
+    final l = wallClock(t);
     return DateFormat(l.year == (now ?? DateTime.now()).year ? 'EEEE d MMMM' : 'EEEE d MMMM y').format(l);
   }
 
-  static String dayShort(DateTime t) => DateFormat('EEE d MMM').format(t.toLocal());
+  static String dayShort(DateTime t) => DateFormat('EEE d MMM').format(wallClock(t));
 
   /// Like [dayShort], with the year when it isn't this year: "Sun 9 Nov 2025".
   static String date(DateTime t, {DateTime? now}) {
-    final l = t.toLocal();
+    final l = wallClock(t);
     return l.year == (now ?? DateTime.now()).year ? dayShort(l) : DateFormat('EEE d MMM y').format(l);
   }
 
-  static String month(DateTime t) => DateFormat('MMMM y').format(t.toLocal());
+  static String month(DateTime t) => DateFormat('MMMM y').format(wallClock(t));
 
   /// "Morning trip", "Evening trip"... from the local start time.
-  static String tripName(int startMs) {
-    final h = local(startMs).hour;
+  static String tripName(DateTime start) {
+    final h = wallClock(start).hour;
     if (h < 4) return 'Night trip';
     if (h < 11) return 'Morning trip';
     if (h < 14) return 'Midday trip';

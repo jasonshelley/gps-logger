@@ -40,7 +40,7 @@ class SyncSummary {
   /// Files on the card the logger couldn't read, so they're missing here.
   int unreadFiles = 0;
 
-  /// UTC days with new track points (YYYYMMDD).
+  /// Local days with new track points (YYYYMMDD).
   final Set<int> trackDays = {};
   final Set<int> tripIds = {};
   final List<String> failures = [];
@@ -287,11 +287,11 @@ class SyncController extends ChangeNotifier {
           break;
         }
         if (_cancelled) break;
-        current = describePiece(piece.stream, piece.day);
         // From here the piece is finished even if cancel() is called: saving
         // it and then not acknowledging would only mean it comes again.
         _finishingPiece = true;
         final r = await repo.importPiece(piece);
+        current = describePiece(piece.stream, piece.day, r.days);
         await session.ack(piece);
         _finishingPiece = false;
         crcRetries = 0;
@@ -302,7 +302,7 @@ class SyncController extends ChangeNotifier {
         summary.newPoints += r.newPoints;
         summary.powerReadings += r.power;
         summary.badRows += r.badRows;
-        if (r.newPoints > 0) summary.trackDays.add(piece.day);
+        if (r.newPoints > 0) summary.trackDays.addAll(r.days);
         pointTimes.addAll(r.times);
         debugPrint('[sync] ${piece.stream.name} ${piece.day} @${piece.offset} +${piece.bytes.length}: '
             '${r.newPoints} points, ${r.events} events, ${r.power} power, ${r.badRows} bad');
@@ -457,13 +457,18 @@ class SyncController extends ChangeNotifier {
   }
 }
 
-/// "Track · Sun 30 Nov", or "Events · before the GPS had the time".
-String describePiece(LogStream stream, int day) {
+/// "Track · Sun 30 Nov", "Track · Sun 30 Nov to Mon 1 Dec", or "Battery ·
+/// before the GPS had the time". [days] are the local days of its rows, as yyyymmdd, and
+/// [file] the logger's file (0 for rows with no time).
+String describePiece(LogStream stream, int file, Set<int> days) {
   final name = switch (stream) {
     LogStream.track => 'Track',
     LogStream.events => 'Catches and events',
     LogStream.power => 'Battery',
   };
-  final date = dayDate(day);
-  return '$name · ${date == null ? 'before the GPS had the time' : Fmt.dayShort(date)}';
+  if (file == 0) return '$name · before the GPS had the time';
+  if (days.isEmpty) return name;
+  final sorted = days.toList()..sort();
+  String day(int d) => Fmt.dayShort(DateTime(d ~/ 10000, (d ~/ 100) % 100, d % 100));
+  return '$name · ${day(sorted.first)}${days.length > 1 ? ' to ${day(sorted.last)}' : ''}';
 }

@@ -145,7 +145,9 @@
 #define POWER_LOG_INTERVAL_MS     60000
 #define POWER_LOG_LOW_INTERVAL_MS 10000
 
-// ---- Time zone (Q8): Sydney/Melbourne, AEST/AEDT switch handled by the C library ----
+// ---- Time zone (Q8) ----
+// Local time is that of the zone the logger is in (src/tz_map.h). This one, Sydney
+// and Melbourne, is only for a logger that has never had a fix.
 #define LOCAL_TZ              "AEST-10AEDT,M10.1.0,M4.1.0/3"
 
 // ---- Screen ----

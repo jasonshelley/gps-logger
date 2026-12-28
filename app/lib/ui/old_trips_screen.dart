@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../core/my_maps.dart';
+import '../core/place_time.dart';
 import '../data/repository.dart';
 import '../main.dart';
 import 'format.dart';
@@ -108,7 +109,7 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
 
   /// Asks for the day, then the time, the trip really started.
   Future<void> _changeStart(_Found f) async {
-    final was = f.trip.start.add(f.shift).toLocal();
+    final was = f.trip.local(f.trip.start.add(f.shift));
     final now = DateTime.now();
     final day = await showDatePicker(
       context: context,
@@ -124,8 +125,9 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
       initialTime: TimeOfDay.fromDateTime(was),
     );
     if (time == null || !mounted) return;
-    setState(() => f.shift = DateTime(day.year, day.month, day.day, time.hour, time.minute, was.second)
-        .difference(f.trip.start.toLocal()));
+    final (lat, lon) = f.trip.tracks.first.points.first;
+    setState(() => f.shift = fromPlaceClock(lat, lon, day.year, day.month, day.day, time.hour, time.minute, was.second)
+        .difference(f.trip.start));
   }
 
   Future<void> _add(_Found f) => _run(() async {
@@ -227,7 +229,7 @@ class _OldTripsScreenState extends State<OldTripsScreen> {
   Widget _preview(_Found f) {
     final trip = f.trip;
     final t = Theme.of(context).textTheme;
-    final start = trip.start.add(f.shift), end = trip.end.add(f.shift);
+    final start = trip.local(trip.start.add(f.shift)), end = trip.local(trip.end.add(f.shift));
     final catches = trip.catchesByAngler.entries.map((e) => '${e.key} ${e.value}').join(', ');
     return Card(
       margin: const EdgeInsets.only(top: 16),

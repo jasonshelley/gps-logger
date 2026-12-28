@@ -161,6 +161,8 @@ static void checkDay(time_t utc, uint32_t nowMs) {
   if (utc <= 0 || s_fence.home().set) return;  // with a home or a base, trips are time away from it
   uint32_t day = localDay(utc);
   if (day == s_day) return;
+  // Just after midnight, crossing into a zone behind goes back to yesterday: the same trip.
+  if (day < s_day && localDay(utc + 4 * 3600) == s_day) return;
   if (s_day != 0) startFresh(nowMs, utc);
   s_day = day;
   save();

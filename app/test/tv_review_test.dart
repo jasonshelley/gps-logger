@@ -26,7 +26,7 @@ TripData session(DateTime start,
 }
 
 void main() {
-  final day = DateTime(2026, 3, 10, 7).toUtc(); // 7 am here, wherever the tests run
+  final day = DateTime.utc(2026, 3, 9, 21); // 7 am where these sessions are (no daylight saving)
   const home = HomeSetting(lat: -38, lon: 145);
 
   group('which sessions make a trip', () {

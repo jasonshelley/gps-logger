@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'geo.dart';
 import 'log_csv.dart';
+import 'place_time.dart';
 
 /// Where the replay page lives (web/replay/index.html in this repo). The link
 /// carries the whole session after the '#', so the page needs no server and
@@ -26,7 +27,7 @@ const int replayFormat = 1;
 class ReplaySession {
   ReplaySession({required this.start, required this.utcOffset, required this.anglers, required this.points, required this.catches});
   final DateTime start; // UTC
-  final Duration utcOffset; // the phone's offset at the start, for local times
+  final Duration utcOffset; // the offset where it was, at the start, for local times
   final List<String> anglers;
   final List<ReplayPoint> points;
   final List<ReplayCatch> catches;
@@ -87,11 +88,18 @@ ReplaySession replaySessionFrom({
   final start = thin.isNotEmpty ? thin.first.time : (timed.isNotEmpty ? timed.first.time : DateTime.now().toUtc());
   return ReplaySession(
     start: start.toUtc(),
-    utcOffset: start.toLocal().timeZoneOffset,
+    utcOffset: _localAt(points, start).timeZoneOffset,
     anglers: names,
     points: thin,
     catches: timed,
   );
+}
+
+/// [t] on the clock where the session was, at the middle of its [points] as in
+/// TripStats.at, so the replay and the app show the same times.
+DateTime _localAt(List<TrackPoint> points, DateTime t) {
+  final b = GeoBounds.of([for (final p in points) (p.lat, p.lon)]);
+  return placeTime(t.millisecondsSinceEpoch, b?.centerLat, b?.centerLon);
 }
 
 int _sec(DateTime t) => t.millisecondsSinceEpoch ~/ 1000;

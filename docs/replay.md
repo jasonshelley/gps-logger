@@ -38,7 +38,7 @@ Everything after the `#` is the session. Browsers never send that part to the se
 2. Then these values are written, using LEB128 varints, with signed values zigzagged:
    - format `1` (one byte)
    - start, as UTC Unix seconds
-   - the phone's UTC offset in minutes
+   - minutes ahead of UTC where the session was, at its start (daylight saving included)
    - the number of anglers, then each name (byte length, then UTF-8)
    - the number of points, then for each point the change in seconds, latitude ×1e5 and longitude ×1e5 from the one before (the first is measured from start, 0, 0)
    - the number of catches, then for each catch the angler's index and the change in seconds from the previous catch (the first is measured from start)

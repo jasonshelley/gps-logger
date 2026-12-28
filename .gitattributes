@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.pdf binary
 *.png binary
+*.bin binary
+src/tz_map_data.c linguist-generated -diff

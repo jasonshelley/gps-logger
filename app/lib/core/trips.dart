@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'geo.dart';
 import 'log_csv.dart';
 import 'move_meter.dart';
+import 'place_time.dart';
 
 /// A gap longer than this between records starts a new trip.
 const Duration tripGap = Duration(minutes: 45);
@@ -319,8 +320,12 @@ class TripStats {
   bool contains(int t) => t >= startMs && t <= endMs;
   int get totalCatches => catchesByAngler.values.fold(0, (a, b) => a + b);
   Duration get onWater => Duration(seconds: waterS);
-  DateTime get start => DateTime.fromMillisecondsSinceEpoch(startMs, isUtc: true);
-  DateTime get end => DateTime.fromMillisecondsSinceEpoch(endMs, isUtc: true);
+
+  /// Any moment of the trip, on the clock where it happened. The whole trip
+  /// keeps one zone, that of its middle, even if it crosses a border.
+  DateTime at(int ms) => placeTime(ms, bounds?.centerLat, bounds?.centerLon);
+  DateTime get start => at(startMs);
+  DateTime get end => at(endMs);
 }
 
 /// Stats for one trip. [points] and [catches] must already be the trip's

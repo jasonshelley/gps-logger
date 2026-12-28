@@ -137,6 +137,18 @@ Each person has a **permanent id**. A catch row records the button, the id and t
 
 The trip on the logger's screen starts at power-on (the power button or plugging in the battery) and ends on entering Transfer mode or switching off; going back to Logging starts a new one. It lives in RAM only and is never rebuilt from the card. The app works out its own trips from the streams.
 
+## Local time and the time zone map
+
+Everything on the card and in the app's database is in UTC. The day in a file's name is a UTC day, so in Sydney `20261227.csv` runs from 11 am on the 27th to 11 am on the 28th in daylight saving. Nobody is shown that day: the app and the logger show dates and times on the clock where they happened, daylight saving included, whatever zone the phone is in.
+
+- **The zone** comes from the position, using a map of the world's zones that both carry (`app/assets/timezones/zones.bin` and the same bytes in `src/tz_map_data.c`). `tools/make_timezones.py` makes both files and describes the format. It's exact to about 600 m in and around Australia and 20 km elsewhere. At sea it's the nearest zone ashore.
+- **The app** (`app/lib/core/place_time.dart`) uses one zone for a whole trip, that of its middle, and the `timezone` package for the clock changes. Battery and trip meter dates use the logger's position at the time. When the app itself did something (checked for an update), it's the phone's clock.
+- **The replay page, video and TV review** get minutes ahead of UTC at the session's start, so a session running through the 2 or 3 am clock change keeps the time it started with.
+- **The logger** (`src/clock.cpp`) uses the zone's rule for the clock, the dates and when a new day starts. It changes zone after 60 fixes in a row in another one, and remembers it while off.
+- If a government changes its rules or borders, run the tool again and update the `timezone` package.
+
+The borders are from OpenStreetMap contributors (ODbL), by way of timezone-boundary-builder and timezonefinder.
+
 ## Migration from the old logs
 
 The first boot with this firmware copies every old log (`gpsYYYYMMDD.csv` and `gpsnodate.csv`, in `/` and `/uploaded`) into the streams, then moves each file to `/legacy` (or `/legacy/uploaded`). Track rows go to the track stream. Catch and undo rows become events: the name is matched to the current anglers for the button and person id, or kept as just a name when no current angler has it. A `migrated` event records the counts.

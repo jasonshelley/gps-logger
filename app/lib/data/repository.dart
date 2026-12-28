@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' show Random;
+import 'dart:math' show Random, max, min;
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
@@ -14,6 +14,7 @@ import '../core/log_csv.dart';
 import '../core/crc32.dart';
 import '../core/meter.dart';
 import '../core/my_maps.dart';
+import '../core/place_time.dart';
 import '../core/streams.dart';
 import '../sync/logger_session.dart' show ReceivedPiece;
 import '../core/trips.dart';
@@ -294,8 +295,8 @@ class Repository {
         id,
         mid: name.substring(oldTripPrefix.length, name.indexOf('~')),
         title: name.substring(name.indexOf('~') + 1, name.length - '.csv'.length),
-        start: first == null ? null : _utcMs(first['t'] as int),
-        end: last == null ? null : _utcMs(last['t'] as int),
+        start: first == null ? null : _at(first),
+        end: last == null ? null : _at(last),
         from: first == null ? null : (first['lat'] as double, first['lon'] as double),
       ));
     }
@@ -489,11 +490,11 @@ class Repository {
   /// Points from the logger that are in no trip, because they were logged at
   /// home, and when the newest was. Null if there are none.
   Future<({int count, DateTime newest})?> pointsAtHome() async {
-    final r = (await db.rawQuery('SELECT COUNT(*) AS n, MAX(t) AS t FROM points WHERE file_id IS NULL AND NOT EXISTS '
+    final r = (await db.rawQuery('SELECT COUNT(*) AS n, MAX(t) AS t, lat, lon FROM points WHERE file_id IS NULL AND NOT EXISTS '
             '(SELECT 1 FROM trips WHERE points.t BETWEEN trips.id AND trips.end_t)'))
         .single;
     final n = r['n'] as int;
-    return n == 0 ? null : (count: n, newest: _utcMs(r['t'] as int));
+    return n == 0 ? null : (count: n, newest: _at(r));
   }
 
   static const _tripRulesKey = 'trip_rules';
@@ -795,7 +796,7 @@ class Repository {
       clocks.putIfAbsent(
           r['boot'] as int, () => (time: _utcMs(r['t'] as int), uptimeMs: r['uptime_ms'] as int));
     }
-    return batterySets([
+    final sets = batterySets([
       for (final r in await db.query('power', orderBy: 'boot, uptime_ms'))
         (
           boot: r['boot'] as int,
@@ -815,6 +816,25 @@ class Repository {
           orderBy: 'boot, uptime_ms'))
         (boot: r['boot'] as int, uptimeMs: r['uptime_ms'] as int),
     ]);
+    for (final s in sets) {
+      if (s.first case final t?) s.first = await localTime(t.millisecondsSinceEpoch);
+      if (s.last case final t?) s.last = await localTime(t.millisecondsSinceEpoch);
+    }
+    return sets;
+  }
+
+  /// The time of a points row, on the clock where it was logged.
+  static DateTime _at(Map<String, Object?> point) =>
+      placeTime(point['t'] as int, point['lat'] as double, point['lon'] as double);
+
+  /// [ms] on the clock where the logger was then: at its last point before, or
+  /// its first one after. Without any it's the phone's clock.
+  Future<DateTime> localTime(int ms) async {
+    Future<Map<String, Object?>?> point(String where, String order) async => (await db.query('points',
+            columns: ['lat', 'lon'], where: where, whereArgs: [ms], orderBy: 't $order', limit: 1))
+        .firstOrNull;
+    final p = await point('t <= ?', 'DESC') ?? await point('t > ?', 'ASC');
+    return placeTime(ms, p?['lat'] as double?, p?['lon'] as double?);
   }
 
   static DateTime _utcMs(int ms) => DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
@@ -1009,6 +1029,13 @@ class Repository {
     final lines = [if (from > 0 && Columns.isHeader(header)) header, ...text.split('\n')];
 
     final result = PieceResult(piece.stream, piece.day, piece.bytes.length);
+    // Battery and event rows may have no position: the first and last are placed after.
+    final ends = <int>[];
+    void span(Iterable<DateTime?> times) {
+      final ms = [for (final t in times) ?t?.millisecondsSinceEpoch];
+      if (ms.isNotEmpty) ends.addAll([ms.reduce(min), ms.reduce(max)]);
+    }
+
     await db.transaction((txn) async {
       switch (piece.stream) {
         case LogStream.track:
@@ -1022,6 +1049,7 @@ class Repository {
           await batch.commit(noResult: true);
           result.newPoints = (Sqflite.firstIntValue(await txn.rawQuery('SELECT COUNT(*) FROM points')) ?? 0) - before;
           result.times.addAll(rows.rows.map((e) => e.t));
+          result.days.addAll(rows.rows.map((e) => dayOf(placeTime(e.t, e.lat, e.lon))));
         case LogStream.events:
           final rows = readEventRows(lines);
           result.badRows = rows.bad;
@@ -1047,6 +1075,7 @@ class Repository {
           }
           await batch.commit(noResult: true);
           result.events = rows.rows.length;
+          span(rows.rows.map((e) => e.time));
         case LogStream.power:
           final rows = readPowerRows(lines);
           result.badRows = rows.bad;
@@ -1067,6 +1096,7 @@ class Repository {
           }
           await batch.commit(noResult: true);
           result.power = rows.rows.length;
+          span(rows.rows.map((r) => r.time));
       }
       await txn.insert(
           'segments',
@@ -1079,6 +1109,9 @@ class Repository {
           },
           conflictAlgorithm: ConflictAlgorithm.replace);
     });
+    for (final ms in ends) {
+      result.days.add(dayOf(await localTime(ms)));
+    }
     return result;
   }
 
@@ -1304,6 +1337,10 @@ class PieceResult {
 
   /// Times of the track points read, to find the trips they're in.
   final List<int> times = [];
+
+  /// The local days its rows are from, as yyyymmdd. [day] is the logger's file,
+  /// which goes by UTC: 27 December's runs until 11 am on the 28th in Sydney.
+  final Set<int> days = {};
 }
 
 /// What a sync changed, once the catches and trips were worked out.

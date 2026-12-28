@@ -253,11 +253,11 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
 
   Future<void> _shareGpx() async {
     final d = _data!;
-    final local = Fmt.local(d.trip.stats.startMs);
+    final local = d.trip.stats.start;
     String two(int n) => n.toString().padLeft(2, '0');
     final name = 'trip-${local.year}${two(local.month)}${two(local.day)}-${two(local.hour)}${two(local.minute)}';
     final gpx = buildGpx(
-      name: '${Fmt.tripName(d.trip.stats.startMs)}, ${Fmt.dayShort(local)}',
+      name: '${Fmt.tripName(local)}, ${Fmt.dayShort(local)}',
       points: d.points,
       catches: [for (final c in d.catches) c.event],
     );
@@ -267,7 +267,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(f.path, mimeType: 'application/gpx+xml')],
-        subject: '${Fmt.tripName(d.trip.stats.startMs)}, ${Fmt.dayLong(local)}',
+        subject: '${Fmt.tripName(local)}, ${Fmt.dayLong(local)}',
       ),
     );
   }
@@ -283,7 +283,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       anglers: tripAnglers(d.trip.stats.catchesByAngler),
       maxLength: shortenerMaxLength,
     );
-    final local = Fmt.local(d.trip.stats.startMs);
+    final local = d.trip.stats.start;
     // A short is.gd link; if that fails (no signal, too long), the long link
     // that carries the session itself still works.
     try {
@@ -305,7 +305,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       final png = await renderScoreCard(
         session,
         day: Fmt.dayLong(local),
-        sub: '${Fmt.timeMs(d.trip.stats.startMs)} to ${Fmt.timeMs(d.trip.stats.endMs)} · ${Fmt.distance(d.trip.stats.distanceM)} on the water',
+        sub: '${Fmt.time(local)} to ${Fmt.time(d.trip.stats.end)} · ${Fmt.distance(d.trip.stats.distanceM)} on the water',
       );
       final dir = await getTemporaryDirectory();
       final f = File(p.join(dir.path, 'fishing-score-${d.trip.stats.startMs}.png'));
@@ -463,7 +463,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                   duration: const Duration(milliseconds: 250),
                   child: _photo == null
                       ? const SizedBox.shrink()
-                      : ReplayPhoto(key: ValueKey(_photo!.id), asset: _photo!, bottom: _sheetInitial * 0.75),
+                      : ReplayPhoto(key: ValueKey(_photo!.id), asset: _photo!, at: d.trip.stats.at, bottom: _sheetInitial * 0.75),
                 ),
               ),
             ),
@@ -497,7 +497,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                       SliverPadding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         sliver: SliverToBoxAdapter(
-                          child: AwardsCard(game: game, catches: d.catches),
+                          child: AwardsCard(game: game, catches: d.catches, at: d.trip.stats.at),
                         ),
                       ),
                     ],
@@ -519,6 +519,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                               catchItem: c,
                               number: d.catches.take(i + 1).where((x) => x.angler == c.angler).length,
                               tripStartMs: d.trip.stats.startMs,
+                              at: d.trip.stats.at,
                               photos: _photos?.byCatch[c.id] ?? const [],
                               conditions: c.time == null ? null : _conditions?.forCatch(c),
                               conditionsLoading: _conditionsLoading,
@@ -571,7 +572,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
             spacing: 12,
             runSpacing: 8,
             children: [
-              Text(Fmt.tripName(s.startMs), style: fredoka(24, color: cs.onSurface)),
+              Text(Fmt.tripName(s.start), style: fredoka(24, color: cs.onSurface)),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
@@ -581,7 +582,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
           ),
           const SizedBox(height: 4),
           Text(
-            '${Fmt.timeMs(s.startMs)} – ${Fmt.timeMs(s.endMs)}',
+            '${Fmt.time(s.start)} – ${Fmt.time(s.end)}',
             style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
           ),
           if (d.trip.source case final from?) OldTripNote(from),
@@ -638,7 +639,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                     child: Row(
                       children: [
                         Text(
-                          _replayT == null ? 'Replay' : Fmt.timeMs(now),
+                          _replayT == null ? 'Replay' : Fmt.time(d.trip.stats.at(now)),
                           style: t.labelMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                             fontFeatures: const [FontFeature.tabularFigures()],
@@ -677,6 +678,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final b = s.bounds;
     final sun = b == null ? null : sunTimes(s.start, b.centerLat, b.centerLon);
     final moon = moonIllumination(s.start);
+    String local(DateTime t) => Fmt.time(s.at(t.millisecondsSinceEpoch));
     final tiles = [
       StatTile(label: 'Duration', value: Fmt.duration(s.duration), icon: Icons.schedule_rounded),
       StatTile(label: 'Distance', value: Fmt.distance(s.distanceM), icon: Icons.route_rounded),
@@ -685,7 +687,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       if (sun?.sunrise != null && sun?.sunset != null)
         StatTile(
           label: 'Sunrise · sunset',
-          value: '${Fmt.time(sun!.sunrise!)} · ${Fmt.time(sun.sunset!)}'.replaceAll(' am', 'a').replaceAll(' pm', 'p'),
+          value: '${local(sun!.sunrise!)} · ${local(sun.sunset!)}'.replaceAll(' am', 'a').replaceAll(' pm', 'p'),
           icon: Icons.wb_twilight_rounded,
         ),
       StatTile(label: 'Moon', value: '${moon.emoji} ${(moon.fraction * 100).round()}%', icon: Icons.dark_mode_rounded),
@@ -927,7 +929,7 @@ class MomentBanner extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Flexible(
-              child: Text(Fmt.time(c.time!), style: t.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.9))),
+              child: Text(Fmt.time(data.trip.stats.at(c.time!.millisecondsSinceEpoch)), style: t.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.9))),
             ),
           ],
         ),

@@ -119,7 +119,10 @@ class _HomeScreenState extends State<HomeScreen> {
       lastSync: await _repo.lastSync(),
       hasSamples: await _repo.hasSamples(),
       meter: await _repo.meter(),
-      meterSince: await _repo.meterResetAt(),
+      meterSince: switch (await _repo.meterResetAt()) {
+        final t? => await _repo.localTime(t.millisecondsSinceEpoch),
+        null => null,
+      },
       totals: await _repo.totals(),
       demo: await _repo.loggerDemo(),
       demoPending: await _repo.loggerDemoPending() != null,
@@ -353,7 +356,7 @@ class TripCard extends StatelessWidget {
     final s = trip.stats;
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-    final start = Fmt.local(s.startMs);
+    final start = s.start;
     final anglers = withShownAnglers(s.catchesByAngler);
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -375,12 +378,12 @@ class TripCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      Fmt.tripName(s.startMs),
+                      Fmt.tripName(start),
                       style: fredoka(17, color: cs.onSurface, weight: FontWeight.w600),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${Fmt.timeMs(s.startMs)} · ${Fmt.duration(s.duration)} · ${Fmt.distance(s.distanceM)}',
+                      '${Fmt.time(start)} · ${Fmt.duration(s.duration)} · ${Fmt.distance(s.distanceM)}',
                       style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                     ),
                     const SizedBox(height: 8),

@@ -23,6 +23,7 @@ import 'package:xml/xml.dart';
 
 import 'crc32.dart';
 import 'geo.dart';
+import 'place_time.dart';
 import 'trips.dart' show tripGap;
 
 /// Something about the link or the map that the person can act on.
@@ -119,6 +120,10 @@ class OldTrip {
   final List<OldPin> pins;
 
   DateTime get start => tracks.first.start;
+
+  /// [t] on the clock where the trip started.
+  DateTime local(DateTime t) =>
+      placeTime(t.millisecondsSinceEpoch, tracks.first.points.first.$1, tracks.first.points.first.$2);
   DateTime get end => tracks.map((t) => t.start.add(t.duration)).reduce((a, b) => a.isAfter(b) ? a : b);
   int get pointCount => tracks.fold(0, (n, t) => n + t.points.length);
 
@@ -216,7 +221,7 @@ OldTrip parseMyMap(String kml, {required String mid}) {
       final point = pm.findAllElements('Point').firstOrNull;
       if (line != null) {
         final pts = _coords(line);
-        final start = parseMyMapsDate(desc);
+        final start = parseMyMapsDate(desc, pts.firstOrNull);
         final duration = _duration(desc);
         if (pts.length < 2) continue;
         if (start == null || duration == null) {
@@ -271,7 +276,7 @@ List<OldTrip> parseGpx(List<(String, String)> files) {
         final at = _latLon(e);
         var t = DateTime.tryParse(_child(e, 'time') ?? '');
         if (at == null) continue;
-        if (t != null && oldLogger) t = oldLoggerTime(t);
+        if (t != null && oldLogger) t = oldLoggerTime(t, at);
         if (t == null) {
           untimed = true;
           continue;
@@ -355,11 +360,12 @@ List<OldTrip> parseGpx(List<(String, String)> files) {
 /// It wrote local time marked as UTC, and until midnight UTC (11 am in
 /// daylight saving, 10 am otherwise) a date one day late. Worked out from
 /// phone photos taken within metres of the track, and from a file whose date
-/// steps back a day at 11:00. The phone's zone is taken as the logger's.
-DateTime oldLoggerTime(DateTime t) {
-  final local = DateTime(t.year, t.month, t.day, t.hour, t.minute, t.second);
+/// steps back a day at 11:00. The zone is that of the point, [at].
+DateTime oldLoggerTime(DateTime t, (double, double) at) {
+  DateTime clock(int day) => fromPlaceClock(at.$1, at.$2, t.year, t.month, day, t.hour, t.minute, t.second);
+  final local = clock(t.day);
   final late = Duration(hours: t.hour, minutes: t.minute, seconds: t.second) < local.timeZoneOffset;
-  return (late ? DateTime(t.year, t.month, t.day - 1, t.hour, t.minute, t.second) : local).toUtc();
+  return (late ? clock(t.day - 1) : local).toUtc();
 }
 
 OldTrack? _nearest(List<OldTrack> tracks, (double, double) at) {
@@ -408,8 +414,8 @@ final _date = RegExp(
     r'([A-Z][a-z]{2})[a-z]* (\d{1,2}), (\d{4}),?\s+(\d{1,2}):(\d{2})\s*([AP])M(?:\s+([A-Z]{3,4})(?:([+-]\d{1,2})(?::(\d{2}))?)?)?');
 
 /// "Saturday, February 25, 2023, 5:40 PM AEDT" as UTC. A zone this doesn't
-/// know is read as the phone's own.
-DateTime? parseMyMapsDate(String s) {
+/// know is read as the one at [at].
+DateTime? parseMyMapsDate(String s, [(double, double)? at]) {
   final m = _date.firstMatch(s);
   if (m == null) return null;
   final month = _months.indexOf(m[1]!.toLowerCase()) + 1;
@@ -418,7 +424,7 @@ DateTime? parseMyMapsDate(String s) {
   final hour = int.parse(m[4]!) % 12 + (m[6] == 'P' ? 12 : 0);
   final minute = int.parse(m[5]!);
   var offset = _zones[m[7]];
-  if (offset == null) return DateTime(year, month, day, hour, minute).toUtc();
+  if (offset == null) return fromPlaceClock(at?.$1, at?.$2, year, month, day, hour, minute).toUtc();
   if (m[8] != null) {
     final h = int.parse(m[8]!);
     offset += h * 60 + (m[8]!.startsWith('-') ? -1 : 1) * int.parse(m[9] ?? '0');

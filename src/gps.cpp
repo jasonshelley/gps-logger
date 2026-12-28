@@ -92,7 +92,10 @@ static void finishEpoch() {
   s_done = s_building;
   s_doneReady = true;
   s_building = GoodFix();
-  if (s_done.hdop <= MAX_HDOP) s_lastGood = s_done;
+  if (s_done.hdop <= MAX_HDOP) {
+    s_lastGood = s_done;
+    clk::atPosition(s_done.lat, s_done.lng);
+  }
 }
 
 bool poll(uint32_t nowMs) {

@@ -17,6 +17,7 @@ class CatchCard extends StatelessWidget {
     required this.catchItem,
     required this.number,
     required this.tripStartMs,
+    required this.at,
     required this.photos,
     required this.conditions,
     required this.conditionsLoading,
@@ -28,6 +29,9 @@ class CatchCard extends StatelessWidget {
   final StoredCatch catchItem;
   final int number; // this angler's nth catch of the trip
   final int tripStartMs;
+
+  /// The trip's clock (TripStats.at).
+  final DateTime Function(int ms) at;
   final List<AssetEntity> photos;
   final CatchConditions? conditions;
   final bool conditionsLoading;
@@ -75,7 +79,7 @@ class CatchCard extends StatelessWidget {
                       Text(
                         time == null
                             ? 'Time unknown'
-                            : '${Fmt.time(time)} · ${Fmt.duration(Duration(milliseconds: time.millisecondsSinceEpoch - tripStartMs))} in',
+                            : '${Fmt.time(at(time.millisecondsSinceEpoch))} · ${Fmt.duration(Duration(milliseconds: time.millisecondsSinceEpoch - tripStartMs))} in',
                         style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                       ),
                       if (awards.isNotEmpty) ...[const SizedBox(height: 4), CatchAwards(awards)],
@@ -96,7 +100,7 @@ class CatchCard extends StatelessWidget {
                   scrollDirection: Axis.horizontal,
                   itemCount: photos.length,
                   separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, i) => _PhotoThumb(asset: photos[i], all: photos, index: i),
+                  itemBuilder: (context, i) => _PhotoThumb(asset: photos[i], all: photos, index: i, at: at),
                 ),
               ),
             ],
@@ -239,7 +243,8 @@ class _Chip extends StatelessWidget {
 }
 
 class _PhotoThumb extends StatefulWidget {
-  const _PhotoThumb({required this.asset, required this.all, required this.index});
+  const _PhotoThumb({required this.asset, required this.all, required this.index, required this.at});
+  final DateTime Function(int ms) at;
   final AssetEntity asset;
   final List<AssetEntity> all;
   final int index;
@@ -254,7 +259,7 @@ class _PhotoThumbState extends State<_PhotoThumb> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return GestureDetector(
-      onTap: () => Navigator.of(context).push(PhotoViewer.route(widget.all, widget.index)),
+      onTap: () => Navigator.of(context).push(PhotoViewer.route(widget.all, widget.index, widget.at)),
       child: Hero(
         tag: 'photo-${widget.asset.id}',
         child: ClipRRect(
@@ -278,14 +283,17 @@ class _PhotoThumbState extends State<_PhotoThumb> {
 
 /// Full-screen photo viewer with swipe between a catch's photos.
 class PhotoViewer extends StatefulWidget {
-  const PhotoViewer({super.key, required this.assets, required this.initial});
+  const PhotoViewer({super.key, required this.assets, required this.initial, required this.at});
+
+  /// The trip's clock (TripStats.at).
+  final DateTime Function(int ms) at;
   final List<AssetEntity> assets;
   final int initial;
 
-  static Route<void> route(List<AssetEntity> a, int i) => PageRouteBuilder(
+  static Route<void> route(List<AssetEntity> a, int i, DateTime Function(int ms) at) => PageRouteBuilder(
     opaque: false,
     barrierColor: Colors.black,
-    pageBuilder: (_, _, _) => PhotoViewer(assets: a, initial: i),
+    pageBuilder: (_, _, _) => PhotoViewer(assets: a, initial: i, at: at),
     transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
   );
 
@@ -311,7 +319,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
-        title: Text(Fmt.time(a.createDateTime), style: const TextStyle(color: Colors.white)),
+        title: Text(Fmt.time(widget.at(a.createDateTime.millisecondsSinceEpoch)), style: const TextStyle(color: Colors.white)),
       ),
       extendBodyBehindAppBar: true,
       body: PageView.builder(
