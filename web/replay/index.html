@@ -167,6 +167,31 @@ const LINES={
  win:['Full time! {w} takes it, {s}.','That\'s the whistle. {w} wins it, {s}.','Game over. {w} takes the day, {s}.'],
  draw:['Full time, and it\'s a draw, {s}.','Honours even at {s}. Nobody\'s buying the beer.'],
  none:['Full time. No fish today. Tough day at the office.']};
+// The same moments told by Jason, as "I" (Jason, 2026-12-28: "the commentary has to come from my
+// perspective"), talking about Matt by name (2026-12-28). Used when one angler is Jase and there are two; LINES otherwise.
+const LINES_ME={
+ start:['G\'day and welcome to the water. Me versus Matt. Lines in!','Me versus Matt today. Let\'s see what he\'s got.','It\'s me against Matt. Let\'s go fishing.'],
+ first_me:['I\'m on the board. First blood to me!','First fish of the day. Mine, of course.'],
+ first_you:['Matt draws first blood. Enjoy it while it lasts, mate.','First fish goes to Matt. Beginner\'s luck.'],
+ double_me:['Double hookup! We\'re both on!','Two rods bent! Matt and I are both on!'],
+ double_you:['Double hookup! We\'re both on!','Two rods bent! Don\'t lose it, Matt!'],
+ drought_me:['{mins} minutes of nothing, and I break the drought. You\'re welcome.','Finally! I end a {mins} minute drought.'],
+ drought_you:['Finally. {mins} minutes, and Matt breaks the drought.','{mins} minutes of nothing, then Matt wakes up.'],
+ lead_me:['And I hit the front, {s}!','Lead change! I\'m ahead, {s}.','I\'ll take the lead, thanks. {s}.'],
+ lead_you:['Matt\'s gone ahead, {s}. Don\'t get used to it, mate.','Matt takes the lead, {s}. I\'m just warming up.'],
+ level_me:['I\'ve levelled it up, {s}. Game on!','All square again, {s}. Matt\'s move.'],
+ level_you:['Matt\'s caught me, {s}.','Level again, {s}. Fair enough, Matt.'],
+ hat_me:['That\'s three on the trot for me!','Three in a row. Somebody check Matt\'s bait.'],
+ hat_you:['Three in a row for Matt. Alright, alright.','Matt\'s on fire. Three straight.'],
+ runaway_me:['I\'m running away with it. Anything from Matt?','{s}. The other end of the rod might help, Matt.'],
+ runaway_you:['{s}. This is getting ugly. For me.','Matt\'s running away with it. Let him enjoy the moment.'],
+ plain_me:['Another one for me. {s}.','Fish on! {s}.','I\'ll take that. {s}.'],
+ plain_you:['Another one for Matt. {s}.','Matt again. {s}.','Nice fish, Matt. {s}.'],
+ drift:['Drift {d}.','Into drift {d}. Let\'s see what\'s down there.','Drift {d}. Quiet now.'],
+ win_me:['Full time! I take it, {s}. Better luck next time, Matt.','That\'s the whistle. Mine, {s}.'],
+ win_you:['Full time. Matt takes it, {s}. Well fished, mate.','Game over. Matt wins it, {s}. Shout\'s on me.'],
+ draw:['Full time, and it\'s a draw, {s}.','Honours even at {s}. Nobody\'s buying the beer.'],
+ none:['Full time. No fish today. Tough day at the office.']};
 
 function boot(R){
  const A=R.A,N=A.length,col=w=>COLOURS[w%COLOURS.length];
@@ -174,6 +199,9 @@ function boot(R){
  const fmt=s=>{const d=local(s);let h=d.getUTCHours(),m=d.getUTCMinutes();const ap=h>=12?'pm':'am';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap};
  const day=local(0).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
  const subline=`${fmt(0)} to ${fmt(R.T)} · ${R.km.toFixed(1)} km on the water`;
+ // whose side the commentary is told from: Jase, when it's Jase and one other angler
+ const ME=N===2?A.findIndex(a=>/^jas/i.test(a)):-1;
+ const line=(key,w)=>ME>=0?pick(LINES_ME[key+(w===undefined?'':w===ME?'_me':'_you')]||LINES_ME[key]):pick(LINES[key]);
  const canSpeak='speechSynthesis' in window,canRecord=typeof MediaRecorder!=='undefined'&&!!HTMLCanvasElement.prototype.captureStream;
  $('app').innerHTML=`<h1>${esc(day)}</h1><p class="sub">${subline}</p>
  <div class="board">${A.map((a,w)=>`<div class="pl"><span class="tag" style="background:${col(w)}">${esc(a)}</span><span class="n" id="n${w}">0</span></div>${w===0&&N===2?'<div class="mid"><b id="lead">All square</b><span id="drift"></span></div>':''}`).join('')}</div>
@@ -270,15 +298,15 @@ function boot(R){
  // which line fits this catch, from the most to the least remarkable
  function lineFor(c,i){const w=c.w,o=N===2?1-w:-1,prev=C[i-1],v={w:A[w],o:o>=0?A[o]:'',s:sc(score),n:score[w]};
   if(N===1)return[pick(i===0?LINES.first:LINES.solo),v,1];
-  if(i===0)return[pick(LINES.first),v,2];
+  if(i===0)return[line('first',w),v,2];
   const gap=c.t-prev.t,L=leadOf(),mine=C.slice(0,i+1).slice(-3);
-  if(prev.w!==w&&gap<=300)return[pick(LINES.double),v,3];
-  if(gap>=3600)return[pick(LINES.drought),{...v,mins:Math.round(gap/60)},2];
-  if(L===w&&lineFor.lastLeader!==w&&lineFor.lastLeader!==undefined)return[pick(LINES.lead),v,3];
-  if(L===-1&&Math.max(...score)>0)return[pick(LINES.level),v,2];
-  if(mine.length===3&&mine.every(x=>x.w===w))return[pick(LINES.hat),v,2];
-  if(o>=0&&score[w]-score[o]>=3)return[pick(LINES.runaway),v,1];
-  return[pick(LINES.plain),v,1]}
+  if(prev.w!==w&&gap<=300)return[line('double',w),v,3];
+  if(gap>=3600)return[line('drought',w),{...v,mins:Math.round(gap/60)},2];
+  if(L===w&&lineFor.lastLeader!==w&&lineFor.lastLeader!==undefined)return[line('lead',w),v,3];
+  if(L===-1&&Math.max(...score)>0)return[line('level',w),v,2];
+  if(mine.length===3&&mine.every(x=>x.w===w))return[line('hat',w),v,2];
+  if(o>=0&&score[w]-score[o]>=3)return[line('runaway',w),v,1];
+  return[line('plain',w),v,1]}
  function catchHit(c){const i=ci;const L=tally(c),el=$('n'+c.w);el.textContent=score[c.w];el.classList.add('pop');setTimeout(()=>el.classList.remove('pop'),180);
   const [tpl,v,lvl]=lineFor(c,i);if(L!==-1)lineFor.lastLeader=L;
   const b=$('ban');b.style.background=col(c.w);b.textContent=`${A[c.w]} +1  ·  ${sc(score)}`;b.classList.add('on');setTimeout(()=>b.classList.remove('on'),1100);ban={w:c.w,text:b.textContent,t0:performance.now()};
@@ -286,7 +314,7 @@ function boot(R){
  function ui(){const b=at(now,live.XY);$('clock').textContent=fmt(now);$('spd').textContent=now>=T?'Finished':b.d>=0?'Drifting':b.m==='d'?'At the ramp':'Motoring ▸▸';
   if(b.d!==lastD&&b.d>=0){lastD=b.d;$('drift').textContent=`Drift ${b.d+1} of ${D.length}`;const ch=$('chap');ch.textContent=`Drift ${b.d+1}`;ch.style.opacity=1;clearTimeout(ui.t);ui.t=setTimeout(()=>ch.style.opacity=0,1800);chap={text:ch.textContent,t0:performance.now()};
    // a word at the start of a drift, only when nothing else is being said
-   if(!cap||performance.now()-cap.t0>2500)say(fill(pick(LINES.drift),{d:b.d+1}))}
+   if(!cap||performance.now()-cap.t0>2500)say(fill(line('drift'),{d:b.d+1}))}
   if(now>=T)$('drift').textContent='Back at the ramp'}
  function result(){const L=leadOf(),mx=Math.max(...score),tied=score.filter(s=>s===mx).length>1&&mx>0;
   const per=D.map((_,i)=>A.map((_,w)=>C.filter(c=>c.d===i&&c.w===w).length));
@@ -314,7 +342,7 @@ function boot(R){
    g.beginPath();g.arc(x,y,10.5*k,0,7);g.fillStyle=i===only.hot?'#D4AF37':'#1E262B';g.fill();g.lineWidth=1.5;g.strokeStyle='#F8FAFC';g.stroke();g.fillStyle=i===only.hot?'#14191D':'#F8FAFC';g.fillText(i+1,x,y+4.5*k)})}
  function finish(){now=T;playing=false;ended=true;draw();ui();endCard();$('lead').textContent=leadText();$('play').textContent='Watch again';
   const r=result(),v={w:r.L>=0?A[r.L]:'',s:sc(score)};horn([.45,1.6]);
-  const tpl=pick(r.mx===0?LINES.none:r.tied||r.L<0?LINES.draw:LINES.win);say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)}));
+  const tpl=r.mx===0?line('none'):r.tied||r.L<0?line('draw'):line('win',r.L);say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)}));
   if(rec)rec.endAt=performance.now()+5500}
  function frame(ts){if(!playing)return;const dt=Math.min(.25,(ts-last)/1000);last=ts;
   if(hold>0)hold-=dt;else{const b=at(now,live.XY);now+=dt*(b.m==='g'?GAP_SPEED:SPEED);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
@@ -323,7 +351,7 @@ function boot(R){
  function reset(){now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;ban=chap=cap=null;ended=false;only=null;$('dl').innerHTML='';lookAt(P);
   A.forEach((_,w)=>$('n'+w).textContent='0');$('lead').textContent='All square';$('drift').textContent='Leaving the ramp';$('end').classList.remove('on');$('cap').textContent='';if(canSpeak)speechSynthesis.cancel()}
  function start(){audio();if(ac&&ac.state==='suspended')ac.resume();playing=true;$('play').textContent='Pause';
-  if(now===0){horn([1.4]);hold=Math.max(hold,say(fill(pick(LINES.start),{vs:A.join(N===2?' versus ':', ')})))}
+  if(now===0){horn([1.4]);hold=Math.max(hold,say(fill(line('start'),{vs:A.join(N===2?' versus ':', ')})))}
   last=performance.now();requestAnimationFrame(frame)}
  $('play').onclick=()=>{if(rec)return;if(playing){playing=false;$('play').textContent='Play';if(canSpeak)speechSynthesis.cancel();return}if(now>=T)reset();start()};
  $('snd').onclick=()=>{soundOn=!soundOn;$('snd').textContent=soundOn?'Sound on':'Sound off';$('snd').setAttribute('aria-pressed',soundOn);if(spk)spk.gain.value=soundOn?1:0;if(!soundOn&&canSpeak)speechSynthesis.cancel()};
