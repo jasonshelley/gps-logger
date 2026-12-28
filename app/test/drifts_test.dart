@@ -27,4 +27,22 @@ void main() {
   test('no drifts in a short track', () {
     expect(findDrifts(const [], const []), isEmpty);
   });
+
+  test('dots thin out by level and never pile up', () {
+    // a straight run at 1 fix/s, 7 m apart, then 60 s sitting still
+    final t0 = DateTime.utc(2026, 12, 28);
+    final pts = [
+      for (var i = 0; i < 400; i++) TrackPoint(time: t0.add(Duration(seconds: i)), lat: -37.6 + i * 7 / 111320, lon: 149.5),
+      for (var i = 0; i < 60; i++) TrackPoint(time: t0.add(Duration(seconds: 400 + i)), lat: -37.6 + 399 * 7 / 111320, lon: 149.5),
+    ];
+    final dots = trackDots(pts, List.filled(pts.length, false));
+    expect(dots.where((d) => d.$1 >= 400), isEmpty); // nothing added while still
+    for (final l in [0, 2, 4]) {
+      final shown = [for (final d in dots) if (d.$2 >= l) pts[d.$1]];
+      for (var k = 1; k < shown.length; k++) {
+        final m = (shown[k].lat - shown[k - 1].lat) * 111320;
+        expect(m, inInclusiveRange(dotStepM * (1 << l), dotStepM * (1 << l) * 2 + 7));
+      }
+    }
+  });
 }

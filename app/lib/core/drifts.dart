@@ -113,3 +113,41 @@ List<Drift> findDrifts(List<TrackPoint> p, List<int> catchMs) {
   }
   return [for (final (a, b) in slow) Drift(a, b, p[a].t, p[b].t)];
 }
+
+/// Dots are at least this far apart on the ground at their lowest level.
+const dotStepM = 8.0;
+const dotMaxLevel = 14;
+
+/// The dots for the track off the drifts: (point index, level). A dot goes
+/// down when the boat is [dotStepM] or more from the last dot (not along the
+/// track, so a boat sitting still doesn't pile them up). Its level is how many
+/// times its number along the stretch halves evenly (the first of a stretch
+/// gets [dotMaxLevel]), so showing only levels >= l leaves dots about
+/// 8·2^l m apart, and zooming out drops every second dot without moving any.
+List<(int, int)> trackDots(List<TrackPoint> pts, List<bool> inDrift, {int gapMs = 5 * 60 * 1000}) {
+  final out = <(int, int)>[];
+  var n = 0;
+  TrackPoint? last;
+  for (var i = 0; i < pts.length; i++) {
+    final p = pts[i];
+    final gap = i > 0 && p.t - pts[i - 1].t > gapMs;
+    if (inDrift[i] || gap) {
+      n = 0;
+      last = null;
+      if (inDrift[i]) continue;
+    }
+    if (last != null && haversineM(last.lat, last.lon, p.lat, p.lon) < dotStepM) continue;
+    var lv = 0;
+    if (n == 0) {
+      lv = dotMaxLevel;
+    } else {
+      for (var k = n; k.isEven && lv < dotMaxLevel; k >>= 1) {
+        lv++;
+      }
+    }
+    out.add((i, lv));
+    n++;
+    last = p;
+  }
+  return out;
+}

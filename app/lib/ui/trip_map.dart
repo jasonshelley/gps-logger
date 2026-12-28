@@ -22,9 +22,8 @@ const _mapStyle = 'https://tiles.openfreemap.org/styles/liberty';
 /// colours stand out on blue water and light land alike.
 const _outline = '#0f172a';
 
-/// Dots: about 6 px across, 32 px apart on screen (as the TV review).
-const double _dotPx = 6;
-const double _dotGap = 32;
+/// Dots: about 7 px across, 23 to 45 px apart on screen (as the TV review).
+const double _dotPx = 7;
 
 /// The trip map: speed-shaded route, start and end, catch pins per angler,
 /// and the boat marker and reveal filters the replay drives.
@@ -72,7 +71,52 @@ class TripMapState extends State<TripMap> {
     return l;
   }();
   static const _drift = ['==', ['get', 'drift'], true];
-  static const _dots = ['==', ['get', 'drift'], false];
+  Object? _speedColor;
+
+  // Dots off the drifts, every 8 m or more from the last one, each with its
+  // level: how many times its number along the stretch halves evenly. Zooming
+  // out drops the lower levels, so the gap stays 23 to 45 px on screen and a
+  // dot never moves (as dots() on the page and TV review).
+  Map<String, dynamic> _dotsGeoJson() {
+    final pts = widget.data.track, feats = <Map<String, dynamic>>[];
+    for (final (i, lv) in trackDots(pts, _inDrift, gapMs: segmentGap.inMilliseconds)) {
+      final p = pts[i];
+      feats.add({
+        'type': 'Feature',
+        'properties': {'t': p.t, 'speed': p.speedKmh ?? 0, 'lv': lv},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [p.lon, p.lat]
+        },
+      });
+    }
+    return {'type': 'FeatureCollection', 'features': feats};
+  }
+
+  /// The zoom range for each level: level l is the lowest shown in [lo, hi).
+  List<(double, double)> _dotBands() {
+    final pts = widget.data.track;
+    final lat = pts.isEmpty ? 0.0 : pts.first.lat;
+    final mPerPx0 = 40075016 * math.cos(lat * math.pi / 180) / 512; // at zoom 0
+    // at zoom z, level l dots are 8·2^l m apart; that's 23 px at z = log2(23·m0 / (8·2^l))
+    final z0 = math.log(23 * mPerPx0 / dotStepM) / math.ln2;
+    return [for (var l = 0; l <= dotMaxLevel; l++) (z0 - l, z0 - l + 1)];
+  }
+
+  // During a replay: dots still to come are faint grey; outside one, all show.
+  Future<void> _dotsAt(int? t) async {
+    final m = _map;
+    if (m == null) return;
+    final props = t == null
+        ? CircleLayerProperties(circleColor: _speedColor, circleOpacity: 1.0, circleStrokeOpacity: 1.0)
+        : CircleLayerProperties(
+            circleColor: ['case', ['<=', ['get', 't'], t], _speedColor, '#64748b'],
+            circleOpacity: ['case', ['<=', ['get', 't'], t], 1.0, 0.45],
+            circleStrokeOpacity: ['case', ['<=', ['get', 't'], t], 1.0, 0.3]);
+    for (var l = 0; l < _dotBands().length; l++) {
+      await m.setLayerProperties('dots-$l', props);
+    }
+  }
   static List<Object> _and(List<Object> a, List<Object> b) => ['all', a, b];
 
   @override
@@ -231,18 +275,6 @@ class TripMapState extends State<TripMap> {
         enableInteraction: false);
     await m.addLineLayer(
         'route',
-        'dots-ghost',
-        LineLayerProperties(
-          lineColor: '#64748b',
-          lineWidth: _dotPx,
-          lineOpacity: 0.0,
-          lineCap: 'round',
-          lineDasharray: [0, _dotGap / _dotPx],
-        ),
-        filter: _dots,
-        enableInteraction: false);
-    await m.addLineLayer(
-        'route',
         'route-casing',
         const LineLayerProperties(
             lineColor: _outline, lineWidth: 7.5, lineOpacity: 0.85, lineJoin: 'round', lineCap: 'round'),
@@ -254,22 +286,26 @@ class TripMapState extends State<TripMap> {
         LineLayerProperties(lineColor: speedColor, lineWidth: 4.5, lineJoin: 'round', lineCap: 'round'),
         filter: _drift,
         enableInteraction: false);
-    // Dots: a line of zero-length dashes with round ends, the dark one under
-    // the coloured one with the same spacing in pixels so they line up.
-    await m.addLineLayer(
-        'route',
-        'dots-casing',
-        LineLayerProperties(
-            lineColor: _outline, lineWidth: _dotPx + 3, lineCap: 'round', lineDasharray: [0, _dotGap / (_dotPx + 3)]),
-        filter: _dots,
-        enableInteraction: false);
-    await m.addLineLayer(
-        'route',
-        'dots-line',
-        LineLayerProperties(
-            lineColor: speedColor, lineWidth: _dotPx, lineCap: 'round', lineDasharray: [0, _dotGap / _dotPx]),
-        filter: _dots,
-        enableInteraction: false);
+    // Dots: one circle layer per zoom band. Each band shows the dots whose
+    // level is high enough that they sit 23 to 45 px apart at that zoom.
+    await m.addGeoJsonSource('dots', _dotsGeoJson());
+    final b = _dotBands();
+    for (var l = 0; l < b.length; l++) {
+      await m.addCircleLayer(
+          'dots',
+          'dots-$l',
+          CircleLayerProperties(
+            circleRadius: _dotPx / 2,
+            circleColor: speedColor,
+            circleStrokeColor: _outline,
+            circleStrokeWidth: 1.5,
+          ),
+          minzoom: l == b.length - 1 ? null : math.max(0.0, b[l].$1),
+          maxzoom: l == 0 ? null : b[l].$2,
+          filter: ['>=', ['get', 'lv'], l],
+          enableInteraction: false);
+    }
+    _speedColor = speedColor;
     await m.addCircleLayer(
         'ends',
         'ends',
@@ -426,23 +462,19 @@ class TripMapState extends State<TripMap> {
         if (t == _whole) {
           await m.setLayerFilter('route-line', _drift);
           await m.setLayerFilter('route-casing', _drift);
-          await m.setLayerFilter('dots-line', _dots);
-          await m.setLayerFilter('dots-casing', _dots);
+          await _dotsAt(null);
           await m.setLayerFilter('catch-pin', _always);
           await m.setLayerFilter('catch-halo', _always);
           await m.setLayerProperties('route-ghost', const LineLayerProperties(lineOpacity: 0.0));
-          await m.setLayerProperties('dots-ghost', const LineLayerProperties(lineOpacity: 0.0));
           await m.setGeoJsonSource('boat', _empty);
         } else {
           final shown = ['<=', ['get', 't'], t];
           if (starting) {
             await m.setLayerProperties('route-ghost', const LineLayerProperties(lineOpacity: 0.45));
-            await m.setLayerProperties('dots-ghost', const LineLayerProperties(lineOpacity: 0.45));
           }
           await m.setLayerFilter('route-line', _and(_drift, shown));
           await m.setLayerFilter('route-casing', _and(_drift, shown));
-          await m.setLayerFilter('dots-line', _and(_dots, shown));
-          await m.setLayerFilter('dots-casing', _and(_dots, shown));
+          await _dotsAt(t);
           await m.setLayerFilter('catch-pin', shown);
           await m.setLayerFilter('catch-halo', shown);
           final pos = positionAt(widget.data.track, t);
