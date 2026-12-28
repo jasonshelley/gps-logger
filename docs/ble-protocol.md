@@ -239,7 +239,7 @@ Demo mode shows a made-up trip on the logger's screen instead of the real one, f
 
 ## Screen levels
 
-How bright the logger's screen is: `bright` for 30 s after a press (30–100 %, 90 unless changed), and `dim` the rest of the time (0–30 %, 5 unless changed; 0 turns the screen off). The app's Dev screen sets them, and the logger keeps them in NVS and shows a change at once: a new dim level for 4 s, then the bright one. Every sync reads them, so the sliders follow a change made elsewhere. Firmware from before this replies ERROR 1, and the app keeps the change queued.
+How bright the logger's screen is: `bright` for 30 s after a press (30–100 %, 90 unless changed), and `dim` the rest of the time (0–30 %, 10 unless changed; 0 turns the screen off). The app's Dev screen sets them, and the logger keeps them in NVS and shows a change at once: a new dim level for 4 s, then the bright one. Every sync reads them, so the sliders follow a change made elsewhere. Firmware from before this replies ERROR 1, and the app keeps the change queued.
 
 ## GPS features
 

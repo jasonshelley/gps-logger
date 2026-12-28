@@ -85,7 +85,7 @@ void main() {
     test('screen levels', () {
       expect(encodeGetScreen(), [0x1F]);
       expect(encodeSetScreen(const ScreenLevels(bright: 80, dim: 0)), [0x1F, 80, 0]);
-      final e = decodeEvent(Uint8List.fromList([0x9F, 90, 5])) as ScreenEvent;
+      final e = decodeEvent(Uint8List.fromList([0x9F, 90, 10])) as ScreenEvent;
       expect(e.levels, const ScreenLevels());
       expect(ScreenLevels.parse('${const ScreenLevels(bright: 70, dim: 3)}'), const ScreenLevels(bright: 70, dim: 3));
       expect(() => decodeEvent(Uint8List.fromList([0x9F, 90])), throwsA(isA<ProtocolException>()));
