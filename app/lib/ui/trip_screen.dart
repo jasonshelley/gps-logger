@@ -165,6 +165,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     if (_playing) {
       _ticker.stop();
       setState(() => _playing = false);
+      _mapKey.currentState?.setReplayTime(_replayT, speed: _speeds[_speedIndex], settle: true);
       return;
     }
     var t = _replayT ?? s.startMs;
@@ -201,7 +202,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     if (_nextPhoto < 0) _nextPhoto = ph.length;
     _photo = null;
     _photoUntil = null;
-    _mapKey.currentState?.setReplayTime(t, speed: _speeds[_speedIndex]);
+    _mapKey.currentState?.setReplayTime(t, speed: _speeds[_speedIndex], settle: true);
   }
 
   void _tick(Duration elapsed) {
@@ -218,7 +219,13 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       });
       return;
     }
-    var t = (_replayT ?? s.startMs) + dt.inMicroseconds * _speeds[_speedIndex] ~/ 1000;
+    // the camera on its way to the next view holds it too
+    final map = _mapKey.currentState;
+    if (map != null && map.moving) return;
+    final from = _replayT ?? s.startMs, speed = _speeds[_speedIndex];
+    var t = from + dt.inMicroseconds * speed ~/ 1000;
+    final view = map?.nextView(from, speed);
+    if (view != null && t > view) t = view;
     if (t >= s.endMs) {
       t = s.endMs;
       _ticker.stop();
@@ -236,7 +243,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       _photoUntil = elapsed + _photoHold;
     }
     _replayT = t;
-    _mapKey.currentState?.setReplayTime(t, speed: _speeds[_speedIndex]);
+    map?.setReplayTime(t, speed: speed, settle: !_playing);
     setState(() {});
   }
 
