@@ -16,13 +16,23 @@ The code is in [`app/`](../app).
 4. Trips appear on the home screen. Tap one for the map, replay, catches and conditions.
 5. The **trip meter** at the top of the home screen counts catches, distance and time on the water since you last tapped **Reset**. It's the phone's own: the logger's screen has a separate trip, from power-on. The **All time** card below it never resets.
 
-**Anglers on the buttons** (Settings) says who is on each catch button, with a name and one of the logger's six colours. The logger stores the list and writes each catch with the button, the person's permanent id and their name, so a button can change hands over the years without mixing anyone's catches up. Pick someone the logger already knows from the person button beside the name, so they keep their id. A change is saved on the phone and sent at the next sync (protocol `SET_PERSON`); until then the screen says it's waiting. If the logger refuses it (a bad name, two the same), the sync carries on and the change stays queued. Renaming someone renames all their catches. The logger has 2 buttons, so a third or fourth angler shows on its screen but can't log a catch yet.
+**Anglers on the buttons** (Settings) says who is on each catch button, with a name. Whoever is on button 1 is purple and on button 2 light blue, everywhere in the app and on the logger; anyone after them picks one of the logger's six colours. The logger stores the list and writes each catch with the button, the person's permanent id and their name, so a button can change hands over the years without mixing anyone's catches up. Pick someone the logger already knows from the person button beside the name, so they keep their id. A change is saved on the phone and sent at the next sync (protocol `SET_PERSON`); until then the screen says it's waiting. If the logger refuses it (a bad name, two the same), the sync carries on and the change stays queued. Renaming someone renames all their catches. The logger has 2 buttons, so a third or fourth angler shows on its screen but can't log a catch yet.
 
-**Settings** (the gear at the top of the home screen) holds everything else, in three groups. **Logger:** anglers on the buttons, home, logger firmware. **Data:** Demo and Start fresh. **App:** updates and about.
+**Settings** (the gear at the top of the home screen) holds everything else, in three groups. **Logger:** anglers on the buttons, home, logger firmware. **Data:** Demo, Old trips and Start fresh. **App:** updates, about and Dev.
 
 **Demo** (Settings, Data) is one switch for the Bemm River sample session, in the app and on the logger together ([game.md](game.md#demo-mode)). On, the app loads the session (dated 52 weeks back so it can't clash with real logs) and the logger's screen plays it at the next sync (protocol `SET_DEMO`); while it's on, catch presses on the logger play on the made-up session and nothing is recorded, so switch it off before fishing for real. Off removes the session from the app and puts the logger back on the real one at the next sync. The app offers to sync straight away. The button on the empty home screen switches it on too.
 
+**Old trips** (Settings, Data) brings in trips from before this logger, from GPX files or from Google My Maps.
+
+**GPX files** are the better source, because every point has its own time and often its speed. Pick all of a trip's files together (the old logger wrote one an hour): the app joins them, skips empty ones, and splits them into trips at breaks of more than 45 minutes. A pin without a time takes the time of the nearest point, which for the old logger's pins is the very point it was dropped on. The old logger's files (named "JPI4 Track" inside) hold local time marked as UTC, with the date a day late until midnight UTC, and the app corrects both. Pins at 0, 0 were dropped before the GPS had a fix: they can't be placed, so they're left out and the preview says how many.
+
+**My Maps:** paste a map's link; the app downloads its KML, shows the date, times and catch pins it found, and adds it as a trip. The map has to be shared by link, because the app never signs in to Google. My Maps doesn't keep the time of each point, only when a track started and how long it took, so the app spreads the points evenly over that and gives each pin the time of the nearest point on its track. Catch times and speeds are therefore estimates, and the trip says so.
+
+Either way, any named pin other than a track's start or end counts as a catch by that name. **Change start** moves the whole trip when its date or time is wrong. Adding a trip that's already here (the same file or map, or one starting at exactly the same spot, such as the GPX files a map was made from) replaces it. Old trips count in **All time** but never in the trip meter, can't be added on top of another trip, and can be removed one at a time.
+
 **Start fresh** (Settings, Data) clears out old or test data from the phone and the logger together, after two confirmations: a list of what goes, then typing FRESH. The phone is cleared at once (every trip, catch, event, battery reading, the received data, cached weather and tides, the trip meter's reset) and Demo is switched off. At the start of the next sync, before anything is sent, the logger moves everything it has logged into an archive folder on its card and starts its trip from zero ([ble-protocol.md](ble-protocol.md#start-fresh)), so nothing old can sync back. The anglers, home and other settings stay, photos stay in the gallery, and the archive can still be read off the card on a PC. A logger on firmware from before this stops the sync with a message to update it first.
+
+**Dev** (Settings) has switches for three features of the GPS module: At sea mode, SouthPAN corrections and power save ([gps-module.md](gps-module.md)). A change goes to the logger at the next sync (protocol `SET_GPS`), which waits a few seconds for the GPS chip's answer and shows it under the switch. SouthPAN and power save switch each other off.
 
 ## Building and running
 
@@ -93,12 +103,14 @@ app/lib/
     crc32.dart       CRC-32 (zlib), the same as the firmware and web page
     streams.dart     the data streams' rows, the check column, dating undated rows
     catch_events.dart  catches from the events stream, less undos
-    log_csv.dart     the old single-file CSV (sample trips only) -> TrackPoint / CatchEvent
+    log_csv.dart     the old single-file CSV (sample and old trips) -> TrackPoint / CatchEvent
+    my_maps.dart     old trips from GPX files or a Google My Maps link
     trips.dart       trip splitting, route segments, stats, replay interpolation
     gpx.dart         GPX 1.1 export (matches the web page's output)
     photo_match.dart photos -> nearest catch by timestamp
     astro.dart       sunrise/sunset, sun altitude, moon phase (SunCalc formulas)
     conditions.dart  Open-Meteo URLs, parsing, per-catch conditions
+    review_server.dart  serves the TV review to the app and the Wi-Fi
   ble/
     protocol.dart    UUIDs, opcodes, command encoding, event decoding
     ble_link.dart    scan and GATT transport (universal_ble)
@@ -109,6 +121,7 @@ app/lib/
   data/
     database.dart    SQLite schema
     repository.dart  import, trips, queries, caches
+    tv_review.dart   what the TV review shows
   ui/              screens and widgets (Material 3)
 ```
 
@@ -169,6 +182,18 @@ The top of the home screen works like a car's trip meter. It shows catches per a
 - Distance and time on the water use the movement rule above, as the logger does. For a trip under way at the reset, the first point at or after the reset starts a new stretch, as [metrics.md](metrics.md) says.
 - The totals include catches the logger made before it had the time. The meter leaves those out, because it can't tell whether they came before or after the reset.
 
+### Batteries
+
+Settings > Batteries shows each set of batteries the logger has run on, the current one first: when it went in, the time switched on with it, and the charge as it fell. It's all worked out on the phone from the synced power readings (`lib/core/battery_sets.dart`), so sets from before the screen existed show too.
+
+- A new set starts by the same rules as the logger's gauge ([battery-poc.md](battery-poc.md#battery-gauge)). The logger can't tell recharged batteries from different ones, so either starts a new set.
+- The charge comes from the voltage with the screen dim, on the logger's own curve, and only falls within a set. Hours are time switched on, on battery; time off and on USB isn't counted.
+- "In by" instead of "Since" means the set may have gone in earlier: the logger had no GPS time then, or this phone's readings begin part way through its charge (after Start fresh, for example).
+- Readings in Transfer mode or with the screen bright aren't used for the charge: the extra load pulls the voltage down. A dip that recovers later doesn't count as charge used either.
+- Firmware updates (`fw_update` events) are marked on the chart. What was used from the last reading before one to the first after it is shown, and kept out of the drain rate and the time left.
+- Sets run for under 15 minutes are left out, unless it's the latest.
+- Time left and hours per full charge show after 2 hours and 5% of use.
+
 ### Map and replay
 
 - **Base map:** MapLibre ([maplibre_gl](https://pub.dev/packages/maplibre_gl)) with the OpenFreeMap `liberty` style, in light and dark mode alike: blue water, light land and shaded relief, readable in sunlight. The `dark` style used in dark mode before had near-black water and land, and was hard to make out outdoors. It needs no API key. The attribution button stays on the map, as OpenStreetMap requires.
@@ -176,10 +201,11 @@ The top of the home screen works like a car's trip meter. It shows catches per a
 - **Satellite imagery:** there's none. EOX Sentinel-2 cloudless needs no key and allows personal, non-commercial use with attribution (CC BY-NC-SA 4.0). But it's 10 m imagery, and water at fishing zooms is near-black, so it wasn't added. Esri World Imagery is sharper, but Esri's terms for keyless use weren't confirmed, and a key can't go in this public repo.
 - **Route:** short GeoJSON line features coloured by speed, from indigo when drifting to yellow when flat out. Each feature carries its end time.
 - **Points as logged:** the map, the replay, the trip list thumbnails and the GPX export all use every point as the logger wrote it, noise and all (decided 2026-12-09). Nothing is pinned, smoothed or left out, so a stop under cover shows as the scribble the GPS really gave. Max speed is the highest logged reading up to 120 km/h.
-- **Catch pins:** circles in each angler's colour: Jase orange, Matt fuchsia. Tapping a pin scrolls the sheet to that catch.
+- **Catch pins:** circles in each angler's player colour: purple for button 1, light blue for button 2. Tapping a pin scrolls the sheet to that catch.
 - **Replay:** a layer filter (`t <= now`) reveals the route and the pins as time passes, over a faded copy of the whole route. A boat marker moves along the route, interpolated between points. Each frame changes only filters and one point, so no route geometry is re-sent. Playback speed defaults to about 40 s for the whole trip and can be changed from 30× to 1200×. A banner and a haptic tap mark each catch.
 
 - **Send replay:** shares a link that plays the session in any browser, for anglers without the app. See [replay.md](replay.md).
+- **TV review:** the score review for the big screen. See [tv-review.md](tv-review.md).
 
 ### Photos
 

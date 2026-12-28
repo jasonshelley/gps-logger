@@ -5,28 +5,34 @@ const Color seedColor = Color(0xFF0E6E78);
 
 /// One colour per angler, used on pins, chips and counts everywhere: the
 /// colour the logger shows them in, once a sync has said who is on the buttons.
+/// Kept clear of red, yellow and green, which mean the logger's status.
 const Map<String, Color> _anglerColors = {
-  'Jase': Color(0xFFF97316), // orange
-  'Matt': Color(0xFFD946EF), // fuchsia
+  'Jase': Color(0xFF7440B4), // purple
+  'Matt': Color(0xFF2FA0D8), // light blue
 };
-const List<Color> _spareColors = [Color(0xFF22C55E), Color(0xFFEAB308), Color(0xFF3B82F6)];
+const List<Color> _spareColors = [Color(0xFFE91E63), Color(0xFF009688), Color(0xFF8D6E63)];
 
 /// The anglers the app shows: who is on the logger's buttons, in order.
 abstract final class AnglerStyle {
   static List<String> shown = const ['Jase', 'Matt'];
   static Map<String, Color> _colours = {};
 
-  /// [buttons] and [everyone] as (name, logger colour number).
+  /// [buttons] and [everyone] as (name, logger colour number). Whoever is on a
+  /// catch button gets that button's player colour, as on the logger's screen; the
+  /// number is for everyone else.
   static void update(List<(String, int)> buttons, List<(String, int)> everyone) {
     Color c(int n) => Color(loggerColour(n));
-    _colours = {for (final (name, n) in everyone) name: c(n), for (final (name, n) in buttons) name: c(n)};
+    _colours = {
+      for (final (name, n) in everyone) name: c(n),
+      for (final (i, (name, n)) in buttons.indexed) name: i < loggerButtons.length ? Color(loggerButtons[i]) : c(n),
+    };
     if (buttons.isNotEmpty) shown = [for (final (name, _) in buttons) name];
   }
 
-  /// The logger's catch buttons, in order, as (name, colour): the membrane
-  /// switch's green and yellow. The logger's screen shows each button's angler
-  /// in that colour (ANGLER_BUTTON_COLOURS in the firmware's config.h).
-  static const List<(String, int)> loggerButtons = [('green', 0xFF00C853), ('yellow', 0xFFFFD600)];
+  /// The player colour of each of the logger's catch buttons, in order: purple
+  /// and light blue. The logger's screen shows each button's angler in that
+  /// colour (ANGLER_BUTTON_COLOURS in the firmware's config.h).
+  static const List<int> loggerButtons = [0xFF7440B4, 0xFF2FA0D8];
 
   static int loggerColour(int n) => const [
     0xFF2196F3, 0xFFFF5722, 0xFF4CAF50, 0xFF9C27B0, 0xFF009688, 0xFFE91E63, //

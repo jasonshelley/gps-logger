@@ -3,6 +3,7 @@ import 'package:photo_manager/photo_manager.dart';
 import '../core/conditions.dart';
 import '../core/photo_match.dart';
 import '../data/repository.dart';
+import '../data/tv_review.dart';
 import '../main.dart';
 
 // ---- Photos ----
@@ -46,18 +47,8 @@ class PhotoService {
     if (access != PhotoAccess.granted && access != PhotoAccess.limited) {
       return TripPhotos(access, const {}, const []);
     }
-    final s = d.trip.stats;
-    // Photos up to 30 minutes after the last record still belong to the trip.
-    final from = DateTime.fromMillisecondsSinceEpoch(s.startMs - 5 * 60000);
-    final to = DateTime.fromMillisecondsSinceEpoch(s.endMs + 30 * 60000);
-    final filter = FilterOptionGroup(
-      createTimeCond: DateTimeCond(min: from, max: to),
-      orders: [const OrderOption(type: OrderOptionType.createDate, asc: true)],
-    );
-    final count = await PhotoManager.getAssetCount(filterOption: filter, type: RequestType.image);
-    if (count == 0) return TripPhotos(access, const {}, const []);
-    final assets = await PhotoManager.getAssetListRange(
-        start: 0, end: count.clamp(1, 400), filterOption: filter, type: RequestType.image);
+    final assets = await _taken(d.trip);
+    if (assets.isEmpty) return TripPhotos(access, const {}, const []);
     final byId = {for (final a in assets) a.id: a};
     final m = matchPhotos(
       [for (final a in assets) PhotoRef(a.id, a.createDateTime.millisecondsSinceEpoch)],
@@ -71,6 +62,27 @@ class PhotoService {
       {for (final e in m.byCatch.entries) e.key: [for (final p in e.value) byId[p.id]!]},
       [for (final p in m.unmatched) byId[p.id]!],
     );
+  }
+
+  /// Every photo taken during these sessions, for the TV review. None without photo access.
+  static Future<List<AssetEntity>> during(List<Trip> trips) async {
+    final access = await current();
+    if (access != PhotoAccess.granted && access != PhotoAccess.limited) return const [];
+    return [for (final t in trips) ...await _taken(t)];
+  }
+
+  /// Photos up to 30 minutes after the last record still belong to the trip.
+  static Future<List<AssetEntity>> _taken(Trip t) async {
+    final from = DateTime.fromMillisecondsSinceEpoch(t.stats.startMs).subtract(photosBefore);
+    final to = DateTime.fromMillisecondsSinceEpoch(t.stats.endMs).add(photosAfter);
+    final filter = FilterOptionGroup(
+      createTimeCond: DateTimeCond(min: from, max: to),
+      orders: [const OrderOption(type: OrderOptionType.createDate, asc: true)],
+    );
+    final count = await PhotoManager.getAssetCount(filterOption: filter, type: RequestType.image);
+    if (count == 0) return const [];
+    return PhotoManager.getAssetListRange(
+        start: 0, end: count.clamp(1, 400), filterOption: filter, type: RequestType.image);
   }
 }
 

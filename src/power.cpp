@@ -11,6 +11,7 @@
 #include "gps.h"
 #include "lvgl_port.h"
 #include "st7789.h"
+#include "status_led.h"
 #include "track_logger.h"
 #include "trip_meter.h"
 #include "ui.h"
@@ -154,6 +155,7 @@ void off(const char* why) {
   ui::showNotice("Switching off", why);
   lcdSetBacklight(BACKLIGHT_BRIGHT_PERCENT);
   lv_refr_now(nullptr);
+  statusled::off();  // it would stay lit through the sleep
   bletx::stop();
   gpsrx::powerOff();
   delay(1500);  // long enough to read

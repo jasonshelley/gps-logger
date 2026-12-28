@@ -247,6 +247,7 @@ class SyncController extends ChangeNotifier {
       await _syncAnglers(session);
       await _syncHome(session);
       await _syncDemo(session);
+      await _syncGps(session);
       await _syncFresh(session);
       if (_cancelled) return;
       streams = await session.status();
@@ -265,11 +266,12 @@ class SyncController extends ChangeNotifier {
     var crcRetries = 0;
     String? failure;
     while (!_cancelled) {
+      final before = receivedBytes;
       try {
-        var before = receivedBytes;
         var lastNotify = DateTime.now();
         final piece = await session.syncPiece(onProgress: (r, n) {
           receivedBytes = before + r;
+          if (receivedBytes > totalBytes) totalBytes = receivedBytes; // rows logged since STATUS
           final now = DateTime.now();
           if (now.difference(lastNotify).inMilliseconds > 100) {
             lastNotify = now;
@@ -287,7 +289,7 @@ class SyncController extends ChangeNotifier {
         _finishingPiece = false;
         crcRetries = 0;
         receivedBytes = before + piece.bytes.length;
-        if (receivedBytes > totalBytes) totalBytes = receivedBytes; // rows logged since STATUS
+        if (receivedBytes > totalBytes) totalBytes = receivedBytes;
         summary.pieces++;
         summary.bytes += piece.bytes.length;
         summary.newPoints += r.newPoints;
@@ -300,6 +302,7 @@ class SyncController extends ChangeNotifier {
         notifyListeners();
       } catch (e, st) {
         _finishingPiece = false;
+        receivedBytes = before; // the piece comes again: don't count it twice
         debugPrint('[sync] piece error${_cancelled ? ' after cancel' : ''}: $e\n$st');
         if (_cancelled) break;
         if (e is TransferException && e.retryable && e.loggerError != null && crcRetries++ < 3) continue;
@@ -384,6 +387,29 @@ class SyncController extends ChangeNotifier {
     } catch (e) {
       if (e is TransferException && e.loggerError == null) rethrow; // the link, not the setting
       debugPrint('[sync] demo: ${_friendly(e, 'Couldn\'t switch demo mode')}');
+    }
+  }
+
+  /// How often, and how many times, to ask whether the GPS chip has answered.
+  @visibleForTesting
+  Duration gpsPollEvery = const Duration(milliseconds: 500);
+  static const _gpsPolls = 20;
+
+  /// Sends the GPS features switched on this phone's Dev screen, waits a few
+  /// seconds for the chip's answer, and keeps it for that screen. Never fails
+  /// the sync: a change that can't be sent (older firmware) stays queued.
+  Future<void> _syncGps(LoggerSession session) async {
+    try {
+      final pending = await repo.gpsFeaturesPending();
+      var e = pending == null ? await session.gps() : await session.setGps(pending);
+      for (var i = 0; pending != null && e.checking && i < _gpsPolls && !_cancelled; i++) {
+        await Future<void>.delayed(gpsPollEvery);
+        e = await session.gps();
+      }
+      await repo.gpsFromLogger(e, delivered: pending);
+    } catch (e) {
+      if (e is TransferException && e.loggerError == null) rethrow; // the link, not the settings
+      debugPrint('[sync] GPS settings: ${_friendly(e, 'Couldn\'t set the GPS')}');
     }
   }
 
