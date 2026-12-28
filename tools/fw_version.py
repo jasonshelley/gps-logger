@@ -24,8 +24,6 @@ try:
 except OSError:
     version = "unknown"
 
-version = "TEST-" + version  # power steps test build
-
 path = os.path.join(project, "include", "fw_version.h")
 # FW_BUILD: a number that goes up with every GitHub Actions build (the same
 # number as the app's version code). Updates over Bluetooth only install a

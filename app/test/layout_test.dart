@@ -2,8 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:catch_log/ble/ble_link.dart';
-import 'package:catch_log/ble/logger_link.dart';
 import 'package:catch_log/ble/protocol.dart';
 import 'package:catch_log/core/crc32.dart';
 import 'package:catch_log/data/database.dart';
@@ -45,22 +43,10 @@ import 'support/my_map.dart';
 const s21 = Size(360, 800);
 const fontScales = [1.0, 1.1, 1.3, 1.5, 2.0];
 
-/// A link with a logger next to the phone.
-class _NearLink extends LoggerLink {
-  _NearLink() : super(const BleRadio());
-  @override
-  LinkState get state => LinkState.connected;
-  @override
-  bool get inReach => true;
-}
-
 class _IdleSync extends SyncController {
-  _IdleSync(super.repo, {super.link});
+  _IdleSync(super.repo);
   @override
-  Future<void> start({bool? bringBack, bool auto = false}) async {}
-  bool running = false;
-  @override
-  bool get busy => running;
+  Future<void> start({bool? bringBack}) async {}
   void show(SyncPhase p) {
     phase = p;
     notifyListeners();
@@ -174,43 +160,6 @@ void main() {
       }
       expect(find.text('No trips yet'), findsOneWidget);
       expect(_overflows(tester), isEmpty);
-      await tester.runAsync(() => repo.db.close());
-    });
-
-    sweep('home says what the logger is doing at font ×$scale', (tester) async {
-      _useS21(tester);
-      final tmp = Directory.systemTemp.createTempSync('catchlog');
-      final repo = await tester.runAsync(() => _repoWithFixtures(tmp));
-      final sync = _IdleSync(repo!, link: _NearLink());
-      final services = AppServices(repo: repo, httpClient: MockClient((_) async => http.Response('', 500)), sync: sync);
-      await tester.pumpWidget(_app(services, const HomeScreen(), scale));
-      Future<void> show(SyncPhase p) async {
-        sync.show(p);
-        for (var i = 0; i < 4; i++) {
-          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
-          await tester.pump(const Duration(milliseconds: 150));
-        }
-        expect(_overflows(tester), isEmpty, reason: p.name);
-      }
-
-      sync
-        ..running = true
-        ..totalBytes = 400000
-        ..receivedBytes = 152000;
-      await show(SyncPhase.transferring);
-      expect(find.text('Syncing, 38%'), findsOneWidget);
-      sync
-        ..running = false
-        ..summary = (SyncSummary()
-          ..pieces = 3
-          ..newCatches = 4
-          ..tripIds.addAll([1, 2]));
-      await show(SyncPhase.done);
-      expect(find.text('Synced: 2 trips, 4 new catches'), findsOneWidget);
-      // Nobody should think it's recording while the phone holds it.
-      expect(find.textContaining('isn\'t recording'), findsOneWidget);
-      await show(SyncPhase.failed);
-      expect(find.text('The sync didn\'t finish'), findsOneWidget);
       await tester.runAsync(() => repo.db.close());
     });
 

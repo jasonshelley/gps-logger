@@ -5,7 +5,6 @@
 
 #include "anglers.h"
 #include "battery.h"
-#include "bench.h"
 #include "ble_transfer.h"
 #include "clock.h"
 #include "config.h"
@@ -52,8 +51,7 @@ static uint32_t s_lastFastUi = 0;
 static ScreenPower s_screen;
 
 static void wakeScreen(uint32_t now) { s_screen.keepOn(now); }
-static uint8_t backlight() { return s_screen.lit() ? BACKLIGHT_BRIGHT_PERCENT : bench::dimPercent(); }
-static bool screenBlack() { return s_screen.off() && !bench::dimPercent(); }
+static uint8_t backlight() { return s_screen.lit() ? BACKLIGHT_BRIGHT_PERCENT : 0; }
 
 static void updateScreen(uint32_t now) {
   switch (s_screen.step(now)) {
@@ -66,9 +64,8 @@ static void updateScreen(uint32_t now) {
       lcdSetBacklight(BACKLIGHT_BRIGHT_PERCENT);
       break;
     case ScreenPower::Step::TurnOff:
-      lcdSetBacklight(bench::dimPercent());
-      if (bench::dimPercent()) ui::hideNotice();  // so the usual screen shows, to judge
-      else lcdSleep();
+      lcdSetBacklight(0);
+      lcdSleep();
       break;
   }
   battery::setBacklight(backlight(), now);
@@ -263,7 +260,6 @@ void setup() {
   tracklog::logAnglers(millis());  // who is on each button, as of this boot
   ui::begin(s_mode);
   gpsrx::begin();
-  bench::begin();
 
   Serial.printf("[mode] %s at boot\n", modeName(s_mode));
   if (s_mode == Mode::Transfer) {
@@ -294,15 +290,9 @@ void loop() {
   s_screen.buttons(anyDown, now);
 
   if (s_power.takeHold()) power::off("power button");  // never returns
-  if (s_boot.takeHold()) {
-    bench::stop();
+  if (s_boot.takeHold())
     enterMode(s_mode == Mode::Logging ? Mode::Transfer : Mode::Logging, "BOOT held");
-  }
-  if (s_boot.takePress() && s_mode == Mode::Logging) {
-    bench::next();
-    wakeScreen(now);
-  }
-  if (s_power.takePress()) {
+  if (s_boot.takePress() | s_power.takePress()) {
     // A press that turned the screen on does only that; the next one turns the page.
     if (s_screen.pressTurnsPage() && s_mode == Mode::Logging) ui::nextPage(now);
     wakeScreen(now);
@@ -335,7 +325,7 @@ void loop() {
     ui::animate(now, !s_screen.off());
 
     bool slow = now - s_lastSlowUi >= UI_SLOW_REFRESH_MS || s_lastSlowUi == 0;
-    if (!screenBlack() && (slow || now - s_lastFastUi >= UI_FAST_REFRESH_MS)) {
+    if (!s_screen.off() && (slow || now - s_lastFastUi >= UI_FAST_REFRESH_MS)) {
       ui::refreshLogger(now, slow);
       if (slow) s_lastSlowUi = now;
       s_lastFastUi = now;
@@ -371,7 +361,7 @@ void loop() {
     // Signed: s_transferActiveAt can be a millisecond after 'now' when enterMode() set it this pass.
     if ((int32_t)(now - s_transferActiveAt) >= (int32_t)TRANSFER_IDLE_MS)
       enterMode(Mode::Logging, "no phone for 10 min");
-    if (!screenBlack() && (now - s_lastFastUi >= UI_FAST_REFRESH_MS || s_lastFastUi == 0)) {
+    if (!s_screen.off() && (now - s_lastFastUi >= UI_FAST_REFRESH_MS || s_lastFastUi == 0)) {
       ui::refreshTransfer(now);
       s_lastFastUi = now;
     }
@@ -388,7 +378,6 @@ void loop() {
                        : bletx::status().connected ? statusled::Phone::Connected
                                                    : statusled::Phone::Waiting);
   updateScreen(now);
-  if (!screenBlack()) lvglTask();
-  (void)fastLoop;
-  bench::idle(now, screenBlack(), anyDown);
+  if (!s_screen.off()) lvglTask();
+  delay(fastLoop ? 1 : LOOP_IDLE_MS);
 }

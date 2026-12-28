@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -32,7 +31,7 @@ class _FirmwareScreenState extends State<FirmwareScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_c != null) return;
-    _c = FirmwareController(AppScope.of(context).repo, AppScope.of(context).sync.link)..addListener(_changed);
+    _c = FirmwareController(AppScope.of(context).repo)..addListener(_changed);
     _load();
   }
 
@@ -47,7 +46,6 @@ class _FirmwareScreenState extends State<FirmwareScreen> {
       _stored = stored;
       _loaded = true;
     });
-    if (_c!.link.inReach && !_c!.busy) unawaited(_c!.run()); // no need to ask
   }
 
   void _changed() => setState(() {});
@@ -202,7 +200,7 @@ class _FirmwareScreenState extends State<FirmwareScreen> {
       case FirmwarePhase.installed:
         return line(Icons.check_circle_rounded,
             'Installed. The logger is restarting and testing the new firmware. Give it a minute, '
-            'hold BOOT for 2 seconds again, and check that it kept it.',
+            'put it back in Transfer mode, and check again to see that it kept it.',
             colour: cs.primary);
       case FirmwarePhase.failed:
         return line(Icons.error_outline_rounded, c.error ?? 'Something went wrong', colour: cs.error);

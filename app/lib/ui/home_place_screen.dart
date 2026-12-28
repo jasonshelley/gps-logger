@@ -7,7 +7,6 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../data/repository.dart';
 import '../main.dart';
-import 'logger_strip.dart';
 
 const _mapStyle = 'https://tiles.openfreemap.org/styles/liberty';
 
@@ -43,20 +42,7 @@ class _HomePlaceScreenState extends State<HomePlaceScreen> {
     super.didChangeDependencies();
     if (_loaded) return;
     _repo = AppScope.of(context).repo;
-    _repo.addListener(_checkPending);
     _load();
-  }
-
-  /// A sync can take the change to the logger while this is open.
-  Future<void> _checkPending() async {
-    final pending = (await _repo.homePending()) != null;
-    if (mounted && pending != _pending) setState(() => _pending = pending);
-  }
-
-  @override
-  void dispose() {
-    _repo.removeListener(_checkPending);
-    super.dispose();
   }
 
   Future<void> _load() async {
@@ -85,7 +71,7 @@ class _HomePlaceScreenState extends State<HomePlaceScreen> {
     await _load();
     if (mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Home saved. ${whenSent(AppScope.of(context).sync)}')));
+          .showSnackBar(const SnackBar(content: Text('Home saved. The logger gets it at the next sync.')));
     }
   }
 

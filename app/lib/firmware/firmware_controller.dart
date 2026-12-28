@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:universal_ble/universal_ble.dart';
 
-import '../ble/logger_link.dart';
+import '../ble/ble_link.dart';
 import '../ble/protocol.dart';
 import '../data/repository.dart';
 import '../sync/logger_session.dart';
@@ -28,10 +28,9 @@ enum FirmwarePhase {
 /// Reads the logger's firmware and installs a new one over Bluetooth
 /// (docs/ble-protocol.md, "Firmware updates").
 class FirmwareController extends ChangeNotifier {
-  FirmwareController(this.repo, this.link);
+  FirmwareController(this.repo);
 
   final Repository repo;
-  final LoggerLink link;
 
   FirmwarePhase phase = FirmwarePhase.idle;
   String? error;
@@ -45,9 +44,10 @@ class FirmwareController extends ChangeNotifier {
   FirmwareImage? installing;
   DateTime? _started;
 
+  BleLoggerTransport? _transport;
+  LoggerSession? _session;
   bool _running = false;
   bool _cancelled = false;
-  bool _refused = false;
 
   bool get busy => _running;
 
@@ -60,7 +60,6 @@ class FirmwareController extends ChangeNotifier {
   }
 
   void _set(FirmwarePhase p, {String? err}) {
-    if (_disposed) return;
     debugPrint('[firmware] ${p.name}${err != null ? ': $err' : ''}');
     phase = p;
     error = err;
@@ -86,28 +85,29 @@ class FirmwareController extends ChangeNotifier {
         return;
       }
       _set(FirmwarePhase.scanning);
-      await link.run((session) async {
-        if (!_cancelled) await runSession(session, install: install, allowOlder: allowOlder);
-      });
-      if (phase == FirmwarePhase.done || phase == FirmwarePhase.installed) link.worked();
-      // Something went wrong with the link, rather than the logger saying no.
-      if (phase == FirmwarePhase.failed && !_refused) await link.drop(again: false);
-    } on LoggerNotFound {
-      if (!_cancelled) _set(FirmwarePhase.notFound);
-    } on LookingStopped {
-      return;
+      final device = await LoggerScanner.findLogger();
+      if (_cancelled) return;
+      if (device == null) {
+        _set(FirmwarePhase.notFound);
+        return;
+      }
+      _set(FirmwarePhase.connecting);
+      _transport = await BleLoggerTransport.connect(device.deviceId);
+      if (_cancelled) return;
+      await runSession(LoggerSession(_transport!), install: install, allowOlder: allowOlder);
     } catch (e) {
       if (!_cancelled) _set(FirmwarePhase.failed, err: _friendly(e));
     } finally {
       _running = false;
-      if (!_disposed) notifyListeners();
+      await _close();
+      notifyListeners();
     }
   }
 
   /// Everything after connecting. Tests drive this with a fake logger.
   @visibleForTesting
   Future<void> runSession(LoggerSession session, {FirmwareImage? install, bool allowOlder = false}) async {
-    _refused = false;
+    _session = session;
     try {
       _set(FirmwarePhase.checking);
       await session.hello(await repo.phoneId());
@@ -139,32 +139,34 @@ class FirmwareController extends ChangeNotifier {
       });
       _set(FirmwarePhase.installed);
     } catch (e) {
-      _refused = e is TransferException && (e.loggerError != null || !e.retryable);
       if (!_cancelled) _set(FirmwarePhase.failed, err: _friendly(e));
     }
   }
 
-  /// Stops the search, or an update on its way: closing the link cancels it on the logger.
   Future<void> cancel() async {
     _cancelled = true;
-    if (phase == FirmwarePhase.scanning) link.stopLooking();
-    if (phase == FirmwarePhase.updating) await link.drop(again: false);
+    await _close();
     _set(FirmwarePhase.idle);
+  }
+
+  Future<void> _close() async {
+    _session?.dispose();
+    _session = null;
+    final t = _transport;
+    _transport = null;
+    await t?.close();
   }
 
   static String _friendly(Object e) {
     if (e is TransferException) return e.message;
-    if (e is ConnectFailed) return 'Couldn\'t connect to the logger. Try again.';
     final s = e.toString();
     return s.startsWith('Exception: ') ? s.substring(11) : s;
   }
 
-  bool _disposed = false;
-
   @override
   void dispose() {
-    if (_running) cancel();
-    _disposed = true;
+    _cancelled = true;
+    _close();
     super.dispose();
   }
 }

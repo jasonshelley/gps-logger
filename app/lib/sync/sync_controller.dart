@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:universal_ble/universal_ble.dart';
 
 import '../ble/ble_link.dart';
-import '../ble/logger_link.dart';
 import '../ble/protocol.dart';
 import '../data/repository.dart';
 import '../firmware/firmware.dart';
@@ -64,18 +62,10 @@ enum AnglersOutcome { none, read, sent, failed }
 /// Bluetooth, scan, connect, HELLO with this phone's id, the anglers, then
 /// piece after piece: download, check the CRC, save, and only then ACK, so
 /// the logger never counts something this phone hasn't stored.
-///
-/// It also syncs by itself: whenever [link] connects to a logger it found, and
-/// when something is changed here for the logger while one is in reach.
 class SyncController extends ChangeNotifier {
-  SyncController(this.repo, {LoggerLink? link}) : link = link ?? LoggerLink(const BleRadio()) {
-    this.link.onConnected = () => start(bringBack: false, auto: true);
-    this.link.addListener(_linkChanged);
-    repo.addListener(_sendPending);
-  }
+  SyncController(this.repo);
 
   final Repository repo;
-  final LoggerLink link;
 
   SyncPhase phase = SyncPhase.idle;
   String? deviceName;
@@ -126,9 +116,11 @@ class SyncController extends ChangeNotifier {
     ));
   }
 
+  BleLoggerTransport? _transport;
+  LoggerSession? _session;
   StreamSubscription<AvailabilityState>? _btSub;
   bool _cancelled = false;
-  bool _retryable = true; // whether what failed could work next time
+  bool _finishingPiece = false; // saved or saving, ACK not yet done
   bool _running = false;
 
   bool get busy => _running;
@@ -143,7 +135,6 @@ class SyncController extends ChangeNotifier {
   }
 
   void _set(SyncPhase p, {String? err}) {
-    if (_disposed) return;
     debugPrint('[sync] ${p.name}${err != null ? ': $err' : ''}');
     phase = p;
     error = err;
@@ -151,14 +142,13 @@ class SyncController extends ChangeNotifier {
   }
 
   /// Without [bringBack], runs what the last one did: "Try again".
-  /// [auto] is a sync nobody asked for: it never asks for anything either.
-  Future<void> start({bool? bringBack, bool auto = false}) async {
-    if (_running || _held || _disposed) return;
+  Future<void> start({bool? bringBack}) async {
+    if (_running) return;
     this.bringBack = bringBack ?? this.bringBack;
     archives = [];
     _running = true;
     _cancelled = false;
-    _retryable = true;
+    _finishingPiece = false;
     summary = SyncSummary();
     anglers = AnglersOutcome.none;
     anglersError = null;
@@ -169,76 +159,12 @@ class SyncController extends ChangeNotifier {
     deviceName = null;
     _transferStart = null;
     try {
-      if (!this.bringBack) _tried = await _pending();
-      await _run(auto);
-      if (phase == SyncPhase.done) link.worked();
-      if (phase == SyncPhase.failed) await link.drop(again: _retryable && !this.bringBack);
+      await _run();
     } finally {
       _running = false;
-      _ended?.complete();
-      _ended = null;
-      if (!_disposed) notifyListeners();
+      await _closeLink();
+      notifyListeners();
     }
-    unawaited(_sendPending());
-  }
-
-  bool _held = false;
-  Completer<void>? _ended;
-
-  /// Runs [change] with no sync going on: one under way is stopped first, and
-  /// none starts until it's finished. For Start fresh, which clears what a
-  /// sync would still be adding to.
-  Future<void> withoutSync(Future<void> Function() change) async {
-    _held = true;
-    try {
-      if (_running) {
-        final ended = _ended = Completer<void>();
-        await cancel();
-        await ended.future;
-      }
-      await change();
-    } finally {
-      _held = false;
-    }
-    unawaited(_sendPending());
-  }
-
-  /// The changes waiting for the logger when the last sync began.
-  String? _tried;
-
-  /// What's changed on this phone that the logger doesn't have yet, or null.
-  Future<String?> _pending() async {
-    final home = await repo.homePending();
-    final gps = await repo.gpsFeaturesPending();
-    final waiting = [
-      if (await repo.buttonsPending()) 'anglers ${jsonEncode([for (final p in await repo.buttons()) p.toJson()])}',
-      if (home != null) 'home ${jsonEncode(home.toJson())}',
-      if (await repo.loggerDemoPending() case final on?) 'demo $on',
-      if (gps != null) 'gps ${gps.flags}',
-      if (await repo.freshPending()) 'fresh ${await repo.freshSince()}',
-    ];
-    return waiting.isEmpty ? null : waiting.join('\n');
-  }
-
-  /// Sends a change to the logger straight away if one is in reach. One the
-  /// logger didn't take in the last sync waits for the next.
-  Future<void> _sendPending() async {
-    if (_running || _held || _disposed || !link.inReach) return;
-    final waiting = await _pending();
-    if (waiting == null || waiting == _tried || !link.inReach) return;
-    await start(bringBack: false, auto: true);
-  }
-
-  void _linkChanged() {
-    if (phase == SyncPhase.scanning && link.state == LinkState.connecting) {
-      deviceName = link.name;
-      _set(SyncPhase.connecting);
-    }
-  }
-
-  /// Puts away the result of the last sync.
-  void dismiss() {
-    if (!_running) _set(SyncPhase.idle);
   }
 
   /// Called from the permission rationale screen's button.
@@ -263,45 +189,38 @@ class SyncController extends ChangeNotifier {
     debugPrint('[sync] cancelled');
     _cancelled = true;
     if (_choice?.isCompleted == false) _choice!.complete(null);
-    // A piece on its way is still saved and acknowledged; the run stops after it.
-    if (phase == SyncPhase.scanning) link.stopLooking();
-    await _btSub?.cancel();
-    _btSub = null;
+    // A piece that is already saved still gets its ACK; the run stops
+    // straight after it and closes the link itself.
+    if (!_finishingPiece) await _teardown();
     if (phase != SyncPhase.done) _set(SyncPhase.idle);
   }
 
-  Future<void> _run(bool auto) async {
-    if (!auto && !await _ready()) return;
-    if (_cancelled) return;
-    _set(SyncPhase.scanning);
-    try {
-      await link.run((session) async {
-        if (_cancelled) return;
-        deviceName = link.name;
-        await runSession(session);
-      });
-    } on LoggerNotFound {
-      if (!_cancelled) _set(SyncPhase.notFound);
-    } on LookingStopped {
-      return;
-    } on ConnectFailed {
-      if (!_cancelled) _set(SyncPhase.failed, err: 'Couldn\'t connect to the logger. Keep the phone close to it.');
-    }
+  Future<void> _teardown() async {
+    await _btSub?.cancel();
+    _btSub = null;
+    await _closeLink();
   }
 
-  /// Permission and Bluetooth, asking for what's missing.
-  Future<bool> _ready() async {
+  Future<void> _closeLink() async {
+    _session?.dispose();
+    _session = null;
+    final t = _transport;
+    _transport = null;
+    await t?.close();
+  }
+
+  Future<void> _run() async {
     // 1. Permission.
     if (!await BlePermissions.granted()) {
       _set(SyncPhase.needsPermission);
-      return false;
+      return;
     }
 
     // 2. Bluetooth on?
     final state = await UniversalBle.getBluetoothAvailabilityState();
     if (state == AvailabilityState.unsupported) {
       _set(SyncPhase.bluetoothUnsupported);
-      return false;
+      return;
     }
     if (state != AvailabilityState.poweredOn) {
       _set(SyncPhase.bluetoothOff);
@@ -313,15 +232,45 @@ class SyncController extends ChangeNotifier {
           Future<void>.delayed(const Duration(milliseconds: 600), start);
         }
       });
-      return false;
+      return;
     }
-    return true;
+
+    // 3. Find the logger.
+    _set(SyncPhase.scanning);
+    final BleDevice? device;
+    try {
+      device = await LoggerScanner.findLogger();
+    } catch (e) {
+      _set(SyncPhase.failed, err: 'Bluetooth scan failed: $e');
+      return;
+    }
+    if (_cancelled) return;
+    if (device == null) {
+      _set(SyncPhase.notFound);
+      return;
+    }
+    deviceName = device.name ?? advertisedName;
+
+    // 4. Connect and say hello.
+    _set(SyncPhase.connecting);
+    try {
+      _transport = await BleLoggerTransport.connect(device.deviceId);
+      // cancel() during connect had no link to close yet.
+      if (_cancelled) return;
+      _session = LoggerSession(_transport!);
+    } catch (e) {
+      if (_cancelled) return;
+      _set(SyncPhase.failed, err: _friendly(e, 'Couldn\'t connect to the logger'));
+      return;
+    }
+    await runSession(_session!);
   }
 
   /// Everything after connecting, over [session]. Tests drive this with a
   /// fake logger.
   @visibleForTesting
   Future<void> runSession(LoggerSession session) async {
+    _session ??= session;
     // While Start fresh waits for the logger, what was logged before it was
     // chosen isn't kept (docs/ble-protocol.md, "Start fresh").
     final fresh = await repo.freshPending();
@@ -349,7 +298,6 @@ class SyncController extends ChangeNotifier {
       debugPrint('[sync] ${streams.map((s) => '${s.stream.name} ${s.unsynced}/${s.total}').join(', ')}');
     } catch (e) {
       if (_cancelled) return;
-      _retryable = e is! TransferException || e.retryable;
       _set(SyncPhase.failed, err: _friendly(e, 'Couldn\'t talk to the logger'));
       return;
     }
@@ -388,9 +336,14 @@ class SyncController extends ChangeNotifier {
           await _finishFresh(session, since);
           break;
         }
+        if (_cancelled) break;
+        // From here the piece is finished even if cancel() is called: saving
+        // it and then not acknowledging would only mean it comes again.
+        _finishingPiece = true;
         final r = await repo.importPiece(piece, since: since, until: until, archive: pick?.archive.name);
         current = describePiece(piece.stream, piece.day, r.days);
         await session.ack(piece);
+        _finishingPiece = false;
         crcRetries = 0;
         receivedBytes = before + piece.bytes.length;
         if (receivedBytes > totalBytes) totalBytes = receivedBytes;
@@ -407,6 +360,7 @@ class SyncController extends ChangeNotifier {
             '${r.newPoints} points, ${r.events} events, ${r.power} power, ${r.badRows} bad');
         notifyListeners();
       } catch (e, st) {
+        _finishingPiece = false;
         receivedBytes = before; // the piece comes again: don't count it twice
         debugPrint('[sync] piece error${_cancelled ? ' after cancel' : ''}: $e\n$st');
         if (_cancelled) break;
@@ -582,15 +536,10 @@ class SyncController extends ChangeNotifier {
     return '$fallback: $s';
   }
 
-  bool _disposed = false;
-
   @override
   void dispose() {
-    _disposed = true;
     _cancelled = true;
-    _btSub?.cancel();
-    repo.removeListener(_sendPending);
-    link.dispose();
+    _teardown();
     super.dispose();
   }
 }

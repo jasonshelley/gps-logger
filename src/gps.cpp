@@ -11,7 +11,6 @@ namespace gpsrx {
 static TinyGPSPlus s_gps;
 static uint32_t s_lastByteMs = 0;
 static bool s_anyByte = false;
-static uint32_t s_burstMs = 0;  // when this second's burst of lines began
 static GoodFix s_lastGood;
 static bool s_powered = false;
 
@@ -102,7 +101,6 @@ static void finishEpoch() {
 bool poll(uint32_t nowMs) {
   // Bounded so a flood of bytes can't starve the rest of the loop.
   for (int n = 0; n < 512 && Serial1.available() > 0; n++) {
-    if (nowMs - s_lastByteMs > 100) s_burstMs = nowMs;
     s_lastByteMs = nowMs;
     if (!s_anyByte) s_firstByteMs = nowMs;
     s_anyByte = true;
@@ -139,13 +137,6 @@ TinyGPSPlus& parser() { return s_gps; }
 double hdop() { return s_gps.hdop.isValid() ? s_gps.hdop.hdop() : 100.0; }
 
 bool commsOk(uint32_t nowMs) { return s_anyByte && nowMs - s_lastByteMs < GPS_COMMS_TIMEOUT_MS; }
-
-uint32_t quietForMs(uint32_t nowMs) {
-  if (!s_powered || !s_anyByte || s_configDue || s_config.busy() || Serial1.available() > 0) return 0;
-  if (nowMs - s_lastByteMs < 30) return 0;
-  int32_t left = (int32_t)(s_burstMs + 1000 - 40 - nowMs);
-  return left > 0 ? left : 0;
-}
 
 bool hasLock(uint32_t nowMs) {
   return s_lastGood.valid && s_lastGood.atMs != 0 && nowMs - s_lastGood.atMs < LOCK_TIMEOUT_MS &&

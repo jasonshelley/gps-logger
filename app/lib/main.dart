@@ -55,43 +55,14 @@ class AppScope extends InheritedWidget {
   bool updateShouldNotify(AppScope oldWidget) => services != oldWidget.services;
 }
 
-class CatchLogApp extends StatefulWidget {
+class CatchLogApp extends StatelessWidget {
   const CatchLogApp({super.key, required this.services});
   final AppServices services;
 
   @override
-  State<CatchLogApp> createState() => _CatchLogAppState();
-}
-
-/// Looks for the logger while the app is on screen, and only then.
-class _CatchLogAppState extends State<CatchLogApp> {
-  late final AppLifecycleListener _life;
-  SyncController get _sync => widget.services.sync;
-
-  @override
-  void initState() {
-    super.initState();
-    _life = AppLifecycleListener(
-      onResume: _sync.link.resume,
-      onPause: () {
-        // Nobody is there to pick a day, so don't hold the logger for it.
-        if (_sync.phase == SyncPhase.choosing) _sync.cancel();
-        _sync.link.pause();
-      },
-    );
-    _sync.link.resume();
-  }
-
-  @override
-  void dispose() {
-    _life.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     return AppScope(
-      services: widget.services,
+      services: services,
       child: MaterialApp(
         title: 'Catch Log',
         debugShowCheckedModeBanner: false,
