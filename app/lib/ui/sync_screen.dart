@@ -471,6 +471,10 @@ class _Done extends StatelessWidget {
         'The logger couldn\'t read $unread ${unread == 1 ? 'file' : 'files'} on its SD card, so something may be '
             'missing here. Turn the logger off and on, then sync again. If it keeps happening, check the card.',
       if (s.anythingNew && s.newPoints == 0) 'No new GPS points came with this sync.',
+      if (s.newPoints > 0 && s.tripIds.isEmpty)
+        s.newPoints == 1
+            ? 'The new GPS point was logged at home, so there\'s no new trip to show.'
+            : 'The ${s.newPoints} new GPS points were all logged at home, so there\'s no new trip to show.',
       if (sync.anglers == AnglersOutcome.sent) 'The logger has your new anglers.',
       if (sync.anglers == AnglersOutcome.failed)
         'The anglers didn\'t reach the logger (${sync.anglersError}). They\'re kept for the next sync.',

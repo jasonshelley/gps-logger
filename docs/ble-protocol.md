@@ -236,7 +236,7 @@ Switches for three of the GPS module's own features ([gps-module.md](gps-module.
 
 The one exception to the logger never deleting anything, for clearing out development or test data (the app's Settings, "Start fresh"). START_FRESH moves `/data` (every stream and every phone's upload log) and `/legacy` into a new folder `/archive/<UTC YYYYMMDD-HHMMSS>` (`/archive/boot<n>` before the clock is set), so nothing logged so far syncs or shows again, but it can still be read off the card on a PC. The trip starts again from zero; the anglers, home and demo setting stay. The sending phone's upload log starts again empty, so its next SYNC gets only what's logged from now on.
 
-The app sends it at the start of the next sync after the person chooses Start fresh, before STATUS, having already erased the phone. If the logger replies ERROR 1 (firmware from before this), the app stops the sync rather than pull the old data back, and keeps the request for the next one. ERROR 5 means the card couldn't be written; anything already moved stays moved.
+The app sends it at the start of the next sync after the person chooses Start fresh, before STATUS, having already erased the phone. If the logger replies ERROR 1 (firmware from before this), the app stops the sync rather than pull the old data back, and keeps the request for the next one. ERROR 5 means the card couldn't be written; anything already moved stays moved. A trip made after choosing Start fresh but before that sync goes into the archive too, so the app says to sync first.
 
 ## Version history
 

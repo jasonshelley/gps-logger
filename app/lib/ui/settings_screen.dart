@@ -8,6 +8,7 @@ import 'app_update_screen.dart';
 import 'batteries_screen.dart';
 import 'dev_screen.dart';
 import 'firmware_screen.dart';
+import 'format.dart';
 import 'home_place_screen.dart';
 import 'old_trips_screen.dart';
 import 'samples.dart';
@@ -30,12 +31,14 @@ class _SettingsState {
     required this.demo,
     required this.demoPending,
     required this.freshPending,
+    required this.atHome,
     required this.trips,
     required this.catches,
   });
   final bool demo;
   final bool demoPending;
   final bool freshPending;
+  final ({int count, DateTime newest})? atHome;
   final int trips;
   final int catches;
 }
@@ -61,6 +64,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       demo: await _repo.loggerDemo() || await _repo.hasSamples(),
       demoPending: await _repo.loggerDemoPending() != null,
       freshPending: await _repo.freshPending(),
+      atHome: await _repo.pointsAtHome(),
       trips: trips.length,
       catches: (await _repo.totals()).catches,
     );
@@ -128,11 +132,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _reload();
                 },
               ),
+              if (s.atHome case final h?)
+                ListTile(
+                  leading: const Icon(Icons.home_work_rounded),
+                  title: const Text('Logged at home'),
+                  subtitle: Text('${h.count} GPS ${h.count == 1 ? 'point' : 'points'}, not shown as a trip. '
+                      'The newest: ${Fmt.dayShort(h.newest)}, ${Fmt.time(h.newest)}'),
+                ),
               ListTile(
                 leading: Icon(Icons.restart_alt_rounded, color: Theme.of(context).colorScheme.error),
                 title: const Text('Start fresh'),
                 subtitle: Text(s.freshPending
-                    ? 'This phone is clear. The logger clears at the next sync.'
+                    ? 'This phone is clear. The logger clears at the next sync, so sync before your next trip.'
                     : 'Clear every trip from this phone and the logger'),
                 enabled: !_busy,
                 onTap: () => _startFresh(s),
@@ -188,7 +199,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _reload();
     if (mounted) await offerSync(context, 'This phone is clear',
         'The logger moves its old logs into an archive folder on its card at the next sync. Until then, '
-        'nothing old can come back: that sync clears the logger before it sends anything.');
+        'nothing old can come back: that sync clears the logger before it sends anything. Sync before your '
+        'next trip, or that trip goes into the archive too.');
   }
 
   void _showAbout() {

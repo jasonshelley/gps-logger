@@ -430,13 +430,25 @@ class Repository {
     final rows = await db.rawQuery(
         'SELECT t FROM points UNION ALL SELECT t FROM catches WHERE t IS NOT NULL ORDER BY t');
     // The logger's home geofence events, when it has a home (docs/metrics.md, "Trips").
-    final fence = <FenceEvent>[
+    final homeRows = <HomeRow>[
       for (final r in await db.query('events',
           columns: ['t', 'type', 'detail'],
-          where: "type IN ('home', 'trip_start', 'trip_end') AND t IS NOT NULL"))
-        if (FenceEvent.kindOf(r['type'] as String, r['detail'] as String) case final k?)
-          FenceEvent(r['t'] as int, k),
+          where: "type IN ('home', 'base', 'trip_start', 'trip_end') AND t IS NOT NULL",
+          orderBy: 't'))
+        (t: r['t'] as int, type: r['type'] as String, detail: r['detail'] as String),
     ];
+    final fence = <FenceEvent>[
+      for (final r in homeRows)
+        if (FenceEvent.kindOf(r.type, r.detail) case final k?) FenceEvent(r.t, k),
+    ];
+    if (fence.isNotEmpty) {
+      // Trips the logger's events leave out, from the points it logged.
+      final h = await home();
+      final logged = await db.query('points',
+          where: 'file_id IS NULL AND t >= ?', whereArgs: [homeRows.first.t], orderBy: 't');
+      fence.addAll(missedTrips([for (final r in logged) _pointFromRow(r)], homeRows,
+          fallback: h == null ? null : HomeCircle(h.lat, h.lon, h.radiusM.toDouble())));
+    }
     final windows = splitTripsWithFence([for (final r in rows) r['t'] as int], fence);
     final existing = {
       for (final r in await db.query('trips', columns: ['id', 'end_t'])) r['id'] as int: r['end_t'] as int
@@ -474,14 +486,32 @@ class Repository {
     return keep;
   }
 
-  /// Recomputes trips stored before the movement rule (schema version 3),
-  /// once. Cheap when there's nothing to do.
+  /// Points from the logger that are in no trip, because they were logged at
+  /// home, and when the newest was. Null if there are none.
+  Future<({int count, DateTime newest})?> pointsAtHome() async {
+    final r = (await db.rawQuery('SELECT COUNT(*) AS n, MAX(t) AS t FROM points WHERE file_id IS NULL AND NOT EXISTS '
+            '(SELECT 1 FROM trips WHERE points.t BETWEEN trips.id AND trips.end_t)'))
+        .single;
+    final n = r['n'] as int;
+    return n == 0 ? null : (count: n, newest: _utcMs(r['t'] as int));
+  }
+
+  static const _tripRulesKey = 'trip_rules';
+
+  /// Raise this when the way trips are split changes: the trips already on the
+  /// phone are worked out again at the next start. 2: missedTrips().
+  static const _tripRules = '2';
+
+  /// Recomputes the trips once after the rules change, and any stored before
+  /// the movement rule (schema version 3). Only the trips table changes, never
+  /// what was logged. Cheap when there's nothing to do.
   Future<void> upgradeTrips() async {
     final stale = Sqflite.firstIntValue(
             await db.rawQuery('SELECT COUNT(*) FROM trips WHERE water_s IS NULL')) ??
         0;
-    if (stale == 0) return;
+    if (stale == 0 && await _setting(_tripRulesKey) == _tripRules) return;
     await rebuildTrips();
+    await _setSetting(db, _tripRulesKey, _tripRules);
     _notify();
   }
 
@@ -859,17 +889,19 @@ class Repository {
 
   Future<List<TrackPoint>> _pointsBetween(int a, int b) async => [
         for (final r in await db.query('points', where: 't BETWEEN ? AND ?', whereArgs: [a, b], orderBy: 't'))
-          TrackPoint(
-            time: DateTime.fromMillisecondsSinceEpoch(r['t'] as int, isUtc: true),
-            lat: r['lat'] as double,
-            lon: r['lon'] as double,
-            altM: (r['alt'] as num?)?.toDouble(),
-            speedKmh: (r['speed'] as num?)?.toDouble(),
-            courseDeg: (r['course'] as num?)?.toDouble(),
-            hdop: (r['hdop'] as num?)?.toDouble(),
-            sats: r['sats'] as int?,
-          )
+          _pointFromRow(r)
       ];
+
+  static TrackPoint _pointFromRow(Map<String, Object?> r) => TrackPoint(
+      time: DateTime.fromMillisecondsSinceEpoch(r['t'] as int, isUtc: true),
+      lat: r['lat'] as double,
+      lon: r['lon'] as double,
+      altM: (r['alt'] as num?)?.toDouble(),
+      speedKmh: (r['speed'] as num?)?.toDouble(),
+      courseDeg: (r['course'] as num?)?.toDouble(),
+      hdop: (r['hdop'] as num?)?.toDouble(),
+      sats: r['sats'] as int?,
+    );
 
   Future<List<StoredCatch>> _catchesBetween(int a, int b) async => [
         for (final r in await db.query('catches', where: 't BETWEEN ? AND ?', whereArgs: [a, b], orderBy: 't'))
