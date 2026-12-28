@@ -62,6 +62,131 @@ class FenceEvent {
       };
 }
 
+/// Home, or where the logger spent the night: trips are the time away from it.
+class HomeCircle {
+  const HomeCircle(this.lat, this.lon, this.radiusM);
+  final double lat;
+  final double lon;
+  final double radiusM;
+
+  /// From a `home` event's detail ("lat lon radius_m"), or null.
+  static HomeCircle? fromHome(String detail) {
+    final v = [for (final s in detail.trim().split(RegExp(r'\s+'))) double.tryParse(s)];
+    return v.length >= 3 && v[0] != null && v[1] != null && v[2] != null ? HomeCircle(v[0]!, v[1]!, v[2]!) : null;
+  }
+}
+
+/// A row from the events stream that says where home or the base is, or when a
+/// trip started or ended: types `home`, `base`, `trip_start` and `trip_end`.
+typedef HomeRow = ({int t, String type, String detail});
+
+/// The logger's own rule (src/geofence.h): a trip starts this far past the
+/// circle for this many good fixes in a row, and ends after as many back inside.
+const double fenceMarginM = 100;
+const int fenceFixes = 30;
+const double fenceMaxHdop = 5;
+
+/// Poor fixes count too once they're this far past the circle: no GPS wander
+/// reaches that.
+const double fenceFarM = 500;
+
+/// Trips the logger made but has no `trip_start` for, found from the [points]
+/// themselves (sorted by time). Without this the app would take them for time
+/// at home and not show them. It happens when Start fresh archives the
+/// `trip_start` of a trip under way, or when the fixes were too poor for the
+/// logger to call it a trip.
+///
+/// Returns the missing start and end events, to go in with the logger's own.
+/// [fallback] is home when no `home` row says where it is.
+List<FenceEvent> missedTrips(List<TrackPoint> points, List<HomeRow> rows, {HomeCircle? fallback}) {
+  final evs = List.of(rows)..sort((a, b) => a.t.compareTo(b.t));
+  final out = <FenceEvent>[];
+  HomeCircle? home = fallback, circle = fallback;
+  var baseAway = false; // the circle is a base away from home
+  var homeOn = false; // trips go by the fence
+  var onTrip = false; // by the logger's events
+  var missed = false; // on a trip found here
+  int good = 0, far = 0, inside = 0;
+  int goodSince = 0, farSince = 0, insideSince = 0;
+  TrackPoint? last;
+  void restart() => good = far = inside = 0;
+  void apply(HomeRow e) {
+    switch (e.type) {
+      case 'home':
+        final h = HomeCircle.fromHome(e.detail);
+        home = h;
+        homeOn = h != null;
+        if (!baseAway) circle = h;
+        if (h == null) missed = false; // the event itself ends the trip
+      case 'base':
+        final v = e.detail.trim().split(RegExp(r'\s+'));
+        final lat = double.tryParse(v.first), lon = v.length > 1 ? double.tryParse(v[1]) : null;
+        baseAway = lat != null && lon != null;
+        circle = baseAway ? HomeCircle(lat!, lon!, home?.radiusM ?? 100) : home;
+      case 'trip_start':
+        homeOn = true;
+        onTrip = true;
+        missed = false; // the logger's trip carries it on
+      case 'trip_end':
+        homeOn = true;
+        onTrip = missed = false;
+        // It ended somewhere else, so the logger had a base there that this
+        // phone was never told about: don't guess until it says where it is.
+        final c = circle, p = last;
+        if (c != null && p != null && haversineM(c.lat, c.lon, p.lat, p.lon) > c.radiusM + 1000) circle = null;
+    }
+    restart();
+  }
+
+  var i = 0;
+  for (final p in points) {
+    while (i < evs.length && evs[i].t <= p.t) {
+      apply(evs[i++]);
+    }
+    last = p;
+    final c = circle;
+    if (!homeOn || onTrip || c == null) continue;
+    final d = haversineM(c.lat, c.lon, p.lat, p.lon);
+    final ok = (p.hdop ?? 0) <= fenceMaxHdop;
+    if (missed) {
+      if (d > c.radiusM) {
+        inside = 0;
+      } else if (ok) {
+        if (inside++ == 0) insideSince = p.t;
+        if (inside >= fenceFixes) {
+          out.add(FenceEvent(insideSince, FenceKind.tripEnd));
+          missed = false;
+          restart();
+        }
+      }
+      continue;
+    }
+    if (d > c.radiusM + fenceFarM) {
+      if (far++ == 0) farSince = p.t;
+    } else {
+      far = 0;
+    }
+    if (ok) {
+      if (d > c.radiusM + fenceMarginM) {
+        if (good++ == 0) goodSince = p.t;
+      } else {
+        good = 0;
+      }
+    }
+    if (good >= fenceFixes || far >= fenceFixes) {
+      final since = good >= fenceFixes && far >= fenceFixes
+          ? math.min(goodSince, farSince)
+          : good >= fenceFixes
+              ? goodSince
+              : farSince;
+      out.add(FenceEvent(since, FenceKind.tripStart));
+      missed = true;
+      restart();
+    }
+  }
+  return out;
+}
+
 /// Splits sorted record times into trips the same way as the logger's screen:
 ///  - while a home is set, a trip is the time between the logger's
 ///    trip_start and trip_end events (left the home geofence, got back), and

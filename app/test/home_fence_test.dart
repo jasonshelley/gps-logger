@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:catch_log/ble/protocol.dart';
+import 'package:catch_log/core/log_csv.dart';
 import 'package:catch_log/core/trips.dart';
 import 'package:catch_log/data/database.dart';
 import 'package:catch_log/data/repository.dart';
@@ -64,6 +65,56 @@ void main() {
       expect(FenceEvent.kindOf('home', 'none'), FenceKind.homeCleared);
       expect(FenceEvent.kindOf('trip_start', 'left home'), FenceKind.tripStart);
       expect(FenceEvent.kindOf('catch', ''), isNull);
+    });
+  });
+
+  group('trips with no trip_start', () {
+    // Home at 0,0 with a 100 m radius; a degree of latitude is 111.2 km.
+    var t = 0;
+    List<TrackPoint> at(double metres, int n, {double hdop = 1}) => [
+          for (var i = 0; i < n; i++)
+            TrackPoint(
+                time: DateTime.fromMillisecondsSinceEpoch((t += 1000), isUtc: true),
+                lat: metres / 111195,
+                lon: 0,
+                hdop: hdop),
+        ];
+    const home = (t: 0, type: 'home', detail: '0.000000 0.000000 100');
+    List<(int, FenceKind)> found(List<TrackPoint> p, List<HomeRow> rows, {HomeCircle? fallback}) =>
+        [for (final e in missedTrips(p, rows, fallback: fallback)) (e.t ~/ 1000, e.kind)];
+    setUp(() => t = 0);
+
+    test('found from the points, start and end', () {
+      final p = [...at(20, 60), ...at(3000, 100), ...at(20, 60)];
+      expect(found(p, [home]), [(61, FenceKind.tripStart), (161, FenceKind.tripEnd)]);
+    });
+    test('wander at home is still home, good fixes or poor', () {
+      expect(found([...at(190, 300), ...at(550, 300, hdop: 20), ...at(300, 29), ...at(20, 5)], [home]), isEmpty);
+    });
+    test('a drive with only poor fixes counts once it is well away', () {
+      expect(found([...at(20, 10), ...at(2000, 60, hdop: 12)], [home]), [(11, FenceKind.tripStart)]);
+    });
+    test('the logger\'s own trips are left alone', () {
+      final p = [...at(20, 60), ...at(3000, 100), ...at(20, 60)];
+      expect(found(p, [home, (t: 61000, type: 'trip_start', detail: ''), (t: 161000, type: 'trip_end', detail: '')]),
+          isEmpty);
+    });
+    test('no guessing with no home, or after a trip that ended at a base this phone was not told about', () {
+      expect(found(at(3000, 100), [(t: 0, type: 'home', detail: 'none')]), isEmpty);
+      t = 0;
+      final camp = at(90000, 300);
+      expect(found(camp, [home, (t: 1000, type: 'trip_start', detail: ''), (t: 100000, type: 'trip_end', detail: '')]),
+          isEmpty);
+    });
+    test('nights at a base away from home are not a trip', () {
+      const base = (t: 0, type: 'base', detail: '0.809369 0.000000 night 1'); // 90 km north
+      expect(found([...at(90000, 300), ...at(93000, 40)], [home, base]), [(301, FenceKind.tripStart)]);
+    });
+    test('home from the app when the events do not say where it is', () {
+      final p = [...at(20, 10), ...at(3000, 40)];
+      const end = (t: 1000, type: 'trip_end', detail: 'back home');
+      expect(found(p, [end]), isEmpty);
+      expect(found(p, [end], fallback: const HomeCircle(0, 0, 100)), [(11, FenceKind.tripStart)]);
     });
   });
 
