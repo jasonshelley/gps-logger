@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../ble/protocol.dart';
 import '../data/repository.dart';
 import '../main.dart';
+import 'logger_strip.dart';
 import 'theme.dart';
 
 /// Who is on each of the logger's catch buttons. The logger stores it and
@@ -37,7 +38,14 @@ class _AnglersScreenState extends State<AnglersScreen> {
     super.didChangeDependencies();
     if (_loaded) return;
     _repo = AppScope.of(context).repo;
+    _repo.addListener(_checkPending);
     _load();
+  }
+
+  /// A sync can take the change to the logger while this is open.
+  Future<void> _checkPending() async {
+    final pending = await _repo.buttonsPending();
+    if (mounted && pending != _pending) setState(() => _pending = pending);
   }
 
   Future<void> _load() async {
@@ -59,6 +67,7 @@ class _AnglersScreenState extends State<AnglersScreen> {
 
   @override
   void dispose() {
+    _repo.removeListener(_checkPending);
     for (final r in _rows) {
       r.name.dispose();
     }
@@ -90,12 +99,9 @@ class _AnglersScreenState extends State<AnglersScreen> {
     ];
     await _repo.setButtons(list);
     if (!mounted) return;
-    setState(() {
-      _pending = true;
-      _dirty = false;
-    });
+    setState(() => _dirty = false);
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Saved. It goes to the logger at the next sync.')));
+        .showSnackBar(SnackBar(content: Text('Saved. ${whenSent(AppScope.of(context).sync)}')));
   }
 
   void _changed() => setState(() => _dirty = true);

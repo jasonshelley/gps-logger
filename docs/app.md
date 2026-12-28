@@ -10,11 +10,12 @@ The code is in [`app/`](../app).
 
 ## Using it
 
-1. Put the logger's switch on **Transfer** (IO3 to GND). Its screen says "Waiting for phone".
-2. Open Catch Log and tap **Sync**. The first time, Android asks for **Nearby devices**. That permission is Bluetooth only: the scan is declared `neverForLocation`.
-3. The app finds the logger and brings across everything this phone doesn't have yet: GPS track, catches and other events, and battery readings ([data-format.md](data-format.md)). It comes in pieces of up to 64 KB. Each piece is checked (CRC-32), saved, and only then acknowledged, so the logger's upload log for this phone never runs ahead of what the phone has. A piece that fails or is interrupted comes again next time. Nothing on the logger is deleted, and the app never mentions files.
-4. Trips appear on the home screen. Tap one for the map, replay, catches and conditions.
-5. The **trip meter** at the top of the home screen counts catches, distance and time on the water since you last tapped **Reset**. It's the phone's own: the logger's screen has a separate trip, from power-on. The **All time** card below it never resets.
+1. Hold the logger's **BOOT** button for 2 seconds. Its screen says "Transfer".
+2. Open Catch Log. It looks for the logger quietly whenever it's on screen, connects and syncs by itself, and shows how it's going at the top of the home screen. The first time, tap **Sync**, so Android can ask for **Nearby devices**. That permission is Bluetooth only: the scan is declared `neverForLocation`.
+3. The sync brings across everything this phone doesn't have yet: GPS track, catches and other events, and battery readings ([data-format.md](data-format.md)). It comes in pieces of up to 64 KB. Each piece is checked (CRC-32), saved, and only then acknowledged, so the logger's upload log for this phone never runs ahead of what the phone has. A piece that fails or is interrupted comes again next time. Nothing on the logger is deleted, and the app never mentions files.
+4. Hold **BOOT** for 2 seconds again to start recording. The logger records nothing in Transfer mode, so the home screen says so for as long as it's there.
+5. Trips appear on the home screen. Tap one for the map, replay, catches and conditions.
+6. The **trip meter** at the top of the home screen counts catches, distance and time on the water since you last tapped **Reset**. It's the phone's own: the logger's screen has a separate trip, from power-on. The **All time** card below it never resets.
 
 **Anglers on the buttons** (Settings) says who is on each catch button, with a name. Whoever is on button 1 is purple and on button 2 light blue, everywhere in the app and on the logger; anyone after them picks one of the logger's six colours. The logger stores the list and writes each catch with the button, the person's permanent id and their name, so a button can change hands over the years without mixing anyone's catches up. Pick someone the logger already knows from the person button beside the name, so they keep their id. A change is saved on the phone and sent at the next sync (protocol `SET_PERSON`); until then the screen says it's waiting. If the logger refuses it (a bad name, two the same), the sync carries on and the change stays queued. Renaming someone renames all their catches. The logger has 2 buttons, so a third or fourth angler shows on its screen but can't log a catch yet.
 
@@ -87,7 +88,9 @@ The tests use the sample CSVs in `app/test/fixtures`. To regenerate those, run `
 
 `test/metrics_test.dart` reads the shared fixtures in `test-data/` and checks the app gives the same figures as `tools/metrics.py` and the logger: 0 m and 0 s for `stationary-desk.csv`, and 6667 m and 11 205 s for `moving-noisy.csv`. It also checks the trip meter with a reset part way through a trip. The figures match exactly. The logger reports whole metres, so distances are compared rounded to the metre.
 
-`test/layout_test.dart` renders the home screen, every sync screen state, the erase flow, the anglers screen, the trip stats, the catch cards and the replay banner at the S21's size (360 × 800 dp). It does this at font scales 1.0, 1.1 (the S21's setting), 1.3, 1.5 and 2.0, and fails on any overflow. The test font is wider than Roboto, so it's stricter than the phone. The trip screen as a whole isn't covered, because its map is a platform view.
+`test/logger_link_test.dart` runs the link against a pretend radio in fake time (connecting by itself, staying, letting go, not going back, retries, Bluetooth off and on), and whole automatic syncs against the fake logger.
+
+`test/layout_test.dart` renders the home screen, what it says about the logger, every sync screen state, the erase flow, the anglers screen, the trip stats, the catch cards and the replay banner at the S21's size (360 × 800 dp). It does this at font scales 1.0, 1.1 (the S21's setting), 1.3, 1.5 and 2.0, and fails on any overflow. The test font is wider than Roboto, so it's stricter than the phone. The trip screen as a whole isn't covered, because its map is a platform view.
 
 ### Build settings that differ from Flutter's template
 
@@ -113,6 +116,7 @@ app/lib/
     review_server.dart  serves the TV review to the app and the Wi-Fi
   ble/
     protocol.dart    UUIDs, opcodes, command encoding, event decoding
+    logger_link.dart the one shared link: looks, connects, stays, lets go
     ble_link.dart    scan and GATT transport (universal_ble)
   sync/
     logger_session.dart  the protocol state machine over any transport
@@ -133,13 +137,23 @@ Connecting asks for MTU 247 and high connection priority, which gives 239-byte c
 
 After the pieces, `Repository.afterImport` works out the people from `anglers` events, the catches from the events (`catch_events.dart`) and the trips. Catches keep their database ids from one sync to the next (photos hang off them), keyed by `event_key`: `boot:uptime_ms`, or the row for a migrated catch. A catch already stored by an older sync with the same time and angler is adopted rather than added twice.
 
+#### The link
+
+`LoggerLink` (`lib/ble/logger_link.dart`) is the app's one connection to the logger, shared by syncing and firmware updates.
+
+- While the app is on screen it scans in Android's balanced mode. A logger only advertises in Transfer mode, so seeing one means someone wants a sync: it connects, and `SyncController` syncs without asking for anything.
+- It stays connected. Anglers, home, Demo, GPS settings and Start fresh go to the logger as soon as they're changed. One the logger refuses waits for the next sync instead of being tried over and over.
+- One thing uses the link at a time; the next waits its turn.
+- The logger stays in Transfer mode, recording nothing, while a phone is connected and for 10 minutes after. So the link lets go after 2 minutes with nothing to do, or as soon as the app leaves the screen (a sync under way finishes first). It then doesn't connect by itself again until the logger has stopped advertising for 20 s, or 10 min 15 s have passed. Without that rule an open app would hold the logger there for good. Something the person starts still connects at once.
+- A failed connection or sync is tried again after 3 s and then 15 s, and then it rests the same way.
+
 `SyncController` runs the whole flow as a set of states, and each state has its own screen:
 
 | State | When |
 |---|---|
 | needs permission, permission blocked | Nearby devices isn't allowed yet, or Android won't ask again |
 | Bluetooth off | It carries on by itself once Bluetooth is on |
-| scanning, not found | Searches for 12 s, then shows tips if nothing turned up |
+| scanning, not found | After tapping Sync: searches for 12 s, then shows tips if nothing turned up |
 | connecting, checking | Connecting, then the anglers and STATUS |
 | transferring | Progress over everything to come, the piece being received, the speed and the time left |
 | done | What arrived, and "View trip" |

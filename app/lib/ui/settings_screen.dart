@@ -10,6 +10,7 @@ import 'dev_screen.dart';
 import 'firmware_screen.dart';
 import 'format.dart';
 import 'home_place_screen.dart';
+import 'logger_strip.dart';
 import 'old_trips_screen.dart';
 import 'samples.dart';
 import 'start_fresh.dart';
@@ -56,7 +57,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final services = AppScope.of(context);
     _repo = services.repo;
     _updater = services.updater;
-    _state ??= _load();
+    if (_state == null) {
+      _state = _load();
+      _repo.addListener(_reload); // a sync can finish while this is open
+    }
+  }
+
+  @override
+  void dispose() {
+    _repo.removeListener(_reload);
+    super.dispose();
   }
 
   Future<_SettingsState> _load() async {
@@ -198,9 +208,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _startFresh(_SettingsState s) async {
     if (!await confirmStartFresh(context, trips: s.trips, catches: s.catches)) return;
+    if (!mounted) return;
+    final pressed = DateTime.now();
+    final sync = AppScope.of(context).sync;
     setState(() => _busy = true);
     try {
-      await _repo.startFresh();
+      await sync.withoutSync(() => _repo.startFresh(now: pressed));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -245,7 +258,13 @@ Future<void> setDemo(Repository repo, bool on) async {
 }
 
 /// Says what changed and offers to sync now, for changes the logger gets at the next sync.
+/// With a logger in reach the change goes by itself, so there's nothing to ask.
 Future<void> offerSync(BuildContext context, String title, String body) async {
+  final controller = AppScope.of(context).sync;
+  if (controller.link.inReach) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$title. ${whenSent(controller)}')));
+    return;
+  }
   final sync = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
