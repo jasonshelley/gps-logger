@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../sync/logger_session.dart';
+import 'protocol.dart';
 
 /// A logger seen while looking: its address, name and signal strength.
 typedef FoundLogger = ({String id, String name, int rssi});
@@ -32,8 +33,8 @@ enum LinkState {
   connecting,
   connected,
 
-  /// Let go of a logger that is still in Transfer mode. Connecting again by
-  /// itself would only hold it there; [LoggerLink.run] still connects.
+  /// Let go of a logger that is still about. It connects by itself again after a
+  /// while; [LoggerLink.run] connects straight away.
   resting,
 }
 
@@ -60,10 +61,13 @@ class ConnectFailed implements Exception {
 /// sees one, calls [onConnected] (which syncs), and stays connected for
 /// whatever comes next. One thing uses the link at a time: see [run].
 ///
-/// The logger records nothing in Transfer mode, and stays in it for as long as
-/// a phone is connected and 10 minutes after. So the link lets go once it has
-/// been idle for [idleAfter], or when the app leaves the screen, and doesn't
-/// connect by itself again until the logger has been out of Transfer mode.
+/// It lets go once it has been idle for [idleAfter], or when the app leaves the
+/// screen: a connection costs the logger battery and keeps other phones out. It
+/// looks in again every [lookInEvery], and each time the app comes back.
+///
+/// Older firmware has to be put in Transfer mode, records nothing there, and
+/// stays in it for as long as a phone is connected and 10 minutes after. So the
+/// link doesn't connect to that by itself again until it has been out of it.
 class LoggerLink extends ChangeNotifier {
   LoggerLink(this.radio);
 
@@ -78,12 +82,30 @@ class LoggerLink extends ChangeNotifier {
   /// Connected with nothing to do for this long: let go.
   static const idleAfter = Duration(minutes: 2);
 
-  /// No advert for this long while looking: the logger isn't in Transfer mode (or is out of reach).
-  static const goneAfter = Duration(seconds: 20);
+  /// No advert for this long while looking: the logger is out of reach (or left Transfer mode).
+  Duration get goneAfter => Duration(seconds: records == true ? 60 : 20);
 
-  /// The logger leaves Transfer mode by itself 10 minutes after the phone
-  /// goes (TRANSFER_IDLE_MS), so an advert later than this is a new visit.
-  static const restFor = Duration(minutes: 10, seconds: 15);
+  /// How often to sync with a logger that stays near while the app is open.
+  static const lookInEvery = Duration(minutes: 10);
+
+  /// Older firmware leaves Transfer mode by itself 10 minutes after the phone
+  /// goes, so an advert later than this is a new visit.
+  static const transferVisit = Duration(minutes: 10, seconds: 15);
+
+  Duration get restFor => records == true ? lookInEvery : transferVisit;
+
+  /// New firmware tests itself for a minute after an update, so look in after that.
+  static const restartTime = Duration(seconds: 70);
+
+  /// The logger goes on recording while a phone is connected (protocol v6), so
+  /// it can always be found. Null until this phone has met one.
+  bool? get records => _records;
+  bool? _records;
+  set records(bool? v) {
+    if (_records == v || _disposed) return;
+    _records = v;
+    notifyListeners();
+  }
 
   /// Waits before connecting by itself again after something went wrong.
   static const retryAfter = [Duration(seconds: 3), Duration(seconds: 15)];
@@ -117,7 +139,7 @@ class LoggerLink extends ChangeNotifier {
   int _failures = 0;
   bool _disposed = false;
 
-  /// A logger is in Transfer mode near enough to use right now.
+  /// A logger is near enough to use right now.
   bool get inReach => connected || _inReach;
 
   void _set(LinkState s) {
@@ -132,6 +154,7 @@ class LoggerLink extends ChangeNotifier {
   /// The app is on screen: look for the logger.
   void resume() {
     _onScreen = true;
+    if (records == true) _restedFrom = null;
     _changes ??= radio.changes.listen((_) => unawaited(_look()));
     unawaited(_look());
   }
@@ -268,7 +291,7 @@ class LoggerLink extends ChangeNotifier {
   /// Runs [op] on the link once nothing else is using it, connecting first if
   /// needed. Throws [LoggerNotFound], [ConnectFailed] or [LookingStopped] if
   /// there's no logger to run it on.
-  Future<T> run<T>(Future<T> Function(LoggerSession session) op, {Duration timeout = const Duration(seconds: 12)}) async {
+  Future<T> run<T>(Future<T> Function(LoggerSession session) op, {Duration timeout = const Duration(seconds: 20)}) async {
     final before = _last;
     final mine = Completer<void>();
     _last = mine.future;
@@ -277,7 +300,11 @@ class LoggerLink extends ChangeNotifier {
     try {
       await before;
       final s = _session ?? await _open(timeout);
-      return await op(s);
+      try {
+        return await op(s);
+      } finally {
+        if (s.version > 0) records = s.version >= recordsWhileConnectedVersion;
+      }
     } finally {
       _users--;
       mine.complete();
@@ -326,6 +353,16 @@ class LoggerLink extends ChangeNotifier {
     } else {
       unawaited(_look());
     }
+  }
+
+  /// The logger is restarting into new firmware: let go, and look in once it has tested itself.
+  Future<void> restarting() async {
+    await _close();
+    _failures = 0;
+    _rest(false);
+    _setInReach(false);
+    _again(restartTime);
+    unawaited(_look());
   }
 
   void _failed() {
@@ -379,7 +416,7 @@ class LoggerLink extends ChangeNotifier {
     if (t != null) await radio.close(t);
   }
 
-  /// The link went down by itself: out of reach, or the logger left Transfer mode.
+  /// The link went down by itself: out of reach, or the logger was switched off.
   void _dropped(LoggerTransport t) {
     if (_transport != t || _disposed) return;
     debugPrint('[link] the logger disconnected');

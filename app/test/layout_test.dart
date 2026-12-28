@@ -207,8 +207,14 @@ void main() {
           ..tripIds.addAll([1, 2]));
       await show(SyncPhase.done);
       expect(find.text('Synced: 2 trips, 4 new catches'), findsOneWidget);
-      // Nobody should think it's recording while the phone holds it.
+      // Older firmware: nobody should think it's recording while the phone holds it.
+      sync.link.records = false;
+      await show(SyncPhase.done);
       expect(find.textContaining('isn\'t recording'), findsOneWidget);
+      sync.link.records = true;
+      await show(SyncPhase.done);
+      expect(find.text('The logger is still recording.'), findsOneWidget);
+      expect(find.textContaining('BOOT'), findsNothing);
       await show(SyncPhase.failed);
       expect(find.text('The sync didn\'t finish'), findsOneWidget);
       await tester.runAsync(() => repo.db.close());

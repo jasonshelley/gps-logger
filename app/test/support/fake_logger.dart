@@ -18,9 +18,15 @@ const trackHeader =
 const eventsHeader = 'time_utc,boot,uptime_ms,type,button,person_id,name,lat,lon,fix_age_s,detail,check\n';
 const powerHeader = 'time_utc,boot,uptime_ms,battery_mv,source,mode,backlight_pct,check\n';
 
-/// A pretend logger implementing docs/ble-protocol.md (version 5), for tests.
+/// A pretend logger implementing docs/ble-protocol.md for tests: version 5, or 6 for one that
+/// goes on [recording] while the phone is connected.
 class FakeLogger implements LoggerTransport {
   FakeLogger({this.chunk = 239, this.version = protocolVersion, this.maxPiece = 64 * 1024, this.boot = 42});
+
+  /// Version 6: what's logged meanwhile, run after each command. As on the real
+  /// one, a sync only covers what was there when it began.
+  void Function(FakeLogger)? recording;
+  Map<SegKey, int>? _listed;
 
   final int chunk;
   final int version;
@@ -178,6 +184,8 @@ class FakeLogger implements LoggerTransport {
     if (_disconnected.isCompleted) throw StateError('not connected');
     final op = data[0];
     sent.add(op);
+    if (op == Cmd.hello || op == Cmd.status) _listed = null;
+    scheduleMicrotask(() => recording?.call(this));
     if (version < 5 && op != Cmd.hello) return _error(1, 'Unknown command');
     switch (op) {
       case Cmd.hello:
@@ -208,8 +216,9 @@ class FakeLogger implements LoggerTransport {
         _emit([Evt.statusEnd]);
       case Cmd.sync:
         if (_phone == null) return _error(12, 'Send HELLO with a phone id first');
+        final listed = _listed ??= {for (final k in _order()) k: _segs[k]!.length};
         for (final k in _order()) {
-          final seg = _segs[k]!;
+          final seg = version < 6 ? _segs[k]! : _segs[k]!.sublist(0, listed[k] ?? 0);
           final from = _log[k] ?? 0;
           if (from >= seg.length) continue;
           var len = seg.length - from;
@@ -245,6 +254,7 @@ class FakeLogger implements LoggerTransport {
           _haveLast = true;
           return;
         }
+        _listed = null;
         _emit([Evt.syncDone, ?unread]);
       case Cmd.ack:
         if (data.length < 14) return _error(9, 'short');

@@ -7,12 +7,16 @@ import '../sync/logger_session.dart';
 import 'logger_link.dart';
 import 'protocol.dart';
 
-/// The phone's Bluetooth, for [LoggerLink]. The logger only advertises in Transfer mode.
+/// The phone's Bluetooth, for [LoggerLink].
 class BleRadio implements LoggerRadio {
   const BleRadio();
 
   /// Android quietly downgrades a scan that has run for 30 minutes, so start a new one before that.
   static const _renewScan = Duration(minutes: 20);
+
+  /// The logger advertises once a second to save its battery. Listen closely at
+  /// first, so opening the app finds it at once, then ease off for the phone's battery.
+  static const _closely = Duration(seconds: 30);
 
   @override
   Future<bool> ready() async {
@@ -30,10 +34,10 @@ class BleRadio implements LoggerRadio {
   @override
   Stream<FoundLogger> adverts() {
     StreamSubscription<BleDevice>? sub;
-    Timer? renew;
-    Future<void> scan() => UniversalBle.startScan(
+    Timer? renew, ease;
+    Future<void> scan(AndroidScanMode mode) => UniversalBle.startScan(
           scanFilter: ScanFilter(withServices: [serviceUuid]),
-          platformConfig: PlatformConfig(android: AndroidOptions(scanMode: AndroidScanMode.balanced)),
+          platformConfig: PlatformConfig(android: AndroidOptions(scanMode: mode)),
         );
     Future<void> stop() async {
       try {
@@ -49,17 +53,20 @@ class BleRadio implements LoggerRadio {
           if (!advertisesService && d.name != advertisedName) return;
           if (!out.isClosed) out.add((id: d.deviceId, name: d.name ?? advertisedName, rssi: d.rssi ?? -999));
         });
-        renew = Timer.periodic(_renewScan, (_) async {
+        Future<void> again() async {
           await stop();
           if (out.isClosed || !out.hasListener) return;
           try {
-            await scan();
+            await scan(AndroidScanMode.balanced);
           } catch (e) {
             if (!out.isClosed) out.addError(e);
           }
-        });
+        }
+
+        ease = Timer(_closely, again);
+        renew = Timer.periodic(_renewScan, (_) => again());
         try {
-          await scan();
+          await scan(AndroidScanMode.lowLatency);
           // Cancelled while the scan was starting.
           if (!out.hasListener) await stop();
         } catch (e) {
@@ -67,6 +74,7 @@ class BleRadio implements LoggerRadio {
         }
       },
       onCancel: () async {
+        ease?.cancel();
         renew?.cancel();
         await sub?.cancel();
         await stop();

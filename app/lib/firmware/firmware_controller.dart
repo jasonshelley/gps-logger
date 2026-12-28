@@ -51,6 +51,8 @@ class FirmwareController extends ChangeNotifier {
 
   bool get busy => _running;
 
+  Timer? _recheck; // sees whether the logger kept an update
+
   /// Bytes per second during the update.
   double? get speed {
     final s = _started;
@@ -70,7 +72,8 @@ class FirmwareController extends ChangeNotifier {
   /// Connects, reads the logger's firmware, and installs [install] if given.
   /// [allowOlder] lets the logger take a build no newer than its own.
   Future<void> run({FirmwareImage? install, bool allowOlder = false}) async {
-    if (_running) return;
+    if (_running || _disposed) return;
+    _recheck?.cancel();
     _running = true;
     _cancelled = false;
     try {
@@ -89,7 +92,13 @@ class FirmwareController extends ChangeNotifier {
       await link.run((session) async {
         if (!_cancelled) await runSession(session, install: install, allowOlder: allowOlder);
       });
-      if (phase == FirmwarePhase.done || phase == FirmwarePhase.installed) link.worked();
+      if (phase == FirmwarePhase.done) link.worked();
+      if (phase == FirmwarePhase.installed) {
+        await link.restarting();
+        _recheck = Timer(LoggerLink.restartTime + const Duration(seconds: 5), () {
+          if (phase == FirmwarePhase.installed) unawaited(run());
+        });
+      }
       // Something went wrong with the link, rather than the logger saying no.
       if (phase == FirmwarePhase.failed && !_refused) await link.drop(again: false);
     } on LoggerNotFound {
@@ -163,6 +172,7 @@ class FirmwareController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _recheck?.cancel();
     if (_running) cancel();
     _disposed = true;
     super.dispose();

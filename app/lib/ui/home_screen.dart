@@ -213,7 +213,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       icon: Icons.phishing_rounded,
                       title: 'No trips yet',
                       body:
-                          'Hold the logger\'s BOOT button for 2 seconds, then sync. '
+                          '${AppScope.of(context).sync.link.records == false ? '$findOld ' : 'Switch the logger on and keep the phone near it. '}'
                           'Each trip shows up here, mapped, with every catch.',
                       actions: [
                         FilledButton.icon(

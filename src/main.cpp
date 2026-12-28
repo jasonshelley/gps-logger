@@ -2,6 +2,7 @@
 // Requirements: docs/requirements.md. Pins and constants: include/config.h.
 
 #include <Arduino.h>
+#include <esp_task_wdt.h>
 
 #include "anglers.h"
 #include "battery.h"
@@ -209,9 +210,18 @@ static void record(uint32_t now) {
 
 // During the slow jobs a phone can ask for (storage::setMeanwhile): keep recording.
 static void meanwhile() {
+  feedLoopWDT();
   uint32_t now = millis();
   for (Button* b : s_catchButtons) b->update(now);
   record(now);
+}
+
+// If the program ever freezes, it starts again by itself: in a closed box there's
+// no reset button. On trial, that counts as a failed start (ota.h).
+static void startWatchdog() {
+  esp_task_wdt_config_t c = {.timeout_ms = WATCHDOG_MS, .idle_core_mask = 0, .trigger_panic = true};
+  esp_task_wdt_reconfigure(&c);
+  enableLoopWDT();
 }
 
 void setup() {
@@ -220,6 +230,7 @@ void setup() {
   power::checkWake();
   // New firmware from an update counts its starts here, before anything that could crash.
   ota::bootCheck();
+  startWatchdog();
   setCpuFrequencyMhz(CPU_FREQ_MHZ);  // before anything sets up clocks or baud rates
   // Starting the USB console never waits for a computer to connect.
   console::begin();
@@ -317,8 +328,9 @@ void loop() {
     ui::anglersChanged();
   }
   if (bletx::restartDue(now)) {
-    Serial.println("[ota] restarting into the new firmware");
-    ui::showNotice("Firmware updated", "Restarting");
+    Serial.println("[main] restarting");
+    ui::showNotice(bletx::fwStatus().phase == bletx::FwStatus::Installed ? "Firmware updated" : "Restarting",
+                   "Back in a moment");
     lv_refr_now(nullptr);
     statusled::off();
     bletx::stop();

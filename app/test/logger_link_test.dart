@@ -171,6 +171,49 @@ void main() {
           expect((ran, r.connects, syncs.length), (true, 2, 1));
         }));
 
+    test('a logger that records all the time: syncs each time the app comes back', () => run((a, r, l, syncs) {
+          l.records = true;
+          l.resume();
+          a.elapse(const Duration(seconds: 2));
+          l.pause();
+          a.elapse(const Duration(minutes: 1));
+          expect((l.connected, r.scanning), (false, false));
+          l.resume();
+          a.elapse(const Duration(seconds: 2));
+          expect(syncs, hasLength(2));
+        }));
+
+    test('a logger that records all the time: looks in now and then while the app is open', () => run((a, r, l, syncs) {
+          l.records = true;
+          l.resume();
+          a.elapse(const Duration(minutes: 3));
+          expect((l.connected, l.inReach), (false, true), reason: 'it still lets go to save the battery');
+          a.elapse(const Duration(hours: 1));
+          expect(syncs.length, inInclusiveRange(5, 7));
+        }));
+
+    test('a logger that records all the time: walking off and coming back syncs', () => run((a, r, l, syncs) {
+          l.records = true;
+          l.resume();
+          a.elapse(const Duration(seconds: 5));
+          r.leaveTransfer(); // out of reach
+          a.elapse(const Duration(minutes: 2));
+          expect((l.inReach, l.state), (false, LinkState.looking));
+          r.transfer = true;
+          a.elapse(const Duration(seconds: 2));
+          expect(syncs, hasLength(2));
+        }));
+
+    test('after a firmware update it leaves the logger alone to test itself, then looks in', () => run((a, r, l, syncs) {
+          l.resume();
+          a.elapse(const Duration(seconds: 2));
+          l.restarting();
+          a.elapse(const Duration(seconds: 65));
+          expect((l.connected, r.connects), (false, 1));
+          a.elapse(const Duration(seconds: 10));
+          expect((l.connected, syncs.length), (true, 2));
+        }));
+
     test('one thing at a time', () => run((a, r, l, syncs) {
           l.resume();
           a.elapse(const Duration(seconds: 2));
@@ -196,7 +239,7 @@ void main() {
           l.run((_) async {}).then((_) {}, onError: (Object e) {
             error = e;
           });
-          a.elapse(const Duration(seconds: 13));
+          a.elapse(const Duration(seconds: 21));
           expect(error, isA<LoggerNotFound>());
           expect((l.state, l.inUse), (LinkState.looking, false));
         }));
@@ -307,6 +350,65 @@ void main() {
       await settled();
       expect(await points(), 0);
       expect(await repo.freshPending(), isFalse);
+    });
+
+    test('syncing in the middle of a trip, again and again, gives what one sync gives', () async {
+      String row(int i) => '2026-11-30T02:${(i ~/ 60).toString().padLeft(2, '0')}:${(i % 60).toString().padLeft(2, '0')}Z,'
+          '${(-37.73 - i * 0.0001).toStringAsFixed(6)},148.900000,3.0,9.0,180.0,1.0,8,10,1,3';
+      var logged = 0;
+      final r = FakeRadio(make: () {
+        final l = FakeLogger(version: 6)
+          ..segments.addAll(card.segments)
+          ..acked.addAll(card.acked)
+          ..supportsGps = false;
+        l.recording = (l) {
+          if (logged < 900) l.addRows(LogStream.track, 20261130, [row(logged++)]);
+        };
+        visits.add(l);
+        return l;
+      });
+      sync.dispose();
+      sync = SyncController(repo, link: LoggerLink(r))..gpsPollEvery = Duration.zero;
+      sync.link.resume();
+      await settled();
+      expect(sync.link.records, isTrue);
+      for (var i = 0; i < 6; i++) {
+        await sync.start(auto: true);
+      }
+      visits.single.recording = null;
+      await sync.start(auto: true);
+      expect(await points(), 300 + logged);
+      final trips = await repo.db.rawQuery('SELECT * FROM trips ORDER BY id');
+      await repo.rebuildTrips();
+      final whole = await repo.db.rawQuery('SELECT * FROM trips ORDER BY id');
+      expect(trips.length, whole.length);
+      expect([for (final t in trips) (t['id'], t['end_t'])], [for (final t in whole) (t['id'], t['end_t'])]);
+      expect(await repo.loggerRecords(), isTrue, reason: 'remembered for next time');
+    });
+
+    test('Start fresh from a logger that never stops recording', () async {
+      var n = 0;
+      final r = FakeRadio(make: () {
+        final l = FakeLogger(version: 6)
+          ..segments.addAll(card.segments)
+          ..supportsGps = false;
+        l.recording = (l) {
+          final t = DateTime.now().toUtc().add(const Duration(seconds: 2)).toIso8601String().substring(0, 19);
+          l.addRows(LogStream.track, 20261230, ['${t}Z,-37.8,148.9,3.0,9.0,180.0,1.0,8,10,1,3']);
+          n++;
+        };
+        visits.add(l);
+        return l;
+      });
+      await repo.startFresh();
+      sync.dispose();
+      sync = SyncController(repo, link: LoggerLink(r))..gpsPollEvery = Duration.zero;
+      sync.link.resume();
+      await settled();
+      expect(visits.single.archived, isNotNull);
+      expect(await repo.freshPending(), isFalse);
+      expect(n, lessThan(40), reason: 'one pass is enough');
+      expect(visits.single.segments, isNotEmpty, reason: 'what came after stays');
     });
 
     test('a link lost part way connects again and finishes', () async {

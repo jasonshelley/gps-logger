@@ -666,6 +666,12 @@ class Repository {
     }
   }
 
+  /// Whether the logger this phone last met records while a phone is connected
+  /// (LoggerLink.records), or null if it hasn't met one.
+  Future<bool?> loggerRecords() async => switch (await _setting(_loggerRecordsKey)) { null => null, final v => v == '1' };
+  Future<void> setLoggerRecords(bool v) => _setSetting(db, _loggerRecordsKey, v ? '1' : '0');
+  static const _loggerRecordsKey = 'logger_records';
+
   // --- Home geofence (docs/metrics.md, "Trips") ----------------------------
   //
   // The phone owns the home; the logger gets it at the next sync and works out

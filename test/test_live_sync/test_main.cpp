@@ -623,6 +623,26 @@ static void test_a_silent_phone_is_let_go() {
   finish();
 }
 
+// Once in a closed box, a restart is the only way back.
+static void test_a_stuck_radio_restarts_the_logger() {
+  begin(7);
+  phone.connect();
+  run(BLE_STUCK_MS + 10000);  // a long visit isn't being stuck
+  drop();
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->on = false;
+  adv->stuck = true;
+  run(BLE_STUCK_MS - 10000);
+  TEST_ASSERT_FALSE(bletx::restartDue(s_ms));
+  run(20000);
+  TEST_ASSERT_TRUE(bletx::restartDue(s_ms));
+  bletx::s_restartAt = 0;
+  adv->stuck = false;
+  run(6000);
+  TEST_ASSERT_TRUE(adv->isAdvertising());
+  finish();
+}
+
 static void test_advertising_comes_back_by_itself() {
   begin(6);
   NimBLEDevice::getAdvertising()->on = false;
@@ -640,6 +660,7 @@ int main(int argc, char**) {
   RUN_TEST(test_start_fresh_while_recording);
   RUN_TEST(test_a_silent_phone_is_let_go);
   RUN_TEST(test_advertising_comes_back_by_itself);
+  RUN_TEST(test_a_stuck_radio_restarts_the_logger);
   RUN_TEST(test_anything_at_any_time);
   return UNITY_END();
 }

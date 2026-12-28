@@ -14,6 +14,11 @@ const String advertisedName = 'GPS Logger';
 /// their firmware needs updating.
 const int protocolVersion = 5;
 
+/// From this version the logger can always be found, and goes on recording while
+/// a phone is connected. Before it, the logger had to be put in Transfer mode,
+/// where it records nothing.
+const int recordsWhileConnectedVersion = 6;
+
 /// The data streams, by their number on the wire.
 enum LogStream {
   track(0),

@@ -60,7 +60,7 @@ typedef ArchivePick = ({ArchiveEvent archive, DateTime from, DateTime until});
 /// What happened to the anglers in this sync.
 enum AnglersOutcome { none, read, sent, failed }
 
-/// Runs one sync (docs/ble-protocol.md, protocol v5): permission,
+/// Runs one sync (docs/ble-protocol.md): permission,
 /// Bluetooth, scan, connect, HELLO with this phone's id, the anglers, then
 /// piece after piece: download, check the CRC, save, and only then ACK, so
 /// the logger never counts something this phone hasn't stored.
@@ -72,6 +72,7 @@ class SyncController extends ChangeNotifier {
     this.link.onConnected = () => start(bringBack: false, auto: true);
     this.link.addListener(_linkChanged);
     repo.addListener(_sendPending);
+    unawaited(_loadRecords());
   }
 
   final Repository repo;
@@ -229,7 +230,22 @@ class SyncController extends ChangeNotifier {
     await start(bringBack: false, auto: true);
   }
 
+  Future<void> _loadRecords() async {
+    try {
+      final v = _savedRecords = await repo.loggerRecords();
+      link.records ??= v;
+    } catch (e) {
+      debugPrint('[sync] $e'); // the app is closing
+    }
+  }
+
+  bool? _savedRecords;
+
   void _linkChanged() {
+    if (link.records case final r? when r != _savedRecords) {
+      _savedRecords = r;
+      repo.setLoggerRecords(r).ignore();
+    }
     if (phase == SyncPhase.scanning && link.state == LinkState.connecting) {
       deviceName = link.name;
       _set(SyncPhase.connecting);
@@ -380,8 +396,10 @@ class SyncController extends ChangeNotifier {
           // SYNC_DONE
           summary.unreadFiles = session.unreadFiles;
           if (!fresh || summary.unreadFiles > 0) break;
-          // Ask again until nothing at all is left, then let the logger archive.
-          if (inPass > 0) {
+          // Everything from before Start fresh was pressed is here. Older firmware
+          // archives all it has, so ask again until nothing at all is left; one
+          // that is still recording always has a little more.
+          if (inPass > 0 && session.version < recordsWhileConnectedVersion) {
             inPass = 0;
             continue;
           }

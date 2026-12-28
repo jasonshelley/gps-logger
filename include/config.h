@@ -213,11 +213,13 @@
 #define BLE_DEVICE_NAME       "GPS Logger"
 #define BLE_ADVERT_UNITS      1600   // between adverts, in 0.625 ms: 1 s. Slower saves power, and is found later
 #define BLE_ADVERT_CHECK_MS   5000   // with no phone connected, how often to check it's still advertising
+#define BLE_STUCK_MS          120000 // it won't advertise any more for this long: restart the logger
 #define BLE_IDLE_MS           (5UL * 60 * 1000)  // a connected phone that asks for nothing for this long is let go
 
 // ---- Firmware updates over Bluetooth (src/ota.cpp, docs/releases.md) ----
 #define OTA_MIN_BATT_MV       3700   // on battery, refuse to start an update below this
 #define OTA_SELFTEST_MS       60000  // new firmware must pass its self-test this long after starting
+#define WATCHDOG_MS           120000 // the program frozen this long: restart
 #define OTA_MAX_TRIAL_BOOTS   3      // starts allowed to pass it, then back to the old firmware
 #define OTA_SLOT_SWITCH_HOLD_MS 3000 // both catch buttons held this long at power-on: boot the other firmware
 

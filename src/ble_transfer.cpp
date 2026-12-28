@@ -926,8 +926,10 @@ void stop() {
 // NimBLE advertises again by itself when a phone goes. Nobody can press anything to
 // mend it if that ever fails, so look every few seconds.
 static void keepAdvertising(uint32_t nowMs) {
-  static uint32_t s_checkedMs = 0;
+  static uint32_t s_checkedMs = 0, s_goodMs = 0;
+  static bool s_worked = false;  // this start; if it never did, another start wouldn't help
   if (!s_started || nowMs - s_checkedMs < BLE_ADVERT_CHECK_MS) return;
+  if (nowMs - s_checkedMs > 4 * BLE_ADVERT_CHECK_MS) s_goodMs = nowMs;  // a phone was connected until now
   s_checkedMs = nowMs;
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   if (!adv->isAdvertising() && !s_connected) {
@@ -935,6 +937,14 @@ static void keepAdvertising(uint32_t nowMs) {
     adv->start();
   }
   s_status.advertising = adv->isAdvertising();
+  if (s_status.advertising) {
+    s_worked = true;
+    s_goodMs = nowMs;
+  } else if (s_worked && nowMs - s_goodMs >= BLE_STUCK_MS && !s_restartAt) {
+    // Nothing else would make the logger findable again once it's in a closed box.
+    Serial.println("[ble] can't advertise any more: restarting");
+    s_restartAt = nowMs ? nowMs : 1;
+  }
 }
 
 void loop(uint32_t nowMs) {

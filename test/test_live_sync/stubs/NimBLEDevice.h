@@ -57,14 +57,14 @@ struct NimBLEAdvertisementData {
   void setName(const char*) {}
 };
 struct NimBLEAdvertising {
-  bool on = false;
+  bool on = false, stuck = false;
   void setAdvertisementData(NimBLEAdvertisementData&) {}
   void setScanResponseData(NimBLEAdvertisementData&) {}
   void enableScanResponse(bool) {}
   void setMinInterval(uint16_t) {}
   void setMaxInterval(uint16_t) {}
   bool isAdvertising() { return on; }
-  bool start() { return on = true; }
+  bool start() { return on = !stuck; }
 };
 struct NimBLEDevice {
   static NimBLEServer* server() {

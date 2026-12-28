@@ -9,7 +9,7 @@ import 'dart:math' as math;
 /// new profile.
 
 /// One power reading on the way in. [time] is null when the boot never had GPS time.
-/// [transfer]: Bluetooth was on (Transfer mode).
+/// [transfer]: a phone was connected (or, in older firmware, the logger was in Transfer mode).
 typedef BatteryReading = ({
   int boot,
   int uptimeMs,
@@ -79,7 +79,7 @@ class BatterySet {
   int? get millivolts => curve.isEmpty ? null : curve.last.millivolts;
 
   /// What the firmware updates took: from the last measurement before each to
-  /// the first after it, so the time in Transfer mode around it is in there too.
+  /// the first after it, so the time connected around it is in there too.
   late final ({double hours, double percent}) updateCost = () {
     var hours = 0.0, percent = 0.0;
     int? counted; // two updates with no measurement between them are one gap

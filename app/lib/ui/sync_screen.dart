@@ -129,7 +129,7 @@ class _SyncScreenState extends State<SyncScreen> {
           SyncPhase.checking => ('Checking for new data…', 'Connected to ${s.deviceName ?? 'the logger'}.'),
           _ => (
               'Looking for your logger…',
-              'Hold the logger\'s BOOT button for 2 seconds, until its screen says Transfer. Keep the phone within a few metres.'
+              '${s.link.records == false ? '$findOld ' : ''}Keep the phone within a few metres of it.'
             ),
         };
         return _Centered(
@@ -181,10 +181,11 @@ class _SyncScreenState extends State<SyncScreen> {
           visual: const _IconBubble(Icons.search_off_rounded),
           title: 'Logger not found',
           body: '',
-          bodyWidget: const _Tips([
-            'Hold the logger\'s BOOT button for 2 seconds. Its screen says Transfer.',
+          bodyWidget: _Tips([
+            if (s.link.records == false) findOld else 'Check that the logger is switched on.',
             'Keep the phone within a few metres of it.',
             'Only one phone can connect at a time. Close Catch Log on any other phone nearby.',
+            if (s.link.records == null) 'If the logger hasn\'t been updated for a while: $findOld',
           ]),
           actions: [FilledButton(onPressed: s.start, child: const Text('Try again'))],
         );
@@ -512,7 +513,7 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(_RingPainter old) => old.v != v || old.color != color;
 }
 
-/// The logger records nothing in Transfer mode, so the end of a sync says so.
+/// Older firmware records nothing while a phone is connected, so the end of a sync says so.
 const _putBack = 'The logger isn\'t recording yet. $backToRecording';
 
 class _Done extends StatelessWidget {
@@ -542,7 +543,7 @@ class _Done extends StatelessWidget {
         '${s.undatedCatches} ${s.undatedCatches == 1 ? 'catch was' : 'catches were'} logged before the GPS had the time.',
       if (s.undoneCatches > 0) '${s.undoneCatches} ${s.undoneCatches == 1 ? 'catch was' : 'catches were'} undone on the logger.',
       if (s.badRows > 0) '${s.badRows} damaged ${s.badRows == 1 ? 'row was' : 'rows were'} skipped (cut off by a power switch-off).',
-      if (s.anythingNew) _putBack,
+      if (s.anythingNew && sync.link.records == false) _putBack,
       if (sync.firmwareUpdateAvailable) 'New logger firmware (build ${sync.bundledBuild}) is ready to install.',
     ];
     final firmwareButton = sync.firmwareUpdateAvailable
