@@ -111,7 +111,7 @@ What the logger's screen calls a trip, and how the app splits trips, so the two 
 | Passing by | A boat inside the circle for 30 s or more, such as one motoring past home, ends the trip, and leaving again starts a new one. |
 | Logged | `trip_start` and `trip_end` events, timed when it left and got back, and a `home` event each time the home changes ([data-format.md](data-format.md)). |
 | Screen | Away: the trip under way, from zero. At home: the last trip, titled "Last trip". |
-| App | Splits trips at the logger's `trip_start` and `trip_end` events. Records while at home belong to no trip. |
+| App | Splits trips at the logger's `trip_start` and `trip_end` events. Records while at home belong to no trip. If a trip has no `trip_start` (Start fresh archived it while the trip was under way, or the fixes were too poor for the logger to call it a trip), the app finds it from the points with the same rule (`missedTrips()` in `app/lib/core/trips.dart`), and also counts 30 points in a row more than 500 m past the circle whatever their HDOP. It doesn't guess after a trip that ended away from the home it knows of, until the next `home` or `base` event. |
 
 **With no home**, the logger's trip is the local calendar day (from zero with the first row or catch of a new day), and the app splits trips at gaps of more than 45 minutes, as before. Before the first `home` event and after one that clears it (`none`), the app uses the gaps.
 

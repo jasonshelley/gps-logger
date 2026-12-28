@@ -314,6 +314,35 @@ void main() {
       expect((await sync(logger)).summary.newPoints, 10);
     });
 
+    test('a track already on the phone with no trip_start shows after the app updates', () async {
+      final logger = aDay();
+      await repo.startFresh();
+      await sync(logger);
+      // Home, then a drive, as when the trip_start went into the archive.
+      logger.addRows(LogStream.events, 20261130, ['${_t(0, 50, 0)},42,99,home,,,,,,,-33.000000 151.000000 100']);
+      logger.addRows(LogStream.track, 20261130, [for (var i = 0; i < 600; i++) _trackRow(i)]);
+      await sync(logger);
+      // As the app before this left it: the points are here, but no trip.
+      await repo.db.delete('trips');
+      await repo.db.delete('settings', where: "key = 'trip_rules'");
+      expect((await repo.pointsAtHome())!.count, 600);
+      await repo.upgradeTrips();
+      final trip = (await repo.trips()).single;
+      expect(trip.stats.pointCount, 600);
+      expect(await repo.pointsAtHome(), isNull);
+      expect((await repo.db.rawQuery('SELECT COUNT(*) FROM points')).first.values.first, 600);
+    });
+
+    test('points logged at home are counted, not shown as a trip', () async {
+      final logger = FakeLogger();
+      logger.addRows(LogStream.events, 20261130, ['${_t(0, 50, 0)},42,99,home,,,,,,,-33.860000 151.209900 500']);
+      logger.addRows(LogStream.track, 20261130, [for (var i = 0; i < 60; i++) _trackRow(i)]);
+      final c = await sync(logger);
+      expect((c.summary.newPoints, c.summary.tripIds.length), (60, 0));
+      expect(await repo.trips(), isEmpty);
+      expect((await repo.pointsAtHome())!.count, 60);
+    });
+
     test('GPS features go to the logger, and the chip\'s answer is kept', () async {
       final logger = aDay()..gpsSouthPanState = 3;
       await repo.setGpsFeatures(const GpsFeatures(sea: true, southPan: true));
