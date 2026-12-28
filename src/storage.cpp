@@ -8,6 +8,7 @@
 
 #include "clock.h"
 #include "config.h"
+#include "log_split.h"
 
 namespace storage {
 
@@ -143,7 +144,81 @@ void removeTree(const char* dir, int& deleted, int& failed) {
   if (!SD.rmdir(dir)) Serial.printf("[sd] couldn't remove %s\n", dir);
 }
 
-bool archiveLogs(uint32_t boot, char* out, size_t cap) {
+// An open file as log_split.h reads it, letting other tasks run now and then.
+struct RowSource {
+  File& f;
+  uint32_t reads = 0;
+  int read(uint8_t* b, size_t n) {
+    if (++reads % 16 == 0) delay(1);
+    return f.read(b, n);
+  }
+};
+
+// Copies the rows keep() wants from one stream file to a new one, and notes the
+// boots whose clock was set in them. No rows, no file.
+template <typename Keep>
+static bool copyLogRows(const std::string& from, const std::string& to, Keep keep, logsplit::Boots* boots) {
+  File in = SD.open(from.c_str(), FILE_READ);
+  if (!in) return !SD.exists(from.c_str());
+  File out = SD.open(to.c_str(), FILE_WRITE);
+  if (!out) {
+    in.close();
+    return false;
+  }
+  RowSource src{in};
+  uint32_t kept = 0;
+  bool ok = logsplit::copyRows(src, out, keep, [&](const std::string& row) {
+    unsigned long b;
+    if (boots && logsplit::clockBoot(row, b)) boots->insert(b);
+  }, kept);
+  in.close();
+  out.close();
+  if (ok && kept == 0) SD.remove(to.c_str());
+  return ok;
+}
+
+// Puts what the streams logged from 'from' on back from 'archive' into /data.
+static bool restoreFrom(const std::string& archive, time_t from) {
+  struct tm tm;
+  gmtime_r(&from, &tm);
+  char iso[24], day[16];
+  strftime(iso, sizeof(iso), "%Y-%m-%dT%H:%M:%SZ", &tm);
+  strftime(day, sizeof(day), "%Y%m%d.csv", &tm);
+  auto dir = [](const std::string& d) { return SD.exists(d.c_str()) || SD.mkdir(d.c_str()); };
+  if (!dir("/data")) return false;
+  bool ok = true;
+  logsplit::Boots boots;
+  // Events first: they say which boots' undated rows are from after the moment.
+  for (const char* stream : {"events", "track", "power"}) {
+    logsplit::Boots* note = strcmp(stream, "events") == 0 ? &boots : nullptr;
+    std::string src = archive + "/data/" + stream, dst = std::string("/data/") + stream;
+    if (!SD.exists(src.c_str())) continue;
+    if (!dir(dst)) return false;
+    std::vector<std::string> years;
+    listEntries(src.c_str(), [&](const char* name, size_t, bool isDir) {
+      if (isDir) years.emplace_back(name);
+    });
+    for (const std::string& y : years) {
+      std::vector<std::string> days;
+      listEntries((src + "/" + y).c_str(), [&](const char* name, size_t, bool isDir) {
+        if (!isDir && strlen(name) == 12 && strcmp(name, day) >= 0) days.emplace_back(name);
+      });
+      if (days.empty()) continue;
+      if (!dir(dst + "/" + y)) return false;
+      for (const std::string& d : days) {
+        std::string a = src + "/" + y + "/" + d, b = dst + "/" + y + "/" + d;
+        // Later days hold nothing older, but events are read through for the clocks.
+        if (d == day || note) ok &= copyLogRows(a, b, logsplit::From(iso), note);
+        else ok &= SD.rename(a.c_str(), b.c_str());
+      }
+    }
+    if (!boots.empty()) ok &= copyLogRows(src + "/undated.csv", dst + "/undated.csv", logsplit::FromBoots(boots), nullptr);
+  }
+  Serial.printf("[sd] kept what was logged from %s: %s\n", iso, ok ? "ok" : "failed");
+  return ok;
+}
+
+bool archiveLogs(uint32_t boot, time_t from, char* out, size_t cap) {
   if (!s_mounted) return false;
   if (!SD.exists("/archive") && !SD.mkdir("/archive")) return false;
   char base[40];
@@ -170,6 +245,7 @@ bool archiveLogs(uint32_t boot, char* out, size_t cap) {
       ok = false;
     }
   }
+  if (ok && from > 0) ok = restoreFrom(out, from);
   return ok;
 }
 

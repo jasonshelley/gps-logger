@@ -36,9 +36,11 @@ void removeTree(const char* dir, int& deleted, int& failed);
 // Start fresh (the app's Settings): moves /data and /legacy into a new folder
 // /archive/<UTC date-time> (or /archive/boot<n> before the clock is set), so
 // nothing logged so far syncs or shows again but it's still on the card for a
-// PC. The folder's path goes in 'out'. False if the card couldn't be written;
-// then whatever was moved stays moved and the rest stays put.
-bool archiveLogs(uint32_t boot, char* out, size_t cap);
+// PC. With 'from' (UTC, 0 for everything), the streams' rows logged from then on
+// go back into /data: whole days are moved back, and that day's later rows are
+// copied. The folder's path goes in 'out'. False if the card couldn't be
+// written; nothing is lost then, but it may all be in the archive.
+bool archiveLogs(uint32_t boot, time_t from, char* out, size_t cap);
 
 // Builds an absolute path: "x" -> "/x", "/x" -> "/x".
 void absPath(const char* in, char* out, size_t len);

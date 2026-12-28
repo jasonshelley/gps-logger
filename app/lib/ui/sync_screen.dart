@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../ble/protocol.dart';
 import '../main.dart';
 import '../sync/permissions.dart';
 import '../sync/sync_controller.dart';
@@ -10,13 +11,16 @@ import 'firmware_screen.dart';
 import 'format.dart';
 
 class SyncScreen extends StatefulWidget {
-  const SyncScreen({super.key});
+  const SyncScreen({super.key, this.bringBack = false});
+
+  /// Brings back a day that Start fresh put away, instead of syncing.
+  final bool bringBack;
 
   /// Pops with a trip id when the person taps "View trip".
-  static Route<int> route() => PageRouteBuilder<int>(
+  static Route<int> route({bool bringBack = false}) => PageRouteBuilder<int>(
         transitionDuration: const Duration(milliseconds: 420),
         reverseTransitionDuration: const Duration(milliseconds: 300),
-        pageBuilder: (_, _, _) => const SyncScreen(),
+        pageBuilder: (_, _, _) => SyncScreen(bringBack: bringBack),
         transitionsBuilder: (_, a, _, child) {
           final curved = CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
           return SlideTransition(
@@ -42,7 +46,7 @@ class _SyncScreenState extends State<SyncScreen> {
     if (!_started) {
       _started = true;
       _sync.addListener(_onChange);
-      if (!_sync.busy) _sync.start();
+      if (!_sync.busy) _sync.start(bringBack: widget.bringBack);
     }
   }
 
@@ -95,7 +99,7 @@ class _SyncScreenState extends State<SyncScreen> {
               tooltip: 'Close',
               onPressed: () => Navigator.of(context).maybePop(),
             ),
-            title: const Text('Sync logger'),
+            title: Text(widget.bringBack ? 'Bring back trips' : 'Sync logger'),
           ),
           body: SafeArea(
             child: AnimatedSwitcher(
@@ -128,6 +132,7 @@ class _SyncScreenState extends State<SyncScreen> {
       case SyncPhase.checking:
         final (title, body) = switch (s.phase) {
           SyncPhase.connecting => ('Connecting…', 'Found ${s.deviceName ?? 'the logger'}.'),
+          SyncPhase.checking when s.bringBack => ('Looking on the card…', 'Connected to ${s.deviceName ?? 'the logger'}.'),
           SyncPhase.checking => ('Checking for new data…', 'Connected to ${s.deviceName ?? 'the logger'}.'),
           _ => (
               'Looking for your logger…',
@@ -139,6 +144,9 @@ class _SyncScreenState extends State<SyncScreen> {
           title: title,
           body: body,
         );
+
+      case SyncPhase.choosing:
+        return _Archives(sync: s);
 
       case SyncPhase.needsPermission:
         return _Centered(
@@ -364,6 +372,61 @@ class _Tips extends StatelessWidget {
   }
 }
 
+/// What Start fresh has put away on the logger: pick one, then the day.
+class _Archives extends StatelessWidget {
+  const _Archives({required this.sync});
+  final SyncController sync;
+
+  static DateTime _day(int d) => DateTime(d ~/ 10000, d ~/ 100 % 100, d % 100);
+
+  Future<void> _pick(BuildContext context, ArchiveEvent a) async {
+    final first = _day(a.firstDay), last = _day(a.lastDay);
+    final day = await showDatePicker(
+      context: context,
+      helpText: 'Day to bring back',
+      initialDate: last,
+      // The logger's days are UTC, so a day here can start or end in the next one.
+      firstDate: DateTime(first.year, first.month, first.day - 1),
+      lastDate: DateTime(last.year, last.month, last.day + 1),
+    );
+    if (day != null) sync.choose(a, day);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    if (sync.archives.isEmpty) {
+      return _Centered(
+        visual: const _IconBubble(Icons.inventory_2_outlined),
+        title: 'Nothing put away',
+        body: 'There are no tracks in an archive on this logger\'s card.',
+        actions: [FilledButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Done'))],
+      );
+    }
+    return ListView(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+        child: Text(
+            'Start fresh put these away on the logger\'s card. Pick one, then the day to bring back to this phone. '
+            'The archive stays as it is.',
+            style: t.bodyLarge),
+      ),
+      for (final a in sync.archives)
+        ListTile(
+          leading: const Icon(Icons.inventory_2_outlined),
+          title: Text(switch (a.madeAt) {
+            final at? => 'Put away ${Fmt.dayShort(at)}, ${Fmt.time(at)}',
+            null => 'Put away before the GPS had the time',
+          }),
+          subtitle: Text('Track from ${Fmt.dayShort(_day(a.firstDay))} to ${Fmt.dayShort(_day(a.lastDay))} · '
+              '${Fmt.bytes(a.bytes)}'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => _pick(context, a),
+        ),
+    ]);
+  }
+}
+
 class _Transferring extends StatelessWidget {
   const _Transferring({required this.sync});
   final SyncController sync;
@@ -405,7 +468,7 @@ class _Transferring extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 24),
-        Text('Syncing', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        Text(sync.bringBack ? 'Bringing it back' : 'Syncing', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
         if (sync.current != null) ...[
           const SizedBox(height: 4),
           Text(sync.current!, textAlign: TextAlign.center, style: t.bodyMedium),
@@ -470,7 +533,8 @@ class _Done extends StatelessWidget {
       if (unread > 0)
         'The logger couldn\'t read $unread ${unread == 1 ? 'file' : 'files'} on its SD card, so something may be '
             'missing here. Turn the logger off and on, then sync again. If it keeps happening, check the card.',
-      if (s.anythingNew && s.newPoints == 0) 'No new GPS points came with this sync.',
+      ?s.freshProblem,
+      if (s.anythingNew && s.newPoints == 0 && !sync.bringBack) 'No new GPS points came with this sync.',
       if (s.newPoints > 0 && s.tripIds.isEmpty)
         s.newPoints == 1
             ? 'The new GPS point was logged at home, so there\'s no new trip to show.'
@@ -501,6 +565,17 @@ class _Done extends StatelessWidget {
     final visual = unread > 0
         ? const _IconBubble(Icons.sync_problem_rounded, error: true)
         : const _IconBubble(Icons.check_rounded);
+    if (sync.bringBack && s.newPoints == 0 && s.newCatches == 0 && unread == 0) {
+      return _Centered(
+        visual: const _IconBubble(Icons.search_off_rounded),
+        title: 'Nothing new from that day',
+        body: 'The archive has no track for it that isn\'t already on this phone. Try another day.',
+        actions: [
+          FilledButton(onPressed: sync.start, child: const Text('Pick another day')),
+          OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
+        ],
+      );
+    }
     if (!s.anythingNew) {
       return _Centered(
         visual: visual,
@@ -517,7 +592,11 @@ class _Done extends StatelessWidget {
     final days = s.trackDays.where((d) => d != 0).length;
     return _Centered(
       visual: visual,
-      title: unread > 0 ? 'Synced, with files missing' : 'Synced',
+      title: sync.bringBack && unread == 0
+          ? 'Brought back'
+          : unread > 0
+              ? 'Synced, with files missing'
+              : 'Synced',
       body: [
         Fmt.bytes(s.bytes),
         if (days > 0) '$days ${days == 1 ? 'day' : 'days'} of track',

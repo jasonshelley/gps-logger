@@ -44,9 +44,11 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x17` | SET_HOME | `lat_e7:i32`, `lon_e7:i32`, `radius_m:u16` (0 clears the home) | HOME, or ERROR 14. See [Home](#home) |
 | `0x18` | GET_DEMO | none | DEMO |
 | `0x19` | SET_DEMO | `on:u8` (1 on, 0 off) | DEMO. See [Demo mode](#demo-mode) |
-| `0x1A` | START_FRESH | the ASCII word `FRESH` | FRESH, or ERROR 15 or 5. See [Start fresh](#start-fresh) |
+| `0x1A` | START_FRESH | the ASCII word `FRESH`, then optionally `from:u32` (UTC seconds) | FRESH, or ERROR 15 or 5. See [Start fresh](#start-fresh) |
 | `0x1B` | GET_GPS | none | GPS |
 | `0x1C` | SET_GPS | `flags:u8` (bit 0 at sea, 1 SouthPAN, 2 power save) | GPS, or ERROR 16. See [GPS features](#gps-features) |
+| `0x1D` | ARCHIVES | none | ARCHIVE for each, then ARCHIVES_END. See [Archives](#archives) |
+| `0x1E` | OPEN_ARCHIVE | `from_day:u32`, `to_day:u32`, `streams:u8`, then the folder's name | ARCHIVE_OPEN, or ERROR 17 |
 | `0x20` | FW_INFO | none | FW_INFO |
 | `0x21` | OTA_BEGIN | `size:u32`, `build:u32`, `flags:u8` (bit 0: allow an older build) | OTA_READY, or ERROR. See [Firmware updates](#firmware-updates) |
 | `0x22` | OTA_DATA | `offset:u32`, then bytes | OTA_ACK every 2048 bytes and at the end, or ERROR |
@@ -75,6 +77,9 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x99` | DEMO | `on:u8` (1 while demo mode is on) |
 | `0x9A` | FRESH | the archive folder's path on the card (ASCII), e.g. `/archive/20261210-004512` |
 | `0x9B` | GPS | `flags:u8`, then a state each for at sea, SouthPAN and power save (`u8`: 0 GPS off, 1 checking, 2 the chip reports it as set, 3 refused, 4 no answer), `quality:u8` (the fix now: 0 none, 1 GPS, 2 with corrections), `sats:u8`, then the chip's hardware version (ASCII, empty until known). At most 17 bytes |
+| `0x9C` | ARCHIVE | `first_day:u32`, `last_day:u32` (of its track, 0 if none), `total:u32` (bytes), then the folder's name |
+| `0x9D` | ARCHIVES_END | none |
+| `0x9E` | ARCHIVE_OPEN | none |
 | `0x93` | PERSON | `index:u8`, `count:u8`, `buttons:u8`, `colour:u8`, `catches:u16`, `person_id:u16`, `name`. At most 21 bytes |
 | `0xEE` | ERROR | `code:u8`, then a short ASCII message |
 
@@ -94,6 +99,7 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | 14 | SET_HOME outside the world, or a radius outside 20–5000 m. Nothing changed |
 | 15 | START_FRESH without the word `FRESH`. Nothing changed |
 | 16 | SET_GPS with SouthPAN and power save together, or an unknown flag. Nothing changed |
+| 17 | No archive with that name |
 | 20 | OTA_BEGIN: on battery below 3.7 V |
 | 21 | OTA_BEGIN: bigger than the update slot |
 | 22 | OTA_BEGIN: build not newer than the running one, and flag bit 0 not set |
@@ -234,9 +240,21 @@ Switches for three of the GPS module's own features ([gps-module.md](gps-module.
 
 ## Start fresh
 
-The one exception to the logger never deleting anything, for clearing out development or test data (the app's Settings, "Start fresh"). START_FRESH moves `/data` (every stream and every phone's upload log) and `/legacy` into a new folder `/archive/<UTC YYYYMMDD-HHMMSS>` (`/archive/boot<n>` before the clock is set), so nothing logged so far syncs or shows again, but it can still be read off the card on a PC. The trip starts again from zero; the anglers, home and demo setting stay. The sending phone's upload log starts again empty, so its next SYNC gets only what's logged from now on.
+The one exception to the logger never moving its data, for clearing out development or test data (the app's Settings, "Start fresh"). `START_FRESH` moves `/data` (every stream and every phone's upload log) and `/legacy` into a new folder `/archive/<UTC YYYYMMDD-HHMMSS>` (`/archive/boot<n>` before the clock is set), so it doesn't sync or show again. Nothing is deleted.
 
-The app sends it at the start of the next sync after the person chooses Start fresh, before STATUS, having already erased the phone. If the logger replies ERROR 1 (firmware from before this), the app stops the sync rather than pull the old data back, and keeps the request for the next one. ERROR 5 means the card couldn't be written; anything already moved stays moved. A trip made after choosing Start fresh but before that sync goes into the archive too, so the app says to sync first.
+`from` (UTC seconds) is when the person chose Start fresh on the phone. What the streams logged from then on goes back into `/data`: later days are moved back, and that day's later rows are copied, as are undated rows from boots that got the time after that moment. The trip starts again from zero unless it began after `from`. Without `from`, and on firmware from before 2026-12-28, which ignores it, everything goes to the archive. The anglers, home and demo setting stay. Every phone's upload log starts again empty, so the kept rows are sent again; the app stores each row once.
+
+The app:
+
+1. erases the phone and notes the time, but keeps its phone id, so the logger sends only what this phone hasn't had;
+2. at each sync until the logger has archived, leaves out points, catches and battery readings from before that time;
+3. sends `START_FRESH` only after `SYNC_DONE` with nothing left and no unreadable files, so a trip made after choosing it is on the phone before anything is archived, whatever the firmware. While the logger is away from home on a trip (HOME's `away`) it waits for a later sync.
+
+If the logger replies with an ERROR (1 on firmware from before this, 5 if the card couldn't be written), the sync still finishes and the request stays for the next one.
+
+## Archives
+
+The app's Settings, "Bring back trips". `ARCHIVES` lists the folders under `/archive`, whichever firmware made them. `OPEN_ARCHIVE` makes `STATUS`, `SYNC` and `ACK` read one of them instead of `/data` until the next `HELLO`: only the streams in `streams` (bit 0 track, 1 events, 2 power), and only undated rows and days `from_day` to `to_day`. Nothing in the archive is written or moved, so there's nothing to put back; acknowledgements last until the link drops, and an interrupted run starts again. The app asks for one day of the phone's time, and keeps the points and catches inside it.
 
 ## Version history
 

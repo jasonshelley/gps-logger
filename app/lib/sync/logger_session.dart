@@ -120,6 +120,7 @@ class LoggerSession {
   int version = 0;
   List<StreamEvent>? _streams;
   List<PersonEvent>? _persons;
+  List<ArchiveEvent>? _archives;
   PieceReceiver? _receiver;
   bool _expectSegment = false;
 
@@ -161,6 +162,10 @@ class LoggerSession {
     }
     if (evt is StreamEvent && _streams != null) {
       _streams!.add(evt);
+      return;
+    }
+    if (evt is ArchiveEvent && _archives != null) {
+      _archives!.add(evt);
       return;
     }
     if (evt is PersonEvent && _persons != null) {
@@ -407,10 +412,30 @@ class LoggerSession {
       encodeSetGps(f), (e) => e is GpsEvent, const Duration(seconds: 10),
       'the logger to take the GPS settings') as GpsEvent;
 
-  /// Archives every log on the logger's card and starts its trip from zero.
-  Future<FreshEvent> startFresh() async => await _request(
-      encodeStartFresh(), (e) => e is FreshEvent, const Duration(seconds: 20),
+  /// Archives what was logged before [from] (null for everything) on the
+  /// logger's card, and starts its trip from zero if it began before then.
+  Future<FreshEvent> startFresh([DateTime? from]) async => await _request(
+      encodeStartFresh(from), (e) => e is FreshEvent, const Duration(seconds: 90),
       'the logger to start fresh') as FreshEvent;
+
+  /// What Start fresh has put away on the logger's card.
+  Future<List<ArchiveEvent>> archives() async {
+    final got = _archives = [];
+    try {
+      await _request(
+          encodeArchives(), (e) => e is ArchivesEndEvent, const Duration(seconds: 30), 'the logger\'s archives');
+      return got;
+    } finally {
+      _archives = null;
+    }
+  }
+
+  /// From here until the next [hello], [status], [syncPiece] and [ack] are
+  /// about the archive [name], for [streams] from [fromDay] to [toDay] (YYYYMMDD, UTC).
+  Future<void> openArchive(String name, int fromDay, int toDay, Set<LogStream> streams) async {
+    await _request(encodeOpenArchive(name, fromDay, toDay, streams), (e) => e is ArchiveOpenEvent,
+        const Duration(seconds: 15), 'the logger to open the archive');
+  }
 
   // ---- Firmware updates (docs/ble-protocol.md, "Firmware updates") ----
 
