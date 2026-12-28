@@ -36,14 +36,14 @@ Future<bool> confirmStartFresh(BuildContext context, {required int trips, requir
             Text('On the logger, at the next sync:', style: t.titleSmall),
             const SizedBox(height: 6),
             bullets([
-              'Everything it has logged moves to an archive folder on its card, so it never syncs or shows again',
-              'Its trip starts again from zero',
+              'Everything it logged before now moves to an archive folder on its card, so it doesn\'t sync or show again',
+              'Anything you log after this stays, and still syncs',
             ]),
             const SizedBox(height: 10),
             Text('The anglers, home and other settings stay, and your photos stay in the gallery. '
-                'The archive can still be read off the card on a PC.', style: t.bodyMedium),
+                'You can bring a day back from the archive later, from Settings.', style: t.bodyMedium),
             const SizedBox(height: 8),
-            Text('This can\'t be undone from the app.', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+            Text('Old trips you imported can\'t be brought back that way. You\'d import them again.', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
           ]),
         ),
         actions: [

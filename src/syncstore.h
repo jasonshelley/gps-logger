@@ -41,6 +41,13 @@ bool openClient(const uint8_t id[16]);
 void closeClient();
 bool haveClient();
 
+// Reads an archive folder (Start fresh, storage::archiveLogs) in place of
+// /data until the next openClient() or closeClient(): 'name' is the folder's
+// name under /archive. Only the streams in 'streamMask', and only undated rows
+// and days 'fromDay' to 'toDay', are listed. Nothing in the archive is written, so
+// acknowledgements last only as long as it's open. False if there's no such folder.
+bool openArchive(const char* name, uint32_t fromDay, uint32_t toDay, uint8_t streamMask);
+
 // Bytes of the segment this phone has acknowledged (0 if none).
 uint32_t acked(uint8_t stream, uint32_t day);
 

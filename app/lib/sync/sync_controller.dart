@@ -21,6 +21,7 @@ enum SyncPhase {
   notFound,
   connecting,
   checking, // anglers and STATUS
+  choosing, // bringing back: which archive, and which day
   transferring,
   done,
   failed,
@@ -45,8 +46,14 @@ class SyncSummary {
   final Set<int> tripIds = {};
   final List<String> failures = [];
 
+  /// Why the logger couldn't archive after Start fresh, if it couldn't.
+  String? freshProblem;
+
   bool get anythingNew => pieces > 0;
 }
+
+/// A day to bring back from one of the logger's archives.
+typedef ArchivePick = ({ArchiveEvent archive, DateTime from, DateTime until});
 
 /// What happened to the anglers in this sync.
 enum AnglersOutcome { none, read, sent, failed }
@@ -90,6 +97,25 @@ class SyncController extends ChangeNotifier {
     return f != null && b != null && f.keyReady && b > f.build;
   }
 
+  /// This run brings a day back from what Start fresh put away on the logger's
+  /// card, instead of syncing. The archive itself isn't changed.
+  bool bringBack = false;
+
+  /// The logger's archives, newest first, while [phase] is choosing.
+  List<ArchiveEvent> archives = [];
+  Completer<ArchivePick?>? _choice;
+
+  /// Picks the archive and the day (this phone's time) to bring back.
+  void choose(ArchiveEvent archive, DateTime day) {
+    final c = _choice;
+    if (c == null || c.isCompleted) return;
+    c.complete((
+      archive: archive,
+      from: DateTime(day.year, day.month, day.day),
+      until: DateTime(day.year, day.month, day.day + 1),
+    ));
+  }
+
   BleLoggerTransport? _transport;
   LoggerSession? _session;
   StreamSubscription<AvailabilityState>? _btSub;
@@ -115,8 +141,11 @@ class SyncController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> start() async {
+  /// Without [bringBack], runs what the last one did: "Try again".
+  Future<void> start({bool? bringBack}) async {
     if (_running) return;
+    this.bringBack = bringBack ?? this.bringBack;
+    archives = [];
     _running = true;
     _cancelled = false;
     _finishingPiece = false;
@@ -159,6 +188,7 @@ class SyncController extends ChangeNotifier {
   Future<void> cancel() async {
     debugPrint('[sync] cancelled');
     _cancelled = true;
+    if (_choice?.isCompleted == false) _choice!.complete(null);
     // A piece that is already saved still gets its ACK; the run stops
     // straight after it and closes the link itself.
     if (!_finishingPiece) await _teardown();
@@ -241,17 +271,27 @@ class SyncController extends ChangeNotifier {
   @visibleForTesting
   Future<void> runSession(LoggerSession session) async {
     _session ??= session;
+    // While Start fresh waits for the logger, what was logged before it was
+    // chosen isn't kept (docs/ble-protocol.md, "Start fresh").
+    final fresh = await repo.freshPending();
+    var since = await repo.freshSince();
+    ArchivePick? pick;
     try {
       final hello = await session.hello(await repo.phoneId());
       debugPrint('[sync] logger v${hello.version}, chunk ${hello.chunk}, boot ${hello.boot}, '
           'clock ${hello.clockSet ? 'set' : 'not set'}');
       _set(SyncPhase.checking);
-      await _checkFirmware(session);
-      await _syncAnglers(session);
-      await _syncHome(session);
-      await _syncDemo(session);
-      await _syncGps(session);
-      await _syncFresh(session);
+      if (bringBack) {
+        pick = await _openArchive(session, fresh);
+        if (pick == null) return;
+        since = pick.from.toUtc();
+      } else {
+        await _checkFirmware(session);
+        await _syncAnglers(session);
+        await _syncHome(session);
+        await _syncDemo(session);
+        await _syncGps(session);
+      }
       if (_cancelled) return;
       streams = await session.status();
       totalBytes = streams.fold(0, (a, s) => a + s.unsynced);
@@ -266,6 +306,9 @@ class SyncController extends ChangeNotifier {
     _transferStart = DateTime.now();
     _set(SyncPhase.transferring);
     final pointTimes = <int>[];
+    final undated = <String>{};
+    final until = pick?.until.toUtc();
+    var inPass = 0; // pieces since the logger last had nothing more
     var crcRetries = 0;
     String? failure;
     while (!_cancelled) {
@@ -284,13 +327,20 @@ class SyncController extends ChangeNotifier {
         if (piece == null) {
           // SYNC_DONE
           summary.unreadFiles = session.unreadFiles;
+          if (!fresh || summary.unreadFiles > 0) break;
+          // Ask again until nothing at all is left, then let the logger archive.
+          if (inPass > 0) {
+            inPass = 0;
+            continue;
+          }
+          await _finishFresh(session, since);
           break;
         }
         if (_cancelled) break;
         // From here the piece is finished even if cancel() is called: saving
         // it and then not acknowledging would only mean it comes again.
         _finishingPiece = true;
-        final r = await repo.importPiece(piece);
+        final r = await repo.importPiece(piece, since: since, until: until, archive: pick?.archive.name);
         current = describePiece(piece.stream, piece.day, r.days);
         await session.ack(piece);
         _finishingPiece = false;
@@ -298,6 +348,8 @@ class SyncController extends ChangeNotifier {
         receivedBytes = before + piece.bytes.length;
         if (receivedBytes > totalBytes) totalBytes = receivedBytes;
         summary.pieces++;
+        inPass++;
+        if (pick != null) undated.addAll(r.undated);
         summary.bytes += piece.bytes.length;
         summary.newPoints += r.newPoints;
         summary.powerReadings += r.power;
@@ -321,7 +373,7 @@ class SyncController extends ChangeNotifier {
 
     // Work out catches and trips from whatever arrived, even if the run stopped early.
     if (summary.pieces > 0) {
-      final changes = await repo.afterImport(pointTimes: pointTimes);
+      final changes = await repo.afterImport(pointTimes: pointTimes, since: since, until: until, undated: undated);
       summary.newCatches = changes.newCatches;
       summary.undatedCatches = changes.undatedCatches;
       summary.undoneCatches = changes.undoneCatches;
@@ -420,25 +472,60 @@ class SyncController extends ChangeNotifier {
     }
   }
 
-  /// Start fresh chosen on this phone: the logger archives its logs before
-  /// anything syncs. If it can't (older firmware), the sync stops here rather
-  /// than bring the old data back, and the request waits for the next sync.
-  Future<void> _syncFresh(LoggerSession session) async {
-    if (!await repo.freshPending()) return;
+  /// Lists the logger's archives, waits for a choice, and opens it. Null if
+  /// the person stopped instead.
+  Future<ArchivePick?> _openArchive(LoggerSession session, bool fresh) async {
+    if (fresh) {
+      throw TransferException('Start fresh hasn\'t reached the logger yet. Sync first, then come back here.',
+          retryable: false);
+    }
     try {
-      final r = await session.startFresh();
+      archives = (await session.archives()).where((a) => a.lastDay != 0).toList()
+        ..sort((a, b) => b.name.compareTo(a.name));
+    } on TransferException catch (e) {
+      if (e.loggerError != 1) rethrow;
+      throw TransferException(
+          'This logger\'s firmware can\'t do this yet. Update it (Settings, Logger firmware), then try again.',
+          retryable: false);
+    }
+    if (_cancelled) return null;
+    final c = _choice = Completer<ArchivePick?>();
+    _set(SyncPhase.choosing);
+    final pick = await c.future;
+    if (pick == null || _cancelled) return null;
+    _set(SyncPhase.checking);
+    await session.openArchive(pick.archive.name, _utcDay(pick.from),
+        _utcDay(pick.until.subtract(const Duration(milliseconds: 1))), {LogStream.track, LogStream.events});
+    return pick;
+  }
+
+  static int _utcDay(DateTime t) {
+    final u = t.toUtc();
+    return u.year * 10000 + u.month * 100 + u.day;
+  }
+
+  /// Start fresh was chosen on this phone at [since], and everything the logger
+  /// has is here now: the logger archives what it logged before then. Firmware
+  /// from before 2026-12-28 archives all of it, which by now is safe too.
+  ///
+  /// Not in the middle of a trip, so the logger's own trip isn't cut in two; it
+  /// waits for a later sync, as it does if the logger refuses.
+  Future<void> _finishFresh(LoggerSession session, DateTime? since) async {
+    try {
+      if ((await session.home()).away) return;
+    } on TransferException catch (e) {
+      if (e.loggerError == null) rethrow; // firmware from before homes: carry on
+    }
+    try {
+      final r = await session.startFresh(since);
       debugPrint('[sync] started fresh: the logger\'s old logs are in ${r.archive}');
       await repo.freshDelivered();
     } on TransferException catch (e) {
-      if (e.loggerError == 1) {
-        throw TransferException(
-            'This logger\'s firmware can\'t start fresh yet. Update it (Settings, Logger firmware), then sync again.',
-            retryable: false);
-      }
-      if (e.loggerError != null) {
-        throw TransferException('The logger couldn\'t start fresh: ${e.message}', retryable: false);
-      }
-      rethrow;
+      if (e.loggerError == null) rethrow; // the link
+      summary.freshProblem = e.loggerError == 1
+          ? 'This logger\'s firmware can\'t put its old logs away yet. Update it (Settings, Logger firmware).'
+          : 'The logger couldn\'t put its old logs away (${e.message}). It tries again at the next sync.';
+      debugPrint('[sync] start fresh: ${summary.freshProblem}');
     }
   }
 

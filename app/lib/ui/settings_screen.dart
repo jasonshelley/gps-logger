@@ -14,6 +14,7 @@ import 'old_trips_screen.dart';
 import 'samples.dart';
 import 'start_fresh.dart';
 import 'sync_screen.dart';
+import 'trip_screen.dart';
 
 /// Everything that used to be in the ⋮ menu, in three groups: the logger, the
 /// data (one Demo switch and Start fresh) and the app.
@@ -140,10 +141,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       'The newest: ${Fmt.dayShort(h.newest)}, ${Fmt.time(h.newest)}'),
                 ),
               ListTile(
+                leading: const Icon(Icons.unarchive_outlined),
+                title: const Text('Bring back trips'),
+                subtitle: const Text('Pick a day that Start fresh put away on the logger'),
+                enabled: !_busy && !s.freshPending,
+                onTap: _bringBack,
+              ),
+              ListTile(
                 leading: Icon(Icons.restart_alt_rounded, color: Theme.of(context).colorScheme.error),
                 title: const Text('Start fresh'),
                 subtitle: Text(s.freshPending
-                    ? 'This phone is clear. The logger clears at the next sync, so sync before your next trip.'
+                    ? 'This phone is clear. The logger puts its older logs away at a sync after your trip ends.'
                     : 'Clear every trip from this phone and the logger'),
                 enabled: !_busy,
                 onTap: () => _startFresh(s),
@@ -198,9 +206,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     _reload();
     if (mounted) await offerSync(context, 'This phone is clear',
-        'The logger moves its old logs into an archive folder on its card at the next sync. Until then, '
-        'nothing old can come back: that sync clears the logger before it sends anything. Sync before your '
-        'next trip, or that trip goes into the archive too.');
+        'At the next sync the logger moves what it logged before now into an archive folder on its card. '
+        'Anything you log from now on still comes to this phone.');
+  }
+
+  Future<void> _bringBack() async {
+    final id = await Navigator.of(context).push(SyncScreen.route(bringBack: true));
+    _reload();
+    if (id != null && mounted) await Navigator.of(context).push(TripScreen.route(id));
   }
 
   void _showAbout() {
