@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:photo_manager/photo_manager.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -60,6 +61,24 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   int _nextCatch = 0;
   StoredCatch? _moment;
   Timer? _momentTimer;
+  // The trip's photos (Jason, 2026-12-28: "use all the photos during the time
+  // of the track"): each shows for a few seconds as the replay reaches the time
+  // it was taken, with the replay held.
+  static const _photoHold = Duration(milliseconds: 3200);
+  int _nextPhoto = 0;
+  AssetEntity? _photo;
+  Duration? _photoUntil;
+  List<(int, AssetEntity)> get _replayPhotos {
+    final ph = _photos, d = _data;
+    if (ph == null || d == null) return const [];
+    final s = d.trip.stats;
+    final l = <(int, AssetEntity)>[
+      for (final a in [...ph.byCatch.values.expand((x) => x), ...ph.unmatched])
+        if (a.createDateTime.millisecondsSinceEpoch >= s.startMs && a.createDateTime.millisecondsSinceEpoch <= s.endMs)
+          (a.createDateTime.millisecondsSinceEpoch, a)
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    return l;
+  }
 
   static const _sheetInitial = 0.42;
 
@@ -166,6 +185,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       _playing = false;
       _replayT = null;
       _moment = null;
+      _photo = null;
+      _photoUntil = null;
     });
     _mapKey.currentState?.setReplayTime(null);
   }
@@ -175,7 +196,12 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     _replayT = t;
     _nextCatch = d.catches.indexWhere((c) => (c.event.t ?? 0) > t);
     if (_nextCatch < 0) _nextCatch = d.catches.length;
-    _mapKey.currentState?.setReplayTime(t);
+    final ph = _replayPhotos;
+    _nextPhoto = ph.indexWhere((x) => x.$1 > t);
+    if (_nextPhoto < 0) _nextPhoto = ph.length;
+    _photo = null;
+    _photoUntil = null;
+    _mapKey.currentState?.setReplayTime(t, speed: _speeds[_speedIndex]);
   }
 
   void _tick(Duration elapsed) {
@@ -183,6 +209,15 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final s = d.trip.stats;
     final dt = _lastTick == null ? Duration.zero : elapsed - _lastTick!;
     _lastTick = elapsed;
+    // a photo on screen holds the replay
+    if (_photoUntil != null) {
+      if (elapsed < _photoUntil!) return;
+      setState(() {
+        _photo = null;
+        _photoUntil = null;
+      });
+      return;
+    }
     var t = (_replayT ?? s.startMs) + dt.inMicroseconds * _speeds[_speedIndex] ~/ 1000;
     if (t >= s.endMs) {
       t = s.endMs;
@@ -194,8 +229,14 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       final c = d.catches[_nextCatch++];
       if (c.event.t != null) _showMoment(c);
     }
+    final ph = _replayPhotos;
+    if (_nextPhoto < ph.length && ph[_nextPhoto].$1 <= t) {
+      t = ph[_nextPhoto].$1;
+      _photo = ph[_nextPhoto++].$2;
+      _photoUntil = elapsed + _photoHold;
+    }
     _replayT = t;
-    _mapKey.currentState?.setReplayTime(t);
+    _mapKey.currentState?.setReplayTime(t, speed: _speeds[_speedIndex]);
     setState(() {});
   }
 
@@ -412,6 +453,17 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                   child: _moment == null
                       ? const SizedBox.shrink()
                       : MomentBanner(key: ValueKey(_moment!.id), data: d, c: _moment!),
+                ),
+              ),
+            ),
+            // A photo from the trip, as the replay reaches it.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: _photo == null
+                      ? const SizedBox.shrink()
+                      : ReplayPhoto(key: ValueKey(_photo!.id), asset: _photo!, bottom: _sheetInitial * 0.75),
                 ),
               ),
             ),
