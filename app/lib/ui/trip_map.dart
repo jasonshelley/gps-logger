@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:math' show Point;
 
 import 'package:flutter/material.dart';
@@ -8,8 +7,10 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../core/drifts.dart';
 import '../core/geo.dart';
 import '../core/log_csv.dart';
+import '../core/replay_camera.dart';
 import '../core/trips.dart';
 import '../data/repository.dart';
+import 'replay_track.dart';
 import 'theme.dart';
 
 /// OpenFreeMap's Liberty style: free vector tiles with no API key. Blue
@@ -18,17 +19,9 @@ import 'theme.dart';
 /// hard to make out outdoors.
 const _mapStyle = 'https://tiles.openfreemap.org/styles/liberty';
 
-/// The dark outline under the route and around the pins, so the speed
-/// colours stand out on blue water and light land alike.
-const _outline = '#0f172a';
-
-/// Dots: 5 px across with their dark edge, 10 to 20 px apart on screen.
-const double _dotPx = 3.5;
-const double _dotEdge = 0.75;
-const double _dotGap = 10;
-
-/// The zoom from which every dot shows. Each zoom out from there drops half.
-const int _dotZoom = 17;
+/// The style's water, for the odd moment when neither picture of the map
+/// reaches a corner of the screen.
+const _water = Color(0xFF9EBDFF);
 
 /// The trip map: speed-shaded route, start and end, catch pins per angler,
 /// and the boat marker and reveal filters the replay drives.
@@ -50,7 +43,10 @@ class TripMap extends StatefulWidget {
   State<TripMap> createState() => TripMapState();
 }
 
-class TripMapState extends State<TripMap> {
+class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
+  static final _outline = colorHex(kTrackOutline);
+  static final _aheadColor = colorHex(kTrackAhead);
+
   MapLibreMapController? _map;
   bool _styleReady = false;
   // Replay time wanted and last applied to the map; -1 means the whole trip.
@@ -81,15 +77,14 @@ class TripMapState extends State<TripMap> {
   // the stretch halves evenly. Zooming out drops the lower levels, so the gap
   // stays 10 to 20 px on screen and a dot never moves (as dots() on the page
   // and TV review).
+  late final List<TrackDot> _trackDots = widget.data.track.isEmpty
+      ? const []
+      : trackDots(widget.data.track, _inDrift, dotStepM(widget.data.track.first.lat), gapMs: segmentGap.inMilliseconds);
   Map<String, dynamic> _dotsGeoJson() {
-    final pts = widget.data.track;
-    if (pts.isEmpty) return _empty;
-    // the gap that is [_dotGap] px at zoom [_dotZoom]
-    final stepM = _dotGap * 40075016 * math.cos(pts.first.lat * math.pi / 180) / 512 / (1 << _dotZoom);
     return {
       'type': 'FeatureCollection',
       'features': [
-        for (final d in trackDots(pts, _inDrift, stepM, gapMs: segmentGap.inMilliseconds))
+        for (final d in _trackDots)
           {
             'type': 'Feature',
             'properties': {'t': d.t, 'speed': d.speedKmh, 'lv': d.level},
@@ -102,17 +97,19 @@ class TripMapState extends State<TripMap> {
     };
   }
 
-  // The levels to show: all at zoom [_dotZoom], one less for each zoom out.
+  // The levels to show: all at zoom [kDotZoom], one less for each zoom out.
   // The map works a filter out again at each whole zoom.
   static final _dots = [
     '>=',
     ['get', 'lv'],
-    ['step', ['zoom'], _dotZoom, for (var z = 1; z <= _dotZoom; z++) ...[z, _dotZoom - z]],
+    ['step', ['zoom'], kDotZoom, for (var z = 1; z <= kDotZoom; z++) ...[z, kDotZoom - z]],
   ];
   static List<Object> _and(List<Object> a, List<Object> b) => ['all', a, b];
 
   @override
   void dispose() {
+    _zoom.dispose();
+    _time.dispose();
     _map?.onFeatureTapped.clear();
     super.dispose();
   }
@@ -215,6 +212,20 @@ class TripMapState extends State<TripMap> {
 
   static const _empty = {'type': 'FeatureCollection', 'features': <dynamic>[]};
 
+  // The track still to come. All of a layer's properties go in each time:
+  // setLayerProperties puts the ones left out back to MapLibre's defaults,
+  // which made these small dots large and grey (b240 to b256).
+  static LineLayerProperties _aheadLine(double opacity) => LineLayerProperties(
+      lineColor: _aheadColor, lineWidth: 3.0, lineOpacity: opacity, lineJoin: 'round', lineCap: 'round');
+  static CircleLayerProperties _aheadDots(double opacity) =>
+      CircleLayerProperties(circleRadius: kDotPx / 2, circleColor: _aheadColor, circleOpacity: opacity);
+
+  /// Every layer of the trip, which a playing replay draws itself instead.
+  static const _layers = [
+    'route-ghost', 'route-casing', 'route-line', 'dots-ghost', 'dots', //
+    'ends', 'catch-halo', 'catch-pin', 'boat-halo', 'boat',
+  ];
+
   // ---- Map setup ----
 
   LatLngBounds? _bounds() {
@@ -230,6 +241,7 @@ class TripMapState extends State<TripMap> {
   }
 
   void fitRoute({bool animate = true}) {
+    if (_playing || _stage) return; // a playing replay has the camera
     _shown = null;
     final m = _map, b = _bounds();
     if (m == null || b == null) return;
@@ -256,19 +268,13 @@ class TripMapState extends State<TripMap> {
     await m.addLineLayer(
         'route',
         'route-ghost',
-        const LineLayerProperties(
-          lineColor: '#64748b',
-          lineWidth: 3.0,
-          lineOpacity: 0.0,
-          lineJoin: 'round',
-          lineCap: 'round',
-        ),
+        _aheadLine(0),
         filter: _drift,
         enableInteraction: false);
     await m.addLineLayer(
         'route',
         'route-casing',
-        const LineLayerProperties(
+        LineLayerProperties(
             lineColor: _outline, lineWidth: 7.5, lineOpacity: 0.85, lineJoin: 'round', lineCap: 'round'),
         filter: _drift,
         enableInteraction: false);
@@ -280,16 +286,16 @@ class TripMapState extends State<TripMap> {
         enableInteraction: false);
     await m.addGeoJsonSource('dots', _dotsGeoJson());
     await m.addCircleLayer('dots', 'dots-ghost',
-        const CircleLayerProperties(circleRadius: _dotPx / 2, circleColor: '#64748b', circleOpacity: 0.0),
+        _aheadDots(0),
         filter: _dots, enableInteraction: false);
     await m.addCircleLayer(
         'dots',
         'dots',
         CircleLayerProperties(
-          circleRadius: _dotPx / 2,
+          circleRadius: kDotPx / 2,
           circleColor: speedColor,
           circleStrokeColor: _outline,
-          circleStrokeWidth: _dotEdge,
+          circleStrokeWidth: kDotEdge,
         ),
         filter: _dots,
         enableInteraction: false);
@@ -306,7 +312,7 @@ class TripMapState extends State<TripMap> {
     await m.addCircleLayer(
         'catches',
         'catch-halo',
-        const CircleLayerProperties(circleRadius: 12.0, circleColor: _outline, circleOpacity: 0.8),
+        CircleLayerProperties(circleRadius: 12.0, circleColor: _outline, circleOpacity: 0.8),
         filter: _always,
         enableInteraction: false);
     await m.addCircleLayer(
@@ -347,28 +353,67 @@ class TripMapState extends State<TripMap> {
     });
 
     _styleReady = true;
+    if (_stage) {
+      // the style loaded again under a playing replay
+      await m.setLayersVisibility(_layers, false);
+      return;
+    }
     fitRoute(animate: false);
     if (_want != _have) unawaited(_apply());
+    // The second map for the replay, once this one has had time to load.
+    if (!_two && widget.data.track.length > 1) {
+      Future<void>.delayed(const Duration(milliseconds: 1500), () {
+        if (mounted) setState(() => _two = true);
+      });
+    }
   }
 
   // ---- Replay ----
+  //
+  // Paused or moved by hand, the replay is layers on the map, so it can be
+  // looked around in. Playing, it has to be smooth, and the live map isn't: it
+  // draws every road and name again for each step of a zoom (Jason,
+  // 2026-12-28: "The lag is better but not good"). So a playing replay leaves
+  // the maps alone. There are two. One shows this view with the track, catches
+  // and boat drawn over it ([ReplayTrackPainter]). The other goes to the next
+  // view, out of sight, and loads it. To zoom, the phone only scales and fades
+  // the two finished pictures.
 
   /// Shows the trip up to [t] (ms), or the whole trip when null. [speed] is
-  /// the replay's speed (trip time per screen time), for the camera's hold.
-  /// [settle] brings the track right up to [t] now, for when no later time
-  /// follows (paused, moved by hand, or over).
-  void setReplayTime(int? t, {int speed = 60, bool settle = false}) {
+  /// the replay's speed (trip time per screen time), for how long views stay.
+  void setReplayTime(int? t, {int speed = 60, bool playing = false}) {
     _want = t ?? _whole;
-    _settle = _settle || settle || t == null;
-    if (_styleReady && !_updating) _applying = _apply();
-    if (t != null) {
-      _follow(t, speed);
-    } else {
-      _move++;
-      _moving = false;
+    if (t != null && playing) {
+      if (!_playing) {
+        _playing = true;
+        unawaited(_play(speed));
+      } else if (_stage) {
+        _time.value = t;
+        if (!_moving) _follow(speed);
+      } else if (_styleReady && !_moving) {
+        // no second map (still loading, or no signal): the map's own layers
+        if (!_updating) unawaited(_apply());
+        _followLive(speed);
+      }
+      return;
+    }
+    _playing = false;
+    if (_stage) {
+      if (t != null) _time.value = t;
+      unawaited(_leave());
+      return;
+    }
+    _move++;
+    _moving = false;
+    if (_styleReady && !_updating) unawaited(_apply());
+    if (t == null) {
       if (_shown != null) fitRoute();
+    } else {
+      _followLive(speed);
     }
   }
+
+  bool _playing = false;
 
   /// Whether the camera is on its way to another view. The replay stands still
   /// meanwhile (Jason, 2026-12-28: "The action needs to stop while zooming").
@@ -379,118 +424,260 @@ class TripMapState extends State<TripMap> {
   /// When the camera next changes view after [t], or null.
   int? nextView(int t, int speed) {
     for (final v in _viewsAt(speed)) {
-      if (v.$1 > t) return v.$1;
+      if (v.t > t) return v.t;
     }
     return null;
   }
 
-  // ---- Camera: close in on each drift, back out while motoring ----
-  // Shared with the replay page and TV review: a drift fills the view with
-  // about 100 m round it (160 m across at least); a run between drifts shows
-  // the run and the next drift together; a view stays up at least 4 s on
-  // screen, so a short run slides straight on to the next drift; drifts one
-  // after another in the same place share a view; moves take 1.2 s, and the
-  // replay waits for them.
-
-  List<(int, LatLngBounds)>? _views;
+  List<ReplayView>? _views;
   int _viewSpeed = 0;
-  LatLngBounds? _shown;
-
-  LatLngBounds _box(int i0, int i1, double marginM) {
-    final pts = widget.data.track;
-    var a = 90.0, b = -90.0, c = 180.0, d = -180.0;
-    for (var i = i0; i <= i1; i++) {
-      final p = pts[i];
-      a = math.min(a, p.lat);
-      b = math.max(b, p.lat);
-      c = math.min(c, p.lon);
-      d = math.max(d, p.lon);
-    }
-    final mLat = 111320.0, mLon = 111320.0 * math.cos((a + b) / 2 * math.pi / 180);
-    var dLat = marginM / mLat, dLon = marginM / mLon;
-    // at least 160 m across
-    dLat = math.max(dLat, (160 / mLat - (b - a)) / 2);
-    dLon = math.max(dLon, (160 / mLon - (d - c)) / 2);
-    return LatLngBounds(southwest: LatLng(a - dLat, c - dLon), northeast: LatLng(b + dLat, d + dLon));
-  }
-
-  List<(int, LatLngBounds)> _makeViews(int speed) {
-    final pts = widget.data.track, ds = _drifts, last = pts.length - 1;
-    if (pts.length < 2) return const [];
-    if (ds.isEmpty) return [(pts.first.t, _box(0, last, 60))];
-    final v = <(int, LatLngBounds, bool)>[(pts.first.t, _box(0, ds.first.i1, 60), true)];
-    for (var k = 0; k < ds.length; k++) {
-      final d = ds[k];
-      v.add((d.startMs, _box(d.i0, d.i1, 100), false));
-      v.add((d.endMs, k + 1 < ds.length ? _box(d.i1, ds[k + 1].i1, 60) : _box(d.i0, last, 60), true));
-    }
-    final hold = 4000 * speed;
-    final out = <(int, LatLngBounds)>[];
-    double? least; // the smallest drift in the last view, when it's a view of drifts
-    for (var i = 0; i < v.length; i++) {
-      final (start, b, run) = v[i];
-      final end = i + 1 < v.length ? v[i + 1].$1 : pts.last.t;
-      if (run && i > 0 && end - start < hold) continue;
-      if (!run && least != null) {
-        final a = out.last.$2;
-        final both = LatLngBounds(
-            southwest: LatLng(math.min(a.southwest.latitude, b.southwest.latitude),
-                math.min(a.southwest.longitude, b.southwest.longitude)),
-            northeast: LatLng(math.max(a.northeast.latitude, b.northeast.latitude),
-                math.max(a.northeast.longitude, b.northeast.longitude)));
-        final small = math.min(least, _size(b));
-        if (_size(both) <= small * 2.2) {
-          out.last = (out.last.$1, both);
-          least = small;
-          continue;
-        }
-      }
-      out.add((out.isEmpty ? start : math.max(start, out.last.$1 + hold), b));
-      least = run ? null : _size(b);
-    }
-    return out;
-  }
-
-  /// The longer side of [b], in degrees of latitude.
-  static double _size(LatLngBounds b) => math.max(
-      b.northeast.latitude - b.southwest.latitude,
-      (b.northeast.longitude - b.southwest.longitude) * math.cos(b.northeast.latitude * math.pi / 180));
-
-  List<(int, LatLngBounds)> _viewsAt(int speed) {
+  List<ReplayView> _viewsAt(int speed) {
     if (_views == null || _viewSpeed != speed) {
-      _views = _makeViews(speed);
+      _views = replayViews(widget.data.track, _drifts, speed);
       _viewSpeed = speed;
     }
     return _views!;
   }
 
-  void _follow(int t, int speed) {
+  /// The number of the view at [t].
+  static int _viewAt(List<ReplayView> vs, int t) {
+    var i = 0;
+    while (i + 1 < vs.length && vs[i + 1].t <= t) {
+      i++;
+    }
+    return i;
+  }
+
+  ReplayCamera _fit(ReplayView v) => ReplayCamera.fit(v.box, _size.width, _size.height,
+      left: 40, right: 40, top: 110, bottom: widget.bottomPadding + 24);
+
+  // ---- Playing: two maps ----
+
+  Size _size = Size.zero;
+  bool _two = false; // the second map is on the screen, under the first
+  final _twoReady = Completer<void>();
+  bool _stage = false; // the replay is drawn over the maps
+  final _maps = <MapLibreMapController?>[null, null];
+  final _idle = <Completer<void>?>[null, null];
+  final _cams = <ReplayCamera?>[null, null]; // where each map is
+  final _loads = <Future<void>?>[null, null]; // done once it has all it shows
+  int _front = 0;
+  bool _going = false; // on the way from the front map's view to the other's
+  bool _dissolve = false; // the views are too far apart to slide between
+  late final _zoom = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
+  late final _eased = CurvedAnimation(parent: _zoom, curve: Curves.easeInOutCubic);
+  final _time = ValueNotifier<int>(0);
+  late final _track = ReplayTrack(widget.data, _drifts, _trackDots);
+
+  /// Sends map [i] to [c] and loads what it shows there.
+  Future<void> _load(int i, ReplayCamera c) {
+    if (_cams[i] == c && _loads[i] != null) return _loads[i]!;
+    _cams[i] = c;
+    return _loads[i] = () async {
+      try {
+        await _maps[i]!.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(target: LatLng(c.lat, c.lon), zoom: c.zoom)));
+        if (_cams[i] != c) return;
+        final idle = _idle[i] = Completer<void>();
+        // with no signal, or already there, it may never say
+        await idle.future.timeout(const Duration(milliseconds: 2500));
+      } catch (_) {}
+    }();
+  }
+
+  void _onIdle(int i) {
+    final c = _idle[i];
+    _idle[i] = null;
+    if (c != null && !c.isCompleted) c.complete();
+  }
+
+  Future<void> _play(int speed) async {
+    final m = _map, move = ++_move;
+    if (m == null || !_styleReady) return;
+    _moving = true;
+    try {
+      if (!_twoReady.isCompleted) {
+        if (!_two) setState(() => _two = true);
+        await _twoReady.future.timeout(const Duration(seconds: 4));
+        if (move != _move) return;
+      }
+      if (!_stage) {
+        var p = await m.queryCameraPosition();
+        if (move != _move || p == null) return;
+        if (p.bearing != 0 || p.tilt != 0) {
+          p = CameraPosition(target: p.target, zoom: p.zoom);
+          await m.moveCamera(CameraUpdate.newCameraPosition(p));
+          if (move != _move) return;
+        }
+        _time.value = _want;
+        _front = 0;
+        _cams[0] = ReplayCamera.of(p.target.latitude, p.target.longitude, p.zoom);
+        _loads[0] = Future.value();
+        setState(() => _stage = true);
+        await WidgetsBinding.instance.endOfFrame; // the drawn track is up before the map's goes
+      }
+      if (move != _move) return;
+      await m.setLayersVisibility(_layers, false);
+      if (move != _move) return;
+      _moving = false;
+      _follow(speed);
+    } catch (_) {
+      // No second map yet: the map's own layers show it this time.
+    } finally {
+      if (move == _move && !_going) _moving = false;
+    }
+  }
+
+  void _follow(int speed) {
+    final vs = _viewsAt(speed);
+    if (vs.isEmpty || _size.isEmpty) return;
+    final i = _viewAt(vs, _want), c = _fit(vs[i]);
+    if (!_cams[_front]!.sameAs(c, _size.height)) {
+      unawaited(_go(c, speed));
+    } else if (i + 1 < vs.length) {
+      // the next view, ahead of time
+      unawaited(_load(1 - _front, _fit(vs[i + 1])));
+    }
+  }
+
+  Future<void> _go(ReplayCamera to, int speed) async {
+    final move = ++_move, back = 1 - _front, from = _cams[_front]!;
+    _moving = true;
+    await _load(back, to);
+    if (move != _move || !mounted) return;
+    _track.prepare(from.k, to.k);
+    setState(() {
+      _going = true;
+      _dissolve = from.bareTowards(to, _size.width, _size.height) > 0.15;
+    });
+    try {
+      await _zoom.forward(from: 0).orCancel;
+    } on TickerCanceled {
+      // paused on the way
+    }
+    if (!mounted) return;
+    if (move == _move) {
+      _arrive();
+      _moving = false;
+      _follow(speed);
+    }
+  }
+
+  void _arrive() {
+    if (!_going) return;
+    setState(() {
+      _going = false;
+      _front = 1 - _front;
+    });
+  }
+
+  /// Paused, moved by hand or over: the first map takes over again, with its
+  /// own layers, once it shows the same as the replay did.
+  Future<void> _leave() async {
+    final m = _map!, move = ++_move;
+    _zoom.stop();
+    _arrive();
+    _moving = false;
+    final vs = _views;
+    if (_want != _whole && vs != null && vs.isNotEmpty) {
+      final v = _shown = vs[_viewAt(vs, _want)];
+      await _load(0, _fit(v));
+    } else {
+      final b = _bounds();
+      if (b != null) {
+        await _load(
+            0,
+            ReplayCamera.fit(
+                GeoBounds(b.southwest.latitude, b.southwest.longitude, b.northeast.latitude, b.northeast.longitude),
+                _size.width,
+                _size.height,
+                left: 48,
+                right: 48,
+                top: 110,
+                bottom: widget.bottomPadding + 32));
+      }
+    }
+    if (move != _move || !mounted) return;
+    try {
+      _settle = true;
+      if (!_updating) await _apply();
+      if (move != _move) return;
+      _idle[0] = Completer<void>();
+      await m.setLayersVisibility(_layers, true);
+      await _idle[0]?.future.timeout(const Duration(milliseconds: 600));
+    } catch (_) {}
+    if (move != _move || !mounted) return;
+    setState(() {
+      _stage = false;
+      _front = 0;
+    });
+    _cams[0] = _loads[0] = null; // it can be moved by hand now
+  }
+
+  double get _f => _going ? _eased.value : 0;
+  ReplayCamera get _camera =>
+      _going && !_dissolve ? _cams[_front]!.towards(_cams[1 - _front]!, _f) : _cams[_front]!;
+
+  List<TrackLook> _looks() {
+    final a = _cams[_front];
+    if (a == null) return const [];
+    final la = dotLevelAt(a.zoom);
+    if (!_going) return [(camera: a, dotLevel: la, opacity: 1)];
+    final b = _cams[1 - _front]!, lb = dotLevelAt(b.zoom);
+    if (_dissolve) return [(camera: a, dotLevel: la, opacity: 1 - _f), (camera: b, dotLevel: lb, opacity: _f)];
+    return [(camera: _camera, dotLevel: la + (lb - la) * _f, opacity: 1)];
+  }
+
+  // Whichever map is closest in lies over the other and fades: in on the way
+  // in, out on the way out.
+  int get _top {
+    if (!_going) return _front;
+    final back = 1 - _front;
+    return _dissolve || _cams[back]!.k >= _cams[_front]!.k ? back : _front;
+  }
+
+  double _opacity(int i) {
+    if (!_going || i != _top) return 1;
+    if (_dissolve) return _f;
+    return i == _front ? 1 - const Interval(0.35, 0.85).transform(_f) : const Interval(0.15, 0.65).transform(_f);
+  }
+
+  Matrix4 _place(int i) {
+    final own = _cams[i];
+    if (!_going || _dissolve || own == null) return Matrix4.identity();
+    final c = _camera, s = c.k / own.k, w = _size.width / 2, h = _size.height / 2;
+    return Matrix4.identity()
+      ..translateByDouble((own.x - c.x) * c.k + w * (1 - s), (own.y - c.y) * c.k + h * (1 - s), 0, 1)
+      ..scaleByDouble(s, s, 1, 1);
+  }
+
+  // ---- Not playing: the map itself ----
+
+  ReplayView? _shown;
+
+  void _followLive(int speed) {
     final m = _map;
     if (m == null || !_styleReady) return;
     final vs = _viewsAt(speed);
     if (vs.isEmpty) return;
-    var b = vs.first.$2;
-    for (final v in vs) {
-      if (v.$1 <= t) b = v.$2;
-    }
-    if (b == _shown) return;
-    _shown = b;
-    unawaited(_moveTo(m, b));
+    final v = vs[_viewAt(vs, _want)];
+    if (v == _shown) return;
+    _shown = v;
+    unawaited(_moveLive(m, v));
   }
 
-  Future<void> _moveTo(MapLibreMapController m, LatLngBounds b) async {
+  Future<void> _moveLive(MapLibreMapController m, ReplayView v) async {
     final move = ++_move;
     _moving = true;
-    _settle = true;
     try {
-      // The track catches up first, so the map has nothing to do on the way
-      // but move.
-      if (!_updating) _applying = _apply();
-      await _applying;
-      if (move != _move) return;
+      final b = v.box;
       await m
           .animateCamera(
-              CameraUpdate.newLatLngBounds(b, left: 40, right: 40, top: 110, bottom: widget.bottomPadding + 24),
+              CameraUpdate.newLatLngBounds(
+                  LatLngBounds(southwest: LatLng(b.minLat, b.minLon), northeast: LatLng(b.maxLat, b.maxLon)),
+                  left: 40,
+                  right: 40,
+                  top: 110,
+                  bottom: widget.bottomPadding + 24),
               duration: const Duration(milliseconds: 1200))
           .timeout(const Duration(seconds: 3));
     } catch (_) {
@@ -500,12 +687,7 @@ class TripMapState extends State<TripMap> {
     }
   }
 
-  // The boat moves on every frame. The track behind it is worked out again by
-  // the map each time it changes, so it follows a few times a second.
-  static const _trackEvery = Duration(milliseconds: 120);
-  final _sinceTrack = Stopwatch();
-  bool _settle = false;
-  Future<void> _applying = Future.value();
+  bool _settle = false; // apply once more, even with no new time
 
   Future<void> _apply() async {
     final m = _map;
@@ -516,36 +698,28 @@ class TripMapState extends State<TripMap> {
       while (_have != _want || _settle) {
         final t = _want;
         final starting = _have == _whole;
-        final track = starting || _settle || !_sinceTrack.isRunning || _sinceTrack.elapsed >= _trackEvery;
         _settle = false;
         _have = t;
-        if (track) {
-          _sinceTrack
-            ..reset()
-            ..start();
-        }
         if (t == _whole) {
           await m.setLayerFilter('route-line', _drift);
           await m.setLayerFilter('route-casing', _drift);
           await m.setLayerFilter('dots', _dots);
           await m.setLayerFilter('catch-pin', _always);
           await m.setLayerFilter('catch-halo', _always);
-          await m.setLayerProperties('route-ghost', const LineLayerProperties(lineOpacity: 0.0));
-          await m.setLayerProperties('dots-ghost', const CircleLayerProperties(circleOpacity: 0.0));
+          await m.setLayerProperties('route-ghost', _aheadLine(0));
+          await m.setLayerProperties('dots-ghost', _aheadDots(0));
           await m.setGeoJsonSource('boat', _empty);
         } else {
           final shown = ['<=', ['get', 't'], t];
           if (starting) {
-            await m.setLayerProperties('route-ghost', const LineLayerProperties(lineOpacity: 0.45));
-            await m.setLayerProperties('dots-ghost', const CircleLayerProperties(circleOpacity: 0.45));
+            await m.setLayerProperties('route-ghost', _aheadLine(kTrackAheadOpacity));
+            await m.setLayerProperties('dots-ghost', _aheadDots(kTrackAheadOpacity));
           }
-          if (track) {
-            await m.setLayerFilter('route-line', _and(_drift, shown));
-            await m.setLayerFilter('route-casing', _and(_drift, shown));
-            await m.setLayerFilter('dots', _and(_dots, shown));
-            await m.setLayerFilter('catch-pin', shown);
-            await m.setLayerFilter('catch-halo', shown);
-          }
+          await m.setLayerFilter('route-line', _and(_drift, shown));
+          await m.setLayerFilter('route-casing', _and(_drift, shown));
+          await m.setLayerFilter('dots', _and(_dots, shown));
+          await m.setLayerFilter('catch-pin', shown);
+          await m.setLayerFilter('catch-halo', shown);
           final pos = positionAt(widget.data.track, t);
           if (pos != null) await m.setGeoJsonSource('boat', _point(pos.$1, pos.$2));
         }
@@ -559,6 +733,73 @@ class TripMapState extends State<TripMap> {
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      _size = box.biggest;
+      final maps = [
+        for (var i = 0; i < (_two ? 2 : 1); i++)
+          AnimatedBuilder(
+            key: ValueKey(i),
+            animation: _zoom,
+            child: i == 0 ? _liveMap() : _secondMap(),
+            builder: (_, map) => Offstage(
+              offstage: i == 1 && !_stage,
+              child: Opacity(opacity: _opacity(i), child: Transform(transform: _place(i), child: map)),
+            ),
+          ),
+      ];
+      return ClipRect(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const ColoredBox(key: ValueKey('water'), color: _water),
+            // A playing replay has the camera, so the maps take no touches.
+            IgnorePointer(
+              key: const ValueKey('maps'),
+              ignoring: _stage,
+              child: Stack(fit: StackFit.expand, children: _top == 0 ? maps.reversed.toList() : maps),
+            ),
+            if (_stage)
+              IgnorePointer(
+                key: const ValueKey('track'),
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: ReplayTrackPainter(
+                        track: _track,
+                        time: () => _time.value,
+                        looks: _looks,
+                        repaint: Listenable.merge([_time, _zoom])),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    });
+  }
+
+  /// Land and water only, for the replay's next view.
+  Widget _secondMap() {
+    final b = _bounds();
+    return MapLibreMap(
+      styleString: _mapStyle,
+      initialCameraPosition: CameraPosition(target: b == null ? const LatLng(0, 0) : _center(b), zoom: 12),
+      onMapCreated: (c) => _maps[1] = c,
+      onStyleLoadedCallback: () {
+        if (!_twoReady.isCompleted) _twoReady.complete();
+      },
+      onMapIdle: () => _onIdle(1),
+      compassEnabled: false,
+      tiltGesturesEnabled: false,
+      attributionButtonPosition: AttributionButtonPosition.bottomRight,
+      attributionButtonMargins: Point(8, widget.bottomPadding + 8),
+    );
+  }
+
+  static LatLng _center(LatLngBounds b) => LatLng(
+      (b.southwest.latitude + b.northeast.latitude) / 2, (b.southwest.longitude + b.northeast.longitude) / 2);
+
+  Widget _liveMap() {
     final b = widget.data.trip.stats.bounds;
     return MapLibreMap(
       styleString: _mapStyle,
@@ -566,7 +807,8 @@ class TripMapState extends State<TripMap> {
         target: b == null ? const LatLng(-33.85, 151.25) : LatLng(b.centerLat, b.centerLon),
         zoom: 12,
       ),
-      onMapCreated: (c) => _map = c,
+      onMapCreated: (c) => _map = _maps[0] = c,
+      onMapIdle: () => _onIdle(0),
       onStyleLoadedCallback: () {
         _styleReady = false;
         _have = _whole; // a fresh style shows the whole trip

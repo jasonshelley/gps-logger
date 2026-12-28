@@ -54,7 +54,11 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   // Replay.
   late final Ticker _ticker = createTicker(_tick);
   Duration? _lastTick;
-  int? _replayT; // null = not replaying
+  // Only what shows the time follows it: building the whole screen again for
+  // each step of the boat made the replay lag.
+  final _replayTime = ValueNotifier<int?>(null); // null = not replaying
+  int? get _replayT => _replayTime.value;
+  set _replayT(int? t) => _replayTime.value = t;
   bool _playing = false;
   int _speedIndex = 2;
   static const _speeds = [30, 60, 120, 300, 600, 1200];
@@ -68,9 +72,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   int _nextPhoto = 0;
   AssetEntity? _photo;
   Duration? _photoUntil;
-  List<(int, AssetEntity)> get _replayPhotos {
-    final ph = _photos, d = _data;
-    if (ph == null || d == null) return const [];
+  List<(int, AssetEntity)> _replayPhotos = const [];
+  static List<(int, AssetEntity)> _photosDuring(TripData d, TripPhotos ph) {
     final s = d.trip.stats;
     final l = <(int, AssetEntity)>[
       for (final a in [...ph.byCatch.values.expand((x) => x), ...ph.unmatched])
@@ -91,6 +94,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   @override
   void dispose() {
     _ticker.dispose();
+    _replayTime.dispose();
     _momentTimer?.cancel();
     _sheet.dispose();
     super.dispose();
@@ -126,7 +130,12 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     if (d == null) return;
     try {
       final ph = await PhotoService.forTrip(d);
-      if (mounted) setState(() => _photos = ph);
+      if (mounted) {
+        setState(() {
+          _photos = ph;
+          _replayPhotos = _photosDuring(d, ph);
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _photos = const TripPhotos(PhotoAccess.denied, {}, []));
     }
@@ -146,12 +155,12 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     }
   }
 
-  /// Replays the trip in about 40 seconds.
+  /// Replays the trip in about two minutes, so there's time to see each drift.
   int _defaultSpeed(TripData d) {
     final secs = d.trip.stats.duration.inSeconds;
     var best = 0;
     for (var i = 0; i < _speeds.length; i++) {
-      if ((secs / _speeds[i] - 40).abs() < (secs / _speeds[best] - 40).abs()) best = i;
+      if ((secs / _speeds[i] - 120).abs() < (secs / _speeds[best] - 120).abs()) best = i;
     }
     return best;
   }
@@ -165,12 +174,12 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     if (_playing) {
       _ticker.stop();
       setState(() => _playing = false);
-      _mapKey.currentState?.setReplayTime(_replayT, speed: _speeds[_speedIndex], settle: true);
+      _mapKey.currentState?.setReplayTime(_replayT, speed: _speeds[_speedIndex]);
       return;
     }
     var t = _replayT ?? s.startMs;
     if (t >= s.endMs) t = s.startMs;
-    _seek(t);
+    _seek(t, playing: true);
     _lastTick = null;
     _ticker.start();
     setState(() => _playing = true);
@@ -192,7 +201,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     _mapKey.currentState?.setReplayTime(null);
   }
 
-  void _seek(int t) {
+  void _seek(int t, {bool playing = false}) {
     final d = _data!;
     _replayT = t;
     _nextCatch = d.catches.indexWhere((c) => (c.event.t ?? 0) > t);
@@ -202,7 +211,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     if (_nextPhoto < 0) _nextPhoto = ph.length;
     _photo = null;
     _photoUntil = null;
-    _mapKey.currentState?.setReplayTime(t, speed: _speeds[_speedIndex], settle: true);
+    _mapKey.currentState?.setReplayTime(t, speed: _speeds[_speedIndex], playing: playing);
   }
 
   void _tick(Duration elapsed) {
@@ -229,7 +238,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     if (t >= s.endMs) {
       t = s.endMs;
       _ticker.stop();
-      _playing = false;
+      setState(() => _playing = false);
     }
     // Catch moments.
     while (_nextCatch < d.catches.length && (d.catches[_nextCatch].event.t ?? 0) <= t) {
@@ -239,12 +248,11 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final ph = _replayPhotos;
     if (_nextPhoto < ph.length && ph[_nextPhoto].$1 <= t) {
       t = ph[_nextPhoto].$1;
-      _photo = ph[_nextPhoto++].$2;
+      setState(() => _photo = ph[_nextPhoto++].$2);
       _photoUntil = elapsed + _photoHold;
     }
     _replayT = t;
-    map?.setReplayTime(t, speed: speed, settle: !_playing);
-    setState(() {});
+    map?.setReplayTime(t, speed: speed, playing: _playing);
   }
 
   void _showMoment(StoredCatch c) {
@@ -601,7 +609,6 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final s = d.trip.stats;
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-    final now = _replayT ?? s.startMs;
     final canReplay = d.track.length > 1 && s.endMs > s.startMs;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
@@ -620,49 +627,55 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
               ),
             ),
             Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SliderTheme(
-                    data: SliderTheme.of(context).copyWith(overlayShape: SliderComponentShape.noOverlay),
-                    child: Slider(
-                      value: now.clamp(s.startMs, s.endMs).toDouble(),
-                      min: s.startMs.toDouble(),
-                      max: (s.endMs > s.startMs ? s.endMs : s.startMs + 1).toDouble(),
-                      onChanged: canReplay
-                          ? (v) {
-                              if (_playing) {
-                                _ticker.stop();
-                                _playing = false;
-                              }
-                              setState(() => _seek(v.round()));
-                            }
-                          : null,
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Row(
-                      children: [
-                        Text(
-                          _replayT == null ? 'Replay' : Fmt.timeMs(now),
-                          style: t.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
+              child: ValueListenableBuilder(
+                valueListenable: _replayTime,
+                builder: (context, at, _) {
+                  final now = at ?? s.startMs;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SliderTheme(
+                        data: SliderTheme.of(context).copyWith(overlayShape: SliderComponentShape.noOverlay),
+                        child: Slider(
+                          value: now.clamp(s.startMs, s.endMs).toDouble(),
+                          min: s.startMs.toDouble(),
+                          max: (s.endMs > s.startMs ? s.endMs : s.startMs + 1).toDouble(),
+                          onChanged: canReplay
+                              ? (v) {
+                                  if (_playing) {
+                                    _ticker.stop();
+                                    _playing = false;
+                                  }
+                                  setState(() => _seek(v.round()));
+                                }
+                              : null,
                         ),
-                        const Spacer(),
-                        if (_replayT != null)
-                          GestureDetector(
-                            onTap: _stopReplay,
-                            child: Text('Show all', style: t.labelMedium?.copyWith(color: cs.primary)),
-                          )
-                        else
-                          Text(Fmt.duration(s.duration), style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
-                      ],
-                    ),
-                  ),
-                ],
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Row(
+                          children: [
+                            Text(
+                              at == null ? 'Replay' : Fmt.timeMs(now),
+                              style: t.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            const Spacer(),
+                            if (at != null)
+                              GestureDetector(
+                                onTap: _stopReplay,
+                                child: Text('Show all', style: t.labelMedium?.copyWith(color: cs.primary)),
+                              )
+                            else
+                              Text(Fmt.duration(s.duration), style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
             TextButton(

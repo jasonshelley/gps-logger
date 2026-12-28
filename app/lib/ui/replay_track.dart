@@ -1,0 +1,250 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+
+import '../core/drifts.dart';
+import '../core/replay_camera.dart';
+import '../core/trips.dart';
+import '../data/repository.dart';
+import 'theme.dart';
+
+/// Dots: 5 px across with their dark edge, 10 to 20 px apart on screen.
+const double kDotPx = 3.5;
+const double kDotEdge = 0.75;
+const double kDotGap = 10;
+
+/// The zoom from which every dot shows. Each zoom out from there drops half.
+const int kDotZoom = 17;
+
+/// The dark outline under the route and around the pins, so the speed colours
+/// stand out on blue water and light land alike.
+const kTrackOutline = Color(0xFF0F172A);
+
+/// The part of the track still to come.
+const kTrackAhead = Color(0xFF64748B);
+const double kTrackAheadOpacity = 0.45;
+
+/// The gap in metres that is [kDotGap] px at zoom [kDotZoom].
+double dotStepM(double lat) => kDotGap * 40075016 * math.cos(lat * math.pi / 180) / 512 / (1 << kDotZoom);
+
+const _speedStep = 1.5; // km/h a colour
+final List<Color> _speedColors = [
+  for (var i = 0; i * _speedStep <= speedRamp.last.$1 + _speedStep; i++) _speedColor(i * _speedStep)
+];
+Color _speedColor(double kmh) {
+  for (var i = 1; i < speedRamp.length; i++) {
+    final (b, cb) = speedRamp[i];
+    final (a, ca) = speedRamp[i - 1];
+    if (kmh <= b) return Color.lerp(ca, cb, (kmh - a) / (b - a))!;
+  }
+  return speedRamp.last.$2;
+}
+
+int _bucket(double? kmh) => ((kmh ?? 0) / _speedStep).round().clamp(0, _speedColors.length - 1);
+
+/// Points on the map in time order: where, when, and which speed colour.
+class _Points {
+  _Points(this.x, this.y, this.t, this.c);
+  final Float64List x, y;
+  final Int64List t;
+  final Uint8List c;
+  int get length => t.length;
+}
+
+/// A trip's track, ready to be drawn over the map by [ReplayTrackPainter].
+class ReplayTrack {
+  ReplayTrack(this.data, List<Drift> drifts, List<TrackDot> dots)
+      : _lines = [
+          for (final d in drifts)
+            _Points(
+              Float64List.fromList([for (var i = d.i0; i <= d.i1; i++) mercatorX(data.track[i].lon)]),
+              Float64List.fromList([for (var i = d.i0; i <= d.i1; i++) mercatorY(data.track[i].lat)]),
+              Int64List.fromList([for (var i = d.i0; i <= d.i1; i++) data.track[i].t]),
+              Uint8List.fromList([for (var i = d.i0; i <= d.i1; i++) _bucket(data.track[i].speedKmh)]),
+            )
+        ],
+        _dots = _Points(
+          Float64List.fromList([for (final d in dots) mercatorX(d.lon)]),
+          Float64List.fromList([for (final d in dots) mercatorY(d.lat)]),
+          Int64List.fromList([for (final d in dots) d.t]),
+          Uint8List.fromList([for (final d in dots) _bucket(d.speedKmh)]),
+        ),
+        _levels = Uint8List.fromList([for (final d in dots) d.level]);
+
+  final TripData data;
+  final List<_Points> _lines;
+  final _Points _dots;
+  final Uint8List _levels;
+
+  // The lines with only as many points as show at a scale, per doubling of it.
+  final _thinned = <int, List<_Points>>{};
+  List<_Points> _linesAt(double k) => _thinned.putIfAbsent((math.log(k) / math.ln2).floor(), () {
+        final gap = 1 / math.pow(2, (math.log(k) / math.ln2).floor());
+        return [for (final l in _lines) _thin(l, gap)];
+      });
+
+  static _Points _thin(_Points l, double gap) {
+    final keep = <int>[];
+    for (var i = 0; i < l.length; i++) {
+      if (keep.isNotEmpty && i < l.length - 1) {
+        final dx = l.x[i] - l.x[keep.last], dy = l.y[i] - l.y[keep.last];
+        if (dx * dx + dy * dy < gap * gap) continue;
+      }
+      keep.add(i);
+    }
+    return _Points(Float64List.fromList([for (final i in keep) l.x[i]]), Float64List.fromList([for (final i in keep) l.y[i]]),
+        Int64List.fromList([for (final i in keep) l.t[i]]), Uint8List.fromList([for (final i in keep) l.c[i]]));
+  }
+
+  /// Works out the lines for every scale from [a] to [b] ahead of a zoom.
+  void prepare(double a, double b) {
+    for (var k = math.min(a, b); k < math.max(a, b) * 2; k *= 2) {
+      _linesAt(k);
+    }
+  }
+}
+
+/// A look at the track, and how solid it is.
+typedef TrackLook = ({ReplayCamera camera, double dotLevel, double opacity});
+
+/// The lowest level of dot that shows with the map at rest at [zoom].
+double dotLevelAt(double zoom) => math.max(0, kDotZoom - zoom.floor()).toDouble();
+
+/// Draws the track, the catches and the boat of a replay at a moment.
+///
+/// The map under it only shows the land and water, so nothing on the map
+/// changes while the boat moves, and the dots and lines keep their size while a
+/// picture of the map grows under them.
+class ReplayTrackPainter extends CustomPainter {
+  ReplayTrackPainter({required this.track, required this.time, required this.looks, required Listenable repaint})
+      : super(repaint: repaint);
+
+  final ReplayTrack track;
+  final ValueGetter<int> time;
+  final ValueGetter<List<TrackLook>> looks;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    for (final l in looks()) {
+      if (l.opacity <= 0) continue;
+      final fade = l.opacity < 1;
+      if (fade) canvas.saveLayer(Offset.zero & size, Paint()..color = Color.fromRGBO(0, 0, 0, l.opacity));
+      _paint(canvas, size, l.camera, l.dotLevel, time());
+      if (fade) canvas.restore();
+    }
+  }
+
+  void _paint(Canvas canvas, Size size, ReplayCamera cam, double dotLevel, int now) {
+    final w = size.width, h = size.height, k = cam.k;
+    double sx(double x) => (x - cam.x) * k + w / 2;
+    double sy(double y) => (y - cam.y) * k + h / 2;
+    const m = 12.0; // room for a line's width off the edge
+    bool off(double ax, double ay, double bx, double by) =>
+        (ax < -m && bx < -m) || (ay < -m && by < -m) || (ax > w + m && bx > w + m) || (ay > h + m && by > h + m);
+
+    // the drifts, as lines
+    final ahead = ui.Path(), edge = ui.Path();
+    final colours = <int, ui.Path>{};
+    for (final l in track._linesAt(k)) {
+      int? pen; // the colour of the stretch being drawn; -1 is still to come
+      for (var i = 1; i < l.length; i++) {
+        final ax = sx(l.x[i - 1]), ay = sy(l.y[i - 1]);
+        var bx = sx(l.x[i]), by = sy(l.y[i]);
+        if (off(ax, ay, bx, by)) {
+          pen = null;
+          continue;
+        }
+        if (l.t[i - 1] >= now) {
+          if (pen != -1) ahead.moveTo(ax, ay);
+          ahead.lineTo(bx, by);
+          pen = -1;
+          continue;
+        }
+        if (l.t[i] > now) {
+          // up to the boat, part of the way to the next point
+          final f = (now - l.t[i - 1]) / (l.t[i] - l.t[i - 1]);
+          final ex = bx, ey = by;
+          bx = ax + (bx - ax) * f;
+          by = ay + (by - ay) * f;
+          ahead
+            ..moveTo(bx, by)
+            ..lineTo(ex, ey);
+        }
+        final c = l.c[i], p = colours.putIfAbsent(c, ui.Path.new);
+        if (pen == null || pen == -1) edge.moveTo(ax, ay);
+        if (pen != c) p.moveTo(ax, ay);
+        edge.lineTo(bx, by);
+        p.lineTo(bx, by);
+        pen = l.t[i] > now ? -1 : c;
+      }
+    }
+
+    // everything else, as dots
+    final d = track._dots, lowest = dotLevel.ceil();
+    final aheadDots = <Offset>[], edgeDots = <Offset>[], faintDots = <Offset>[];
+    final dots = <int, List<Offset>>{};
+    for (var i = 0; i < d.length; i++) {
+      final lv = track._levels[i];
+      if (lv < lowest - 1) continue;
+      final x = sx(d.x[i]), y = sy(d.y[i]);
+      if (off(x, y, x, y)) continue;
+      final o = Offset(x, y);
+      if (lv < lowest) {
+        // between two spacings, on the way in or out
+        if (dotLevel < lowest) faintDots.add(o);
+      } else if (d.t[i] > now) {
+        aheadDots.add(o);
+      } else {
+        edgeDots.add(o);
+        (dots[d.c[i]] ??= []).add(o);
+      }
+    }
+
+    Paint stroke(Color c, double width) => Paint()
+      ..color = c
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final slate = kTrackAhead.withValues(alpha: kTrackAheadOpacity);
+    canvas.drawPath(ahead, stroke(slate, 3));
+    canvas.drawPoints(ui.PointMode.points, aheadDots, stroke(slate, kDotPx));
+    canvas.drawPoints(ui.PointMode.points, faintDots,
+        stroke(kTrackAhead.withValues(alpha: kTrackAheadOpacity * (lowest - dotLevel)), kDotPx));
+    canvas.drawPath(edge, stroke(kTrackOutline.withValues(alpha: 0.85), 7.5));
+    colours.forEach((c, p) => canvas.drawPath(p, stroke(_speedColors[c], 4.5)));
+    canvas.drawPoints(ui.PointMode.points, edgeDots, stroke(kTrackOutline, kDotPx + 2 * kDotEdge));
+    dots.forEach((c, l) => canvas.drawPoints(ui.PointMode.points, l, stroke(_speedColors[c], kDotPx)));
+
+    // the ends, the catches so far and the boat
+    void disc(Offset o, double r, Color c) => canvas.drawCircle(o, r, Paint()..color = c);
+    final pts = track.data.track;
+    if (pts.isNotEmpty) {
+      for (final (p, c) in [(pts.first, const Color(0xFF16A34A)), (pts.last, const Color(0xFFDC2626))]) {
+        final o = Offset(sx(mercatorX(p.lon)), sy(mercatorY(p.lat)));
+        disc(o, 8.5, Colors.white);
+        disc(o, 6, c);
+      }
+    }
+    for (final c in track.data.catches) {
+      if (!c.event.hasPosition || (c.event.t ?? 0) > now) continue;
+      final o = Offset(sx(mercatorX(c.event.lon!)), sy(mercatorY(c.event.lat!)));
+      disc(o, 12, kTrackOutline.withValues(alpha: 0.8));
+      disc(o, 11, Colors.white);
+      disc(o, 8.5, anglerColor(c.angler));
+    }
+    final boat = positionAt(pts, now);
+    if (boat != null) {
+      final o = Offset(sx(mercatorX(boat.$2)), sy(mercatorY(boat.$1)));
+      disc(o, 15, seedColor.withValues(alpha: 0.25));
+      disc(o, 10.5, const Color(0xFF0E6E78));
+      disc(o, 7, Colors.white);
+    }
+  }
+
+  @override
+  bool shouldRepaint(ReplayTrackPainter old) => old.track != track;
+}
