@@ -367,7 +367,7 @@ What it can't do:
   or more. It means the cells are full, not that the charger is connected.
 
 While it's charging the bar along the top says CHG and the voltage instead of the
-percentage, then FULL. The Session page shows the voltage in both. The gauge stops, as it does on USB, and starts again 10 minutes after
+percentage, then FULL. The gauge stops, as it does on USB, and starts again 10 minutes after
 the charge ends (`BATT_CHARGE_SETTLE_MS`), because the voltage sinks back at
 first. Auto-off waits while it's charging; once full, the usual hour starts.
 

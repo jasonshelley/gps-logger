@@ -139,15 +139,14 @@ Every row is written to the card as it's logged, so switching off loses at most 
 
 ### Logger screen
 
-Big numbers in cards, so it reads at a glance and with the backlight dimmed. From the top:
+Two pages. **Catches** is the one it stays on:
 
-- **Status strip**: a dot and the GPS state on the left (`GPS`, `No fix`, `No GPS` or `SD error`), local time where the logger is on the right.
-- **Catches** for each angler this trip: a tile per angler filled with their player colour (purple, light blue), name and big count in black on top; a 2 × 2 grid of smaller tiles for 3 or 4 anglers.
-- **Trip**: distance moved, then time on the water (h:mm).
-- Two half-width cards:
-  - **Speed** in km/h, with the course below on one line as a compass point and degrees (`NE 47°`). These show `--` without a good fix.
-  - **GPS**: satellites tracked, with or without a fix, and HDOP on one line under it. HDOP shows `--` until there's a fix; it's green at 2 or better, white up to 5, and orange above 5, where speed and course are hidden and moves aren't counted.
-- **Battery** at the bottom: a bar and the percentage (orange when low, red when nearly flat), and the time left once it's learned (`~14 h left`). It shows `USB` on an external supply.
+- **Along the top**: local time where the logger is (`SD ERROR` if the card isn't working) and the battery percentage (orange when low, red when nearly flat; `USB` on an external supply, `CHG` or `FULL` on charge).
+- **A badge per angler** with their big catch count, in their player colour (purple, light blue).
+- **Along the bottom**: the trip's time and distance, or `AT HOME`. If nothing is being saved it says why instead.
+
+**Details** is a press of BOOT or the power button away, and goes back to Catches after 30 s or on the next press. With one, three or four anglers Catches has a coloured tile each and no strip along the bottom.
+
 - **The border is the health light**, in the same colours as the [status light](#status-light).
 
 A catch press shows a banner in the angler's colour with their new count and the undo hint for 10 s (red with `NOT SAVED` if the card write failed).
@@ -177,7 +176,7 @@ The LED is on the back of the board, so from the front only its glow can be seen
 
 **Backlight:** bright for 30 s after any button press, a mode switch, or while the phone is connected in Transfer mode, then dimmed to save the battery. The levels and the time are in `config.h` (`BACKLIGHT_BRIGHT_PERCENT`, `BACKLIGHT_DIM_PERCENT`, `BACKLIGHT_AWAKE_MS`). If a power bank switches itself off while the screen is dim, raise `BACKLIGHT_DIM_PERCENT`: some banks cut out below 50–100 mA.
 
-**BOOT button** (on the board): a press while the screen is dim only brightens it and stays on the logger screen. A press while it's bright shows the **details page** for 10 s (Logging mode only): date, time with seconds, satellites tracked of visible, HDOP, latitude and longitude, points logged this trip, card state, battery, how long it has run on this pack, when today's trip started, and the firmware's git commit. Holding it for 2 s switches modes (see [Switching modes](#switching-modes)). It never logs anything. (Holding BOOT while resetting still starts the bootloader for flashing.)
+**BOOT button** (on the board): a press while the screen is dim only brightens it and stays on the logger screen. A press while it's bright shows the **details page** for 30 s, and another press goes back (Logging mode only): date, time with seconds, satellites tracked of visible, HDOP, latitude and longitude, points logged this trip, card state, battery, how long it has run on this pack, when today's trip started, and the firmware's git commit. Holding it for 2 s switches modes (see [Switching modes](#switching-modes)). It never logs anything. (Holding BOOT while resetting still starts the bootloader for flashing.)
 
 ### Trip meter
 

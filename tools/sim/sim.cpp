@@ -67,11 +67,12 @@ int main(int argc, char** argv) {
   g.c[0] = 0; g.c[1] = 104; g.dist = 650; g.tripS = 25 * 60; shot("s4.ppm");  // 0 and 104
   ui::showCatch(0, true, lv_tick_get()); shot("s5.ppm");  // the catch sign
   ui::nextPage(lv_tick_get()); shot("s6.ppm");           // next page keeps its border
-  // On charge and full: Catches, then the other pages.
+  // On charge and full: Catches, then Details.
+  ui::nextPage(lv_tick_get());  // back to Catches
   sim_advance(20000);
   for (int s = 1; s <= 2; s++) {
     g.charge = (charge::State)s;
-    for (int p = 0; p < 4; p++) {
+    for (int p = 0; p < 2; p++) {
       char name[32];
       snprintf(name, sizeof(name), "c%d%d.ppm", s, p);
       shot(name);

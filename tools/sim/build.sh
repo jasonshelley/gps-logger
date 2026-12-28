@@ -1,6 +1,6 @@
 #!/bin/sh
 # Desktop simulator of the logger screen (src/ui.cpp with stubbed modules).
-# Renders a few states of the Catches page to s1.ppm ... s10.ppm, and every page on charge and full to c10.ppm ... c23.ppm, in the work dir.
+# Renders a few states of the Catches page to s1.ppm ... s10.ppm, and both pages on charge and full to c10.ppm ... c21.ppm, in the work dir.
 #   tools/sim/build.sh [workdir] [pulse]   (pulse: frames of a catch, p000.ppm ...)
 set -e
 G=$(cd "$(dirname "$0")/../.." && pwd)

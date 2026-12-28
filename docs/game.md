@@ -75,15 +75,11 @@ first catch after one starts a new drift (`game::DriftTracker` on the logger,
 - The main page keeps the big catch counts, and every award an angler has
   earned this session shows as a coin beside their count
   (`tools/make_coins.py` draws the coins).
-- The pages go Catches > Awards > (Trip, during a trip) > Session > Details.
-  With two anglers, Awards gives each angler their half of the picture: their
-  name tag with the fish small beside the name, and a gold medal for each kind
-  of award they've earned this session, with "x2" on it when earned more than
-  once. With 1, 3 or 4 anglers it's a board per angler, ranked by fish, with
-  their latest awards. Up to MAX_ANGLERS (4) anglers fit every page.
+- The pages go Catches > Details. Awards, Trip and Session were taken off the
+  logger on 2026-12-29 (Jason: "will never get used"); the app has all of it.
 - A session ends when the logger gets back to its base (home, or where it spent
-  the night). Then Session Winner is added (the WINNER medal), Awards comes up by
-  itself and stays until a press.
+  the night). The logger's screen doesn't change then; the app adds Session
+  Winner.
 
 ## Demo mode
 

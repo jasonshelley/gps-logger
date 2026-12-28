@@ -156,7 +156,7 @@
 // has had a fix this start (Sydney).
 #define SUN_DEFAULT_LAT       -33.87
 #define SUN_DEFAULT_LON       151.21
-#define PAGE_TIMEOUT_MS       30000     // the Trip and Details pages go back to Catches after this long
+#define PAGE_TIMEOUT_MS       30000     // the Details page goes back to Catches after this long
 #define UI_SLOW_REFRESH_MS    1000
 #define UI_FAST_REFRESH_MS    500       // logger screen, details page seconds, transfer progress
 // The backlight is bright for BACKLIGHT_AWAKE_MS after any button press, a mode

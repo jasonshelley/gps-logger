@@ -39,32 +39,23 @@ static lv_obj_t* s_loggerScreen;
 static lv_obj_t* s_transferScreen;
 static lv_obj_t* s_firmwareScreen;  // Transfer mode while a firmware update comes in
 
-// ---- Logger screen: five pages, one press apart (cosy cabin look) ----
+// ---- Logger screen: two pages, one press apart (cosy cabin look) ----
 // The look is docs/art-direction.md's: the pixel-art lake for the part of the day,
 // Fredoka text, white outlined digits, and wood and cream on top (see "The cosy
 // cabin style"), under a wooden bar with the time and the battery (or "SD ERROR",
 // or "DEMO" in demo mode). Catches (the page most people see): with two anglers,
 // each gets half the lake with a name tag, the count and their awards as coins (see "Scenes"); one, three or four anglers get flat retro
 // tiles with stepped waves, a pixel fish and square bubbles (see "Retro tiles").
-// Trip: a status screen with distance and time on the water, speed and course,
-// satellites and HDOP, and the battery. Details: the list of everything else.
-// Awards: with two anglers, each one's half of the picture with their name tag
-// and a gold medal per kind of award earned this session (game.h); with one,
-// three or four, a board per angler ranked by fish. There are no points and no
-// boat totals: every number is one angler's own. Trip, Session and Details put
-// their values on wooden boards.
-// A press of BOOT or the power button moves Catches > Awards > (Trip) > Session > Details >
-// Catches; the others go back to Catches by themselves after PAGE_TIMEOUT_MS, and a
+// Details: the list of everything else.
+// A press of BOOT or the power button moves Catches > Details > Catches; Details goes
+// back to Catches by itself after PAGE_TIMEOUT_MS, and a
 // catch always shows on Catches. The border is the health light on every page:
 // green a good position, white a rough one, yellow none, red no GPS or a card error.
 static lv_obj_t* s_loggerBox;
-// Away is the anglers' trip (several days at one base), shown only during one;
-// Trip is the session (this file's older name for it).
-enum class Page { Catches, Leaderboard, Away, Trip, Details };
+enum class Page { Catches, Details };
 static Page s_page = Page::Catches;
-static uint32_t s_pageUntil = 0;  // when another page goes back to Catches
+static uint32_t s_pageUntil = 0;  // when Details goes back to Catches
 static lv_obj_t* s_catchPanel;
-static lv_obj_t* s_tripPanel;
 static lv_obj_t* s_catchesCard;  // the angler tiles, rebuilt when the anglers change
 static lv_obj_t* s_anglerCount[MAX_ANGLERS];  // null past anglers::count()
 static lv_obj_t* s_countShadow[MAX_ANGLERS];  // the count again, offset, in the tile's dark shade
@@ -72,31 +63,11 @@ static const lv_font_t* s_countFont[MAX_ANGLERS];  // the biggest font the tile'
 static int s_tileW = 0;
 static int s_shown = 0;  // anglers on the page
 
-// A cartoon battery in the digits' style: white with a black outline and a drop
-// shadow, and four rounded cells, each with a highlight along its top.
-struct PixelBatt {
-  lv_obj_t* box;     // holds the rest, hidden together
-  lv_obj_t* seg[4];
-  lv_obj_t* shine[4];
-};
 // The navy bar along the top of every page: the time and the battery.
-static const int kHudCount = 6;   // one per page, and the banner
+static const int kHudCount = 3;   // one per page, and the banner
 static lv_obj_t* s_clockLabels[kHudCount];  // "14:32", "--:--" or "SD ERROR"
 static lv_obj_t* s_hudPcts[kHudCount];      // "78%" or "USB", orange or red when low
 static int s_huds = 0;
-
-static lv_obj_t* s_tripTitle;  // "SESSION", or "LAST SESSION" while at the base
-static lv_obj_t* s_tripDistance;
-static lv_obj_t* s_tripUnit;   // "KM" or "M", beside the distance
-static lv_obj_t* s_tripWater;  // "3:42 ON WATER"
-static PixelBatt s_tripBatt;
-static lv_obj_t* s_battLabel;  // "78%", "USB" or "--"
-static lv_obj_t* s_battShadow; // the same, in black, behind it
-static lv_obj_t* s_battLeft;   // learned time left: "14H LEFT", "~14H LEFT" or ""
-static lv_obj_t* s_speedLabel;
-static lv_obj_t* s_courseLabel;  // compass point and degrees: "NE 47"
-static lv_obj_t* s_satsLabel;
-static lv_obj_t* s_hdopLabel;
 
 // A number drawn with the outlined digit images (as on Catches).
 static const int kRowDigits = 4;
@@ -140,65 +111,6 @@ static lv_obj_t* s_signDot[kSignDots];
 static lv_obj_t* s_undoOuter;
 static DigitRow s_undoDigits;
 
-// Leaderboard page (the fishing game, game.h): a row per angler, ranked by
-// fish this session, with their awards. A box like
-// the Trip page's per row; rows are rebuilt when the anglers change.
-struct BoardRow {
-  lv_obj_t* box;
-  lv_obj_t* rank;    // "1ST"
-  lv_obj_t* pill;    // the name, in a cream tag
-  lv_obj_t* dot;     // in the tag, the angler's colour
-  lv_obj_t* name;
-  lv_obj_t* points;  // the fish as text (3 or 4 anglers)
-  DigitRow digits;   // the fish in outlined digits (1 or 2 anglers)
-  lv_obj_t* pts;     // "FISH"
-  lv_obj_t* fish;    // "2 AWARDS"
-  lv_obj_t* award;   // their latest award (3 or 4 anglers)
-  lv_obj_t* recent[3];  // their latest three awards, newest first (1 or 2 anglers)
-  lv_obj_t* coin[3];    // each award's coin, before its name
-};
-// With two anglers the page is Awards instead (Jason, 2026-12-10;
-// design/explorations/2026-12-10-awards/, C2): no boards, each angler's half of
-// the picture with their name tag (in their colour, the fish small beside the
-// name) and a gold medal per kind of award they've earned this session, its name
-// under it and "x2" on it when earned more than once.
-struct AwardsHalf {
-  lv_obj_t* tag;
-  lv_obj_t* dot;
-  lv_obj_t* name;
-  lv_obj_t* fish;                      // "11 FISH", in the tag
-  lv_obj_t* medal[game::kKindCount];   // the coin's holder (with its shadow)
-  lv_obj_t* times[game::kKindCount];   // the "x2" badge's holder
-  lv_obj_t* timesText[game::kKindCount];
-  lv_obj_t* label[game::kKindCount];   // the name under the medal
-  lv_obj_t* labelText[game::kKindCount];
-  lv_obj_t* none;                      // "NO AWARDS YET"
-  int medalTop;
-};
-static AwardsHalf s_aw[2];
-static bool s_awardsView = false;
-
-static lv_obj_t* s_board;
-static lv_obj_t* s_boardTitle;  // "AWARDS", or "FINAL" once the session is over
-static lv_obj_t* s_boardRows;   // holds the rows, rebuilt with the anglers
-static BoardRow s_row[MAX_ANGLERS];
-static int s_boardShown = 0;
-static bool s_boardCompact = false;  // 3 or 4 anglers: smaller rows
-
-// Trip page (Page::Away): the nights at this base and each angler's fish since
-// the first night.
-static lv_obj_t* s_away;
-static lv_obj_t* s_awayTitle;
-static DigitRow s_awayNights;
-static lv_obj_t* s_awayHere;   // "NIGHTS HERE"
-static lv_obj_t* s_awaySince;  // "SINCE SUN 7 DEC"
-static lv_obj_t* s_awayTag[MAX_ANGLERS];
-static lv_obj_t* s_awayName[MAX_ANGLERS];
-static lv_obj_t* s_awayDot[MAX_ANGLERS];
-static lv_obj_t* s_awayFish[MAX_ANGLERS];
-
-static int8_t s_wasOver = -1;  // the trip was over at the last refresh (-1 before the first)
-
 // The awards the catch on the banner earned; with more than one, the banner
 // shows each in turn for kAwardStepMs.
 static game::Award s_bannerAwards[8];
@@ -207,13 +119,10 @@ static uint32_t s_bannerShownMs = 0;
 static int s_bannerAwardShown = -1;
 static const uint32_t kAwardStepMs = 2500;
 
-// Every page but Catches sits on the lake picture for the part of the day,
-// dimmed, with its title in a pill like the anglers' names (makeScenePage).
-static const int kScenePages = 4;
-static lv_obj_t* s_pageBg[kScenePages];
-static int s_scenePages = 0;
-static int s_pagesPart = -1;  // the part of the day the pictures show
-
+// Details sits on the lake picture for the part of the day, with its title on a
+// ribbon like the anglers' names (makeScenePage).
+static lv_obj_t* s_detailsBg = nullptr;
+static int s_pagesPart = -1;  // the part of the day the picture shows
 
 // Details page.
 static const int kDetailRows = 12;
@@ -525,8 +434,6 @@ static const lv_color_t kCaption = lv_color_hex(0xF3D9A4);     // small captions
 // page rethink): night navy and gold, no brown.
 static const lv_color_t kNavy = lv_color_hex(0x1E262B);       // the top bar: the slate of the cards (2026-12-11)
 static const lv_color_t kNavyEdge = lv_color_hex(0x14191D);   // edges, shadows, writing on tags
-static const lv_color_t kInk = lv_color_hex(0x16324A);        // the coins' edge and symbol
-static const lv_color_t kGold = lv_color_hex(0xFFD24D);       // the coins' face
 static const lv_color_t kRibbonInk = lv_color_hex(0x3B2A20);   // names and titles on the ribbons, their outline's umber
 static const lv_color_t kTagInk = lv_color_hex(0x2B2A3F);     // name tags' edge, shadow and writing (C, 2026-12-10)
 // The cards (Jason's style guide, 2026-12-11: design/explorations/2026-12-11-ribbons/):
@@ -537,7 +444,6 @@ static const lv_color_t kTagInk = lv_color_hex(0x2B2A3F);     // name tags' edge
 #define BOARD_CAPTION 0xD4AF37
 #define BOARD_CANVAS 0x1E262B
 #define BOARD_CANVAS_DARK 0x14191D
-#define BOARD_GOOD 0x2ECC71
 #endif
 #ifndef BOARD_OPA
 #define BOARD_OPA 217   // 85%: a little of the picture shows through
@@ -724,10 +630,8 @@ static void colourTag(lv_obj_t* tag, lv_obj_t* dot, lv_color_t c) {
   if (dot && !lv_obj_has_flag(dot, LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(dot, LV_OBJ_FLAG_HIDDEN);
 }
 
-// The award coins (tools/make_coins.py), one per game::Kind.
+// The undo sign's arrow (tools/make_coins.py).
 extern "C" {
-extern const lv_img_dsc_t* const coin_small[game::kKindCount];   // 15 x 16, the whole coin
-extern const lv_img_dsc_t* const coin_symbol[game::kKindCount];  // 26 px, the symbol alone
 extern const lv_img_dsc_t undo_arrow;
 }
 
@@ -743,7 +647,7 @@ static void setRaisedText(lv_obj_t* front, lv_obj_t* back, const char* text) {
   setText(back, text);
 }
 
-// The old window, now a board: Awards (1, 3 or 4 anglers), Trip, Session and Details use it.
+// The old window, now a board: Details and the catch banner use it.
 static lv_obj_t* makeWindow(lv_obj_t* parent, int x, int y, int w, int h) { return makeBoard(parent, x, y, w, h); }
 
 // ---- Scenes (two anglers) ----
@@ -791,7 +695,6 @@ static lv_obj_t* s_stripDist;  // "8.4 KM", hidden at home
 
 // The screen reads the catches and the game through these: the real trip, or the
 // made-up one while demo mode is on (demo.h).
-static const play::Standing& standingNow() { return demo::on() ? demo::standing() : play::standing(); }
 static unsigned long catchesNow(int i) { return demo::on() ? demo::catches(i) : trip::meter().catches[i]; }
 
 // The part of the day now, or daytime until the clock is set.
@@ -1072,55 +975,6 @@ static lv_obj_t* makePage(lv_obj_t* box) {
   return p;
 }
 
-// A battery w x h (the body; the tip adds w / 10) at x, y.
-static PixelBatt makePixelBatt(lv_obj_t* parent, int x, int y, int w, int h) {
-  PixelBatt b;
-  const int tipW = w / 10 + 5, tipH = h / 2 + 2, kShadow = 3, kRadius = 7, kBorder = 3;
-  b.box = lv_obj_create(parent);
-  lv_obj_remove_style_all(b.box);
-  lv_obj_set_pos(b.box, x, y);
-  lv_obj_set_size(b.box, w + tipW + kShadow, h + kShadow + 2);
-  lv_obj_clear_flag(b.box, LV_OBJ_FLAG_SCROLLABLE);
-  // The shadow, offset down and right like the digits'.
-  (void)kShadow;  // no drop shadow on the canvas board
-  // The tip, then the body over its left edge, both outlined in ink.
-  lv_obj_t* tip = makeRect(b.box, w - 3, (h - tipH) / 2 + 1, tipW, tipH, kBoardText);
-  lv_obj_set_style_radius(tip, 3, 0);
-  lv_obj_t* body = makeRect(b.box, 1, 1, w, h, kCanvas);
-  lv_obj_set_style_radius(body, kRadius, 0);
-  lv_obj_set_style_border_width(body, kBorder, 0);
-  lv_obj_set_style_border_color(body, kBoardText, 0);
-  lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);
-  // The well the cells sit in.
-  const int kWall = 6;  // the white wall, border included; children sit inside the border
-  lv_obj_t* well = makeRect(body, kWall - kBorder, kWall - kBorder, w - 2 * kWall, h - 2 * kWall, kCanvasDark);
-  lv_obj_set_style_radius(well, 3, 0);
-  lv_obj_clear_flag(well, LV_OBJ_FLAG_SCROLLABLE);
-  const int kGap = 2, wellW = w - 2 * kWall, wellH = h - 2 * kWall;
-  const int cellW = (wellW - 5 * kGap) / 4, cellH = wellH - 2 * kGap;
-  for (int i = 0; i < 4; i++) {
-    b.seg[i] = makeRect(well, kGap + i * (cellW + kGap), kGap, cellW, cellH, palette(LV_PALETTE_GREEN));
-    lv_obj_set_style_radius(b.seg[i], 2, 0);
-    lv_obj_clear_flag(b.seg[i], LV_OBJ_FLAG_SCROLLABLE);
-    b.shine[i] = makeRect(b.seg[i], 2, 2, cellW - 4, cellH / 4 > 2 ? cellH / 4 : 2, kWhite);
-    lv_obj_set_style_radius(b.shine[i], 1, 0);
-    lv_obj_set_style_bg_opa(b.shine[i], LV_OPA_50, 0);
-  }
-  return b;
-}
-
-// Shows the battery at 'percent' in 'colour', or hides it.
-static void setPixelBatt(PixelBatt& b, bool show, int percent, lv_color_t colour) {
-  setHidden(b.box, !show);
-  if (!show) return;
-  int segs = (percent + 12) / 25;  // 0-4, rounded
-  if (percent > 0 && segs == 0) segs = 1;
-  for (int i = 0; i < 4; i++) {
-    setHidden(b.seg[i], i >= segs);
-    setBgColour(b.seg[i], colour);
-  }
-}
-
 static DigitRow makeDigitRow(lv_obj_t* parent, lv_align_t align, int x, int y) {
   DigitRow r;
   r.row = lv_obj_create(parent);
@@ -1162,43 +1016,6 @@ static void makeHud(lv_obj_t* page) {
   s_huds++;
 }
 
-// Where a page sits in the cycle, as a row of dots along the bottom: cream dots
-// with a brown edge, the page's own a longer wooden bar.
-// Where the page sits in the cycle: a row of dots along the bottom, the page's
-// own a wooden bar. One row for every page, in front of them, redrawn by
-// showPage, since the cycle has a Trip page only during a trip.
-static const int kMaxDots = 6;
-static lv_obj_t* s_dots;
-static lv_obj_t* s_dot[kMaxDots];
-
-static void makePageDots(lv_obj_t* box) {
-  s_dots = lv_obj_create(box);
-  lv_obj_remove_style_all(s_dots);
-  lv_obj_set_size(s_dots, LCD_WIDTH - 6, 10);
-  lv_obj_set_pos(s_dots, 0, LCD_HEIGHT - 6 - 16);
-  lv_obj_clear_flag(s_dots, LV_OBJ_FLAG_SCROLLABLE);
-  for (int i = 0; i < kMaxDots; i++) {
-    s_dot[i] = makeRect(s_dots, 0, 2, 6, 6, kCream);
-    lv_obj_set_style_radius(s_dot[i], LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_outline_width(s_dot[i], 1, 0);
-  }
-}
-
-static void setPageDots(int index, int count) {
-  const int kDot = 6, kOwn = 16, kGap = 6;
-  int x = (LCD_WIDTH - 6 - ((count - 1) * kDot + kOwn + (count - 1) * kGap)) / 2;
-  for (int i = 0; i < kMaxDots; i++) {
-    setHidden(s_dot[i], i >= count);
-    if (i >= count) continue;
-    int w = i == index ? kOwn : kDot;
-    lv_obj_set_pos(s_dot[i], x, 2);
-    lv_obj_set_width(s_dot[i], w);
-    setBgColour(s_dot[i], i == index ? kGold : kCream);
-    lv_obj_set_style_outline_color(s_dot[i], kNavyEdge, 0);
-    x += w + kGap;
-  }
-}
-
 // A page on the lake picture: the time bar and the title in a cream tag. The
 // title's label goes in 'title'.
 static lv_obj_t* makeScenePage(lv_obj_t* box, const char* text, lv_obj_t** title) {
@@ -1210,168 +1027,27 @@ static lv_obj_t* makeScenePage(lv_obj_t* box, const char* text, lv_obj_t** title
   makeHud(page);
   lv_obj_t* tag = makeTag(page, &font_fredoka_16, text, title);
   lv_obj_align(tag, LV_ALIGN_TOP_MID, 0, kHudH + 6);
-  if (s_scenePages < kScenePages) {
-    s_pageBg[s_scenePages] = img;
-    s_scenePages++;
-  }
+  s_detailsBg = img;
   return page;
 }
 
-// The pictures follow the part of the day, like Catches.
+// The picture follows the part of the day, like Catches.
 static void applyPart(daypart::Part part) {
   if (s_pagesPart == (int)part) return;
   s_pagesPart = (int)part;
   const Background& bg = kBackgrounds[(int)part];
-  for (int i = 0; i < s_scenePages; i++) lv_img_set_src(s_pageBg[i], bg.img);
+  if (s_detailsBg) lv_img_set_src(s_detailsBg, bg.img);
   if (s_bannerBg) lv_img_set_src(s_bannerBg, bg.img);
 }
 
-// The page's content runs from under the title to above the dots.
+// The page's content runs from under the title to a margin at the bottom.
 static const int kContentTop = kHudH + 36, kContentBottom = LCD_HEIGHT - 6 - 22;
-
-// Where the fish sit in a row: the digits (1 or 2 anglers) or text (3 or 4).
-static const int kBoardDigitsY = 22, kBoardPtsY = 26;
-
-// The name under a medal: short, so three fit across.
-static const char* medalName(int kind) {
-  return kind == game::SessionWinner ? "WINNER" : game::name((game::Kind)kind);
-}
-
-// A small slate pill with 'text' in white, so it reads on the picture.
-static lv_obj_t* makeCaptionPill(lv_obj_t* parent, const char* text, lv_obj_t** label) {
-  lv_obj_t* p = lv_obj_create(parent);
-  lv_obj_remove_style_all(p);
-  lv_obj_set_size(p, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  lv_obj_set_style_bg_color(p, kCanvas, 0);
-  lv_obj_set_style_bg_opa(p, BOARD_OPA, 0);
-  lv_obj_set_style_radius(p, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_pad_hor(p, 5, 0);
-  lv_obj_set_style_pad_ver(p, 1, 0);
-  lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
-  *label = lv_label_create(p);
-  lv_obj_set_style_text_font(*label, &font_fredoka_12, 0);
-  lv_obj_set_style_text_color(*label, kBoardText, 0);
-  lv_label_set_text(*label, text);
-  return p;
-}
-
-static const int kMedal = 40;
-// Each angler's Awards board, like the other pages' boards; writing stays this far inside it.
-static const int kAwardsBoardX = 6, kAwardsBoardW = LCD_WIDTH - 6 - 12, kAwardsBoardPad = 5;
-
-// The Awards page for two anglers: each half's tag and medals, hidden until refreshAwards.
-static void buildAwards() {
-  const Background& bg = kBackgrounds[(int)daypart::Part::Daytime];
-  for (int i = 0; i < 2; i++) {
-    AwardsHalf& h = s_aw[i];
-    const auto& box = bg.pill[i];
-    int halfTop = i == 0 ? kHudH : bg.jettyBottom;
-    int tagTop = box.y + box.h / 2 - 13;
-    if (tagTop < halfTop + 4) tagTop = halfTop + 4;
-    // Each angler's half is one canvas board: their name tag at the top, then
-    // their medals and the medals' names (Jason, 2026-12-10). Room for two-line names.
-    const int boardTop = tagTop - 4, boardBottom = tagTop + 26 + 8 + kMedal + 6 + 28 + 4;
-    makeBoard(s_boardRows, kAwardsBoardX, boardTop, kAwardsBoardW, boardBottom - boardTop);
-    h.tag = makeTag(s_boardRows, &font_fredoka_16, "", &h.name, &h.dot);
-    lv_obj_t* face = lv_obj_get_child(h.tag, 0);
-    lv_obj_set_flex_align(face, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_bottom(face, 3, 0);
-    lv_label_set_long_mode(h.name, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_max_width(h.name, LCD_WIDTH - 6 - 90, 0);
-    h.fish = lv_label_create(face);
-    lv_obj_set_style_text_font(h.fish, &font_fredoka_12, 0);
-    lv_obj_set_style_text_color(h.fish, kRibbonInk, 0);
-    lv_label_set_text(h.fish, "");
-    lv_obj_align(h.tag, LV_ALIGN_TOP_MID, 0, tagTop);
-    h.medalTop = tagTop + 26 + 8;
-    for (int k = 0; k < game::kKindCount; k++) {
-      h.medal[k] = lv_img_create(s_boardRows);  // the painted medal, kMedal across plus 3 px all round
-      lv_img_set_src(h.medal[k], medal_paint[k]);
-      lv_obj_add_flag(h.medal[k], LV_OBJ_FLAG_HIDDEN);
-      lv_obj_t* badge = makeSolid(s_boardRows, LV_SIZE_CONTENT, 16, 3, 0, kBoardText, &h.times[k]);
-      lv_obj_set_style_bg_color(badge, kBoardText, 0);  // flat ink
-      lv_obj_set_style_pad_hor(badge, 4, 0);
-      h.timesText[k] = lv_label_create(badge);
-      lv_obj_set_style_text_font(h.timesText[k], &font_fredoka_12, 0);
-      lv_obj_set_style_text_color(h.timesText[k], kCanvas, 0);
-      lv_obj_add_flag(h.times[k], LV_OBJ_FLAG_HIDDEN);
-      h.label[k] = makeCaptionPill(s_boardRows, medalName(k), &h.labelText[k]);
-      lv_obj_set_style_bg_opa(h.label[k], LV_OPA_TRANSP, 0);  // plain writing on the board
-      lv_obj_set_style_bg_img_src(h.label[k], nullptr, 0);
-      lv_obj_set_style_text_align(h.labelText[k], LV_TEXT_ALIGN_CENTER, 0);
-      lv_obj_add_flag(h.label[k], LV_OBJ_FLAG_HIDDEN);
-    }
-    lv_obj_t* noneText;
-    h.none = makeCaptionPill(s_boardRows, "NO AWARDS YET", &noneText);
-    lv_obj_set_style_bg_opa(h.none, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_img_src(h.none, nullptr, 0);
-    lv_obj_align(h.none, LV_ALIGN_TOP_MID, 0, h.medalTop + 12);
-  }
-}
-
-// The leaderboard's rows for the anglers now.
-static void buildBoard() {
-  lv_obj_clean(s_boardRows);
-  int n = anglers::count();
-  if (n > MAX_ANGLERS) n = MAX_ANGLERS;
-  if (n < 1) n = 1;
-  s_boardShown = n;
-  s_boardCompact = n > 2;
-  s_awardsView = n == 2;
-  setHidden(lv_obj_get_parent(lv_obj_get_parent(s_boardTitle)), s_awardsView);
-  for (int i = 0; i < MAX_ANGLERS; i++) s_row[i] = BoardRow();
-  if (s_awardsView) {
-    buildAwards();
-    return;
-  }
-  const int kPageW = LCD_WIDTH - 6, kBoxX = 6, kBoxW = kPageW - 2 * kBoxX, kGap = 6;
-  const int kRoom = kContentBottom - kContentTop;
-  int h = (kRoom - kGap * (n - 1)) / n;
-  if (h > 124) h = 124;
-  const int lineH = lv_font_get_line_height(&font_fredoka_12);
-  for (int i = 0; i < MAX_ANGLERS; i++) s_row[i] = BoardRow();
-  for (int i = 0; i < n; i++) {
-    BoardRow& r = s_row[i];
-    r.box = makeWindow(s_boardRows, kBoxX, kContentTop + i * (h + kGap), kBoxW, h);
-    r.rank = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, 4, "1ST", kBoardText);
-    // The name in a cream tag, as on Catches; the fish to its right.
-    r.pill = makeTag(r.box, &font_fredoka_12, "", &r.name, &r.dot, 18);
-    lv_obj_align(r.pill, LV_ALIGN_TOP_MID, 8, 3);  // its ribbon clears the place
-    lv_label_set_long_mode(r.name, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_max_width(r.name, kBoxW - 110, 0);
-    r.fish = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, 6, "", kBoardCaption);
-    if (s_boardCompact) {
-      // One line under the pill: the fish on the left, the latest award on the right.
-      r.points = makeLabel(r.box, &font_fredoka_16, LV_ALIGN_TOP_LEFT, 6, kBoardPtsY - 3, "0", kBoardText);
-      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, kBoardPtsY, "FISH", kBoardCaption);
-      r.award = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_RIGHT, -6, kBoardPtsY, "", kBoardText);
-      lv_label_set_long_mode(r.award, LV_LABEL_LONG_DOT);
-      lv_obj_set_size(r.award, kBoxW - 80, lineH);
-      lv_obj_set_style_text_align(r.award, LV_TEXT_ALIGN_RIGHT, 0);
-    } else {
-      // The fish in outlined digits, then the latest three awards.
-      r.digits = makeDigitRow(r.box, LV_ALIGN_TOP_LEFT, 4, kBoardDigitsY);
-      r.pts = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 6, kBoardDigitsY + 28, "FISH", kBoardCaption);
-      int y0 = kBoardDigitsY + digit_small[0]->header.h - 2;
-      for (int k = 0; k < 3; k++) {
-        r.coin[k] = lv_img_create(r.box);
-        lv_img_set_src(r.coin[k], coin_small[0]);
-        lv_obj_set_pos(r.coin[k], 4, y0 + k * lineH);
-        lv_obj_add_flag(r.coin[k], LV_OBJ_FLAG_HIDDEN);
-        r.recent[k] = makeLabel(r.box, &font_fredoka_12, LV_ALIGN_TOP_LEFT, 23, y0 + k * lineH, "");
-        lv_label_set_long_mode(r.recent[k], LV_LABEL_LONG_DOT);
-        lv_obj_set_size(r.recent[k], kBoxW - 31, lineH);
-      }
-    }
-  }
-}
 
 static void buildLogger() {
   s_loggerScreen = lv_obj_create(nullptr);
   s_loggerBox = makeBox(s_loggerScreen);
   const int kPageW = LCD_WIDTH - 6, kPageH = LCD_HEIGHT - 6;
   const int kBoxX = 6, kBoxW = kPageW - 2 * kBoxX;
-  const int colL = kBoxW / 4 - 2, colR = 3 * kBoxW / 4 - 2;  // two columns' centres in a window
 
   // ---- Catches ----
   s_catchPanel = makePage(s_loggerBox);
@@ -1453,80 +1129,6 @@ static void buildLogger() {
     lv_obj_add_flag(s_undoOuter, LV_OBJ_FLAG_HIDDEN);
   }
 
-  // ---- Scores ----
-  s_board = makeScenePage(s_loggerBox, "AWARDS", &s_boardTitle);
-  s_boardRows = lv_obj_create(s_board);
-  lv_obj_remove_style_all(s_boardRows);
-  lv_obj_set_size(s_boardRows, kPageW, kPageH);
-  lv_obj_clear_flag(s_boardRows, LV_OBJ_FLAG_SCROLLABLE);
-  buildBoard();
-  lv_obj_add_flag(s_board, LV_OBJ_FLAG_HIDDEN);
-
-  // ---- Away: the anglers' trip, several days at one base ----
-  s_away = makeScenePage(s_loggerBox, "TRIP", &s_awayTitle);
-  {
-    int y = kContentTop;
-    lv_obj_t* nights = makeWindow(s_away, kBoxX, y, kBoxW, 86);
-    s_awayNights = makeDigitRow(nights, LV_ALIGN_TOP_MID, 0, 2);
-    s_awayHere = makeLabel(nights, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 50, "NIGHTS HERE", kBoardCaption);
-    s_awaySince = makeLabel(nights, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 64, "", kBoardText);
-    y += 86 + 6;
-    lv_obj_t* fish = makeWindow(s_away, kBoxX, y, kBoxW, kContentBottom - y);
-    makeLabel(fish, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "FISH THIS TRIP", kBoardCaption);
-    for (int i = 0; i < MAX_ANGLERS; i++) {
-      int ry = 24 + i * 30;
-      s_awayTag[i] = makeTag(fish, &font_fredoka_12, "", &s_awayName[i], &s_awayDot[i], 20);
-      lv_obj_align(s_awayTag[i], LV_ALIGN_TOP_LEFT, 6, ry);
-      lv_label_set_long_mode(s_awayName[i], LV_LABEL_LONG_DOT);
-      lv_obj_set_style_max_width(s_awayName[i], kBoxW - 70, 0);
-      s_awayFish[i] = makeLabel(fish, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8, ry - 3, "0", kBoardText);
-    }
-  }
-  lv_obj_add_flag(s_away, LV_OBJ_FLAG_HIDDEN);
-
-  // ---- Trip ----
-  s_tripPanel = makeScenePage(s_loggerBox, "SESSION", &s_tripTitle);
-  {
-    int y = kContentTop;
-    lv_obj_t* trip = makeWindow(s_tripPanel, kBoxX, y, kBoxW, 66);
-    // The distance with its unit beside it, sitting on the same baseline.
-    lv_obj_t* dist = lv_obj_create(trip);
-    lv_obj_remove_style_all(dist);
-    lv_obj_set_size(dist, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(dist, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(dist, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    lv_obj_set_style_pad_column(dist, 4, 0);
-    lv_obj_align(dist, LV_ALIGN_TOP_MID, 0, 5);
-    s_tripDistance = lv_label_create(dist);
-    lv_obj_set_style_text_font(s_tripDistance, &font_fredoka_36, 0);
-    lv_obj_set_style_text_color(s_tripDistance, kBoardText, 0);
-    lv_label_set_text(s_tripDistance, "0");
-    s_tripUnit = lv_label_create(dist);
-    lv_obj_set_style_text_font(s_tripUnit, &font_fredoka_20, 0);
-    lv_obj_set_style_text_color(s_tripUnit, kBoardCaption, 0);
-    lv_obj_set_style_translate_y(s_tripUnit, 2, 0);  // down to the big digits' baseline
-    lv_label_set_text(s_tripUnit, "M");
-    s_tripWater = makeLabel(trip, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 40, "", kBoardCaption);
-    y += 66 + 6;
-    lv_obj_t* moving = makeWindow(s_tripPanel, kBoxX, y, kBoxW, 66);
-    s_speedLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 6, "--", kBoardText);
-    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 27, "KM/H", kBoardCaption);
-    s_courseLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colL - kBoxW / 2, 41, "--", kBoardText);
-    s_satsLabel = makeLabel(moving, &font_fredoka_20, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 6, "--", kBoardText);
-    makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 27, "SATS", kBoardCaption);
-    s_hdopLabel = makeLabel(moving, &font_fredoka_12, LV_ALIGN_TOP_MID, colR - kBoxW / 2, 41, "--", kBoardText);
-    y += 66 + 6;
-    lv_obj_t* batt = makeWindow(s_tripPanel, kBoxX, y, kBoxW, kContentBottom - y);
-    makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 4, "BATTERY", kBoardCaption);
-    s_tripBatt = makePixelBatt(batt, 10, 21, 64, 30);
-    // The percentage with a black drop shadow, like the digits.
-    s_battShadow = makeLabel(batt, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8 + 2, 23 + 2, "--", lv_color_black());
-    lv_obj_add_flag(s_battShadow, LV_OBJ_FLAG_HIDDEN);  // no drop shadow on canvas
-    s_battLabel = makeLabel(batt, &font_fredoka_24, LV_ALIGN_TOP_RIGHT, -8, 23, "--");
-    s_battLeft = makeLabel(batt, &font_fredoka_12, LV_ALIGN_TOP_MID, 0, 56, "");
-  }
-  lv_obj_add_flag(s_tripPanel, LV_OBJ_FLAG_HIDDEN);
-
   // ---- Details ----
   // Everything else, in one window.
   lv_obj_t* detailsTitle;
@@ -1552,8 +1154,6 @@ static void buildLogger() {
     s_detailValue[i] = v;
   }
   lv_obj_add_flag(s_details, LV_OBJ_FLAG_HIDDEN);
-  makePageDots(s_loggerBox);
-  setHidden(s_dots, true);
   applyPart(partNow());
 }
 
@@ -1715,223 +1315,12 @@ static void refreshDetails(uint32_t nowMs) {
   setText(s_detailValue[11], buf);
 }
 
-// Shows one of the logger's pages. The others go back to Catches after PAGE_TIMEOUT_MS
-// (but the final scores stay up once the trip is over).
+// Shows one of the logger's pages. Details goes back to Catches after PAGE_TIMEOUT_MS.
 static void showPage(Page p, uint32_t nowMs) {
   s_page = p;
   s_pageUntil = nowMs + PAGE_TIMEOUT_MS;
   setHidden(s_catchPanel, p != Page::Catches);
-  setHidden(s_board, p != Page::Leaderboard);
-  setHidden(s_away, p != Page::Away);
-  setHidden(s_tripPanel, p != Page::Trip);
   setHidden(s_details, p != Page::Details);
-  // The dots: the Trip page only counts during a trip.
-  bool onTrip = !demo::on() && trip::away().on;
-  int index = (int)p;
-  if (!onTrip && p > Page::Away) index--;
-  setHidden(s_dots, p == Page::Catches);
-  setPageDots(index, onTrip ? 5 : 4);
-  lv_obj_move_foreground(s_dots);
-}
-
-static const char* ordinal(int r) {
-  static const char* const k[] = {"1ST", "2ND", "3RD", "4TH"};
-  return r >= 0 && r < 4 ? k[r] : "";
-}
-
-// Awards (two anglers): each angler in their own half, a medal per kind of award.
-static void refreshAwards() {
-  const play::Standing& st = standingNow();
-  char buf[40];
-  for (int i = 0; i < 2; i++) {
-    AwardsHalf& h = s_aw[i];
-    colourTag(h.tag, h.dot, anglerColour(i));
-    upper(anglers::get(i).name, buf, sizeof(buf));
-    setText(h.name, buf);
-    snprintf(buf, sizeof(buf), "%lu FISH", (unsigned long)catchesNow(i));
-    setText(h.fish, buf);
-    // How many of each kind (the coins list holds every award this session).
-    int times[game::kKindCount] = {};
-    for (int c = 0; c < st.coinCount[i]; c++)
-      if (st.coins[i][c] >= 0 && st.coins[i][c] < game::kKindCount) times[st.coins[i][c]]++;
-    // The medals sit in a row across the board, evenly spaced and as roomy as fits;
-    // each name is centred under its medal and may be wider than the medal, so the
-    // spacing also keeps neighbouring names apart. All of it stays inside the board
-    // with a margin (Jason, 2026-12-10). When it doesn't fit, the widest two-word
-    // name goes on two lines and it's tried again; if three still don't fit, the
-    // middle name drops a line below the other two instead.
-    const int kRoom = kAwardsBoardW - 2 * kAwardsBoardPad, kMedalGap = 3, kNameGap = 8, kRoomy = 72;
-    int kinds[game::kKindCount], lw[game::kKindCount], n = 0;
-    for (int k = 0; k < game::kKindCount; k++)
-      if (times[k]) kinds[n++] = k;
-    bool split[game::kKindCount] = {};
-    bool stagger = false;
-    int d = 0;
-    for (;;) {
-      for (int j = 0; j < n; j++) {
-        int k = kinds[j];
-        const char* full = medalName(k);
-        snprintf(buf, sizeof(buf), "%s", full);
-        if (split[k])
-          if (char* sp = strchr(buf, ' ')) *sp = '\n';
-        setText(h.labelText[k], buf);
-        lv_obj_set_style_pad_hor(h.label[k], 0, 0);
-        lv_obj_update_layout(h.label[k]);
-        lw[j] = lv_obj_get_width(h.label[k]);
-      }
-      if (n < 2) break;
-      int need = kMedal + kMedalGap;
-      if (!stagger)
-        for (int j = 0; j + 1 < n; j++) need = LV_MAX(need, (lw[j] + lw[j + 1] + 1) / 2 + kNameGap);
-      int ext = (LV_MAX(kMedal, lw[0]) + LV_MAX(kMedal, lw[n - 1]) + 1) / 2;
-      d = LV_MIN(kRoomy, (kRoom - ext) / (n - 1));
-      if (d >= need) break;
-      int widest = -1;
-      for (int j = 0; j < n; j++)
-        if (!split[kinds[j]] && strchr(medalName(kinds[j]), ' ') && (widest < 0 || lw[j] > lw[widest])) widest = j;
-      if (widest >= 0) { split[kinds[widest]] = true; continue; }
-      if (n == 3 && !stagger) {  // names on one line again, the middle one lower
-        stagger = true;
-        for (int j = 0; j < n; j++) split[kinds[j]] = false;
-        continue;
-      }
-      d = need;  // as close as they go
-      break;
-    }
-    const int shown = n;
-    // Centre the group (medals and names) on the board.
-    int left = 0, right = 0;
-    if (n) {
-      left = -LV_MAX(kMedal, lw[0]) / 2;
-      right = (n - 1) * d + LV_MAX(kMedal, lw[n - 1]) / 2;
-    }
-    const int x0 = kAwardsBoardX + kAwardsBoardW / 2 - (left + right) / 2;
-    for (int k = 0; k < game::kKindCount; k++) {
-      setHidden(h.medal[k], !times[k]);
-      setHidden(h.label[k], !times[k]);
-      setHidden(h.times[k], times[k] < 2);
-    }
-    for (int j = 0; j < n; j++) {
-      int k = kinds[j], cx = x0 + j * d;
-      lv_obj_set_pos(h.medal[k], cx - kMedal / 2 - 3, h.medalTop - 3);
-      const int drop = stagger && j == 1 ? lv_font_get_line_height(&font_fredoka_12) : 0;
-      lv_obj_set_pos(h.label[k], cx - lw[j] / 2, h.medalTop + kMedal + 2 + 4 + drop);
-      if (times[k] >= 2) {
-        snprintf(buf, sizeof(buf), "x%d", times[k]);
-        setText(h.timesText[k], buf);
-        lv_obj_update_layout(h.times[k]);
-        lv_obj_set_pos(h.times[k], cx + kMedal / 2 - lv_obj_get_width(h.times[k]) + 4, h.medalTop + kMedal - 12);
-        lv_obj_move_foreground(h.times[k]);
-      }
-    }
-    setHidden(h.none, shown > 0);
-  }
-}
-
-// The leaderboard: anglers by fish this session, ties sharing a place.
-static void refreshBoard() {
-  if (anglers::count() != s_boardShown && anglers::count() <= MAX_ANGLERS) buildBoard();
-  if (s_awardsView) {
-    refreshAwards();
-    return;
-  }
-  const play::Standing& st = standingNow();
-  int order[MAX_ANGLERS];
-  int n = s_boardShown;
-  for (int i = 0; i < n; i++) order[i] = i;
-  auto ahead = [&](int a, int b) { return catchesNow(a) > catchesNow(b); };
-  for (int i = 1; i < n; i++)
-    for (int j = i; j > 0 && ahead(order[j], order[j - 1]); j--) {
-      int t = order[j];
-      order[j] = order[j - 1];
-      order[j - 1] = t;
-    }
-  char buf[40];
-  int place = 0;
-  for (int k = 0; k < n; k++) {
-    int a = order[k];
-    BoardRow& r = s_row[k];
-    if (!r.box) continue;
-    if (k > 0 && catchesNow(a) != catchesNow(order[k - 1])) place = k;
-    setText(r.rank, ordinal(place));
-    setBgColour(r.dot, anglerColour(a));
-    upper(anglers::get(a).name, buf, sizeof(buf));
-    setText(r.name, buf);
-    // "FISH" sits just after the count.
-    int w;
-    if (s_boardCompact) {
-      snprintf(buf, sizeof(buf), "%lu", (unsigned long)catchesNow(a));
-      setText(r.points, buf);
-      w = lv_txt_get_width(buf, strlen(buf), &font_fredoka_16, 0, LV_TEXT_FLAG_NONE);
-      lv_obj_align(r.pts, LV_ALIGN_TOP_LEFT, 6 + w + 4, kBoardPtsY);
-    } else {
-      setDigits(r.digits, (int)catchesNow(a), digit_small);
-      w = 0;
-      for (int d = 0; d < kRowDigits; d++)
-        if (!lv_obj_has_flag(r.digits.d[d], LV_OBJ_FLAG_HIDDEN)) w += digit_small[0]->header.w;
-      lv_obj_align(r.pts, LV_ALIGN_TOP_LEFT, 4 + w + 2, kBoardDigitsY + digit_small[0]->header.h - 20);
-    }
-    setText(r.fish, "");  // the awards are listed below
-    if (s_boardCompact) {
-      int end = 6 + w + 4 + lv_txt_get_width("FISH", 4, &font_fredoka_12, 0, LV_TEXT_FLAG_NONE);
-      lv_obj_set_width(r.award, LCD_WIDTH - 6 - 12 - 4 - end - 8 - 6);  // the rest of the line
-      setText(r.award, st.lastKind[a] >= 0 ? game::name((game::Kind)st.lastKind[a]) : "");
-    } else {
-      for (int j = 0; j < 3; j++) {
-        int8_t kind = st.recent[a][j];
-        if (kind >= 0) snprintf(buf, sizeof(buf), "%s", game::name((game::Kind)kind));
-        else if (j == 0) snprintf(buf, sizeof(buf), "NO AWARDS YET");
-        else buf[0] = 0;
-        setText(r.recent[j], buf);
-        // Each with its coin; the newest brightest, the older ones dimmed.
-        setHidden(r.coin[j], kind < 0);
-        if (kind >= 0 && lv_img_get_src(r.coin[j]) != coin_small[kind]) lv_img_set_src(r.coin[j], coin_small[kind]);
-        lv_obj_set_style_img_opa(r.coin[j], j == 0 ? LV_OPA_COVER : LV_OPA_60, 0);
-        lv_obj_set_x(r.recent[j], kind < 0 ? 6 : 23);
-        setTextColour(r.recent[j], kind < 0 || j > 0 ? kBoardCaption : kBoardText);
-      }
-    }
-  }
-  setText(s_boardTitle, st.over ? "FINAL" : "AWARDS");
-}
-
-// The Trip page: nights at this base and everyone's fish since the first, most first.
-static void refreshAway() {
-  const trip::Away& aw = trip::away();
-  setDigits(s_awayNights, aw.nights, digit_small);
-  char buf[48];
-  if (aw.startUtc) {
-    struct tm tm;
-    time_t t = aw.startUtc;
-    localtime_r(&t, &tm);
-    strftime(buf, sizeof(buf), "SINCE %a %e %b", &tm);
-    for (char* c = buf; *c; c++) *c = toupper((unsigned char)*c);
-  } else {
-    buf[0] = 0;
-  }
-  setText(s_awaySince, buf);
-  setText(s_awayHere, aw.nights == 1 ? "NIGHT HERE" : "NIGHTS HERE");
-  int n = anglers::count();
-  if (n > MAX_ANGLERS) n = MAX_ANGLERS;
-  int order[MAX_ANGLERS];
-  for (int i = 0; i < n; i++) order[i] = i;
-  for (int i = 1; i < n; i++)
-    for (int j = i; j > 0 && aw.catches[order[j]] > aw.catches[order[j - 1]]; j--) {
-      int t = order[j];
-      order[j] = order[j - 1];
-      order[j - 1] = t;
-    }
-  for (int k = 0; k < MAX_ANGLERS; k++) {
-    setHidden(s_awayTag[k], k >= n);
-    setHidden(s_awayFish[k], k >= n);
-    if (k >= n) continue;
-    int a = order[k];
-    upper(anglers::get(a).name, buf, sizeof(buf));
-    setText(s_awayName[k], buf);
-    colourTag(s_awayTag[k], s_awayDot[k], anglerColour(a));
-    snprintf(buf, sizeof(buf), "%lu", (unsigned long)aw.catches[a]);
-    setText(s_awayFish[k], buf);
-  }
 }
 
 void refreshLogger(uint32_t nowMs, bool) {
@@ -1972,23 +1361,25 @@ void refreshLogger(uint32_t nowMs, bool) {
     setTextColour(s_clockLabels[i], cardOk ? kCream : palette(LV_PALETTE_RED));
   }
 
-  // The battery, on the HUD bar and the Trip page: "--" without the divider, "USB"
-  // on an external supply, otherwise the segments and the percentage, orange from
-  // the knee of the curve and red when the 3.3 V rail is about to sag, and on Trip
-  // the time left once learned. On charge (told from the voltage) there's no
-  // percentage, because the charger holds the voltage up: the voltage instead,
-  // after "CHG" in the HUD, with the segments filling over and over, then "FULL".
+  // The battery, on the HUD bar: hidden without the divider, "USB"
+  // on an external supply, otherwise the percentage, orange from the knee of the
+  // curve and red when the 3.3 V rail is about to sag. On charge (told from the
+  // voltage) there's no percentage, because the charger holds the voltage up: "CHG"
+  // and the voltage instead, then "FULL".
   uint16_t mv = battery::millivolts();
   battery::Level level = battery::level();
-  lv_color_t battColour = kBoardText;  // ink on the canvas board; green in the HUD
-  bool onBattery = battery::source() == battery::Source::Battery;
+  lv_color_t battColour = lv_color_hex(0x4CAF50);
   charge::State charging = battery::charging();
   switch (battery::source()) {
     case battery::Source::Unknown: snprintf(buf, sizeof(buf), "--"); battColour = kGrey; break;
     case battery::Source::External: snprintf(buf, sizeof(buf), "USB"); battColour = kGrey; break;
     case battery::Source::Battery:
-      if (charging != charge::State::None) {
-        snprintf(buf, sizeof(buf), "%.2fV", mv / 1000.0);
+      if (charging == charge::State::Charging) {
+        snprintf(buf, sizeof(buf), "CHG %.2fV", mv / 1000.0);
+        break;
+      }
+      if (charging == charge::State::Full) {
+        snprintf(buf, sizeof(buf), "FULL");
         break;
       }
       snprintf(buf, sizeof(buf), "%d%%", level.percent);
@@ -1996,45 +1387,12 @@ void refreshLogger(uint32_t nowMs, bool) {
       else if (mv <= BATT_WARN_MV) battColour = palette(LV_PALETTE_ORANGE);
       break;
   }
-  setText(s_battLabel, buf);
-  // A voltage is wider than a percentage: a size smaller, clear of the battery.
-  static bool s_small = false;
-  if (s_small != (charging != charge::State::None)) {
-    s_small = !s_small;
-    lv_obj_set_style_text_font(s_battLabel, s_small ? &font_fredoka_20 : &font_fredoka_24, 0);
-    lv_obj_align(s_battLabel, LV_ALIGN_TOP_RIGHT, -8, s_small ? 26 : 23);
-  }
-  setText(s_battShadow, buf);
-  setTextColour(s_battLabel, battColour);
-  lv_color_t segColour = battColour.full == kBoardText.full ? palette(LV_PALETTE_GREEN) : battColour;
-  int fill = charging == charge::State::Full       ? 100
-             : charging == charge::State::Charging ? (int)(nowMs / 1000 % 4 + 1) * 25
-                                                   : level.percent;
-  setPixelBatt(s_tripBatt, onBattery, fill, segColour);
-  if (charging == charge::State::Charging) snprintf(buf, sizeof(buf), "CHG %.2fV", mv / 1000.0);
-  else if (charging == charge::State::Full) snprintf(buf, sizeof(buf), "FULL");
   // The HUD has no room beside "SD ERROR".
   for (int i = 0; i < s_huds; i++) {
     setHidden(s_hudPcts[i], !cardOk || battery::source() == battery::Source::Unknown);
     setText(s_hudPcts[i], buf);
-    setTextColour(s_hudPcts[i], battColour.full == kBoardText.full ? lv_color_hex(0x4CAF50) : battColour);
+    setTextColour(s_hudPcts[i], battColour);
   }
-  // Time left, on its own line under the percentage.
-  buf[0] = 0;
-  if (charging == charge::State::Charging) {
-    snprintf(buf, sizeof(buf), "CHARGING");
-  } else if (charging == charge::State::Full) {
-    snprintf(buf, sizeof(buf), "CHARGED");
-  } else if (onBattery && level.known) {
-    float h = level.hoursLeft;
-    const char* tilde = level.rough ? "~" : "";
-    if (h >= 999) snprintf(buf, sizeof(buf), "%s999+H LEFT", tilde);
-    else if (h >= 10) snprintf(buf, sizeof(buf), "%s%.0fH LEFT", tilde, h);
-    else snprintf(buf, sizeof(buf), "%s%.1fH LEFT", tilde, h);
-  }
-  setText(s_battLeft, buf);
-  setTextColour(s_battLeft, battColour);
-
   // The scene follows the part of the day: check once a minute, from the last fix.
   if (comms && gps.location.isValid()) {
     s_sunLat = gps.location.lat();
@@ -2046,77 +1404,20 @@ void refreshLogger(uint32_t nowMs, bool) {
     applyPart(part);
   }
 
-  // Trip meter: catches, distance and time on the water since the logger was
-  // switched on or last left Transfer mode.
-  const trip::Meter& tm = trip::meter();
+  // The counts.
   for (int i = 0; i < MAX_ANGLERS; i++) {
     if (i >= s_shown) continue;
     snprintf(buf, sizeof(buf), "%lu", (unsigned long)catchesNow(i));
     setCount(i, buf);
   }
-  setText(s_tripTitle, !demo::on() && trip::atHome() ? "LAST SESSION" : "SESSION");
-  char dist[20];
-  formatDistance(demo::on() ? demo::distanceM() : tm.distanceM, dist, sizeof(dist));
-  char* unit = strchr(dist, ' ');  // "12.4 km": the number big, the unit with the time on water
-  if (unit) *unit++ = 0;
-  setText(s_tripDistance, dist);
-  unsigned long mins = (demo::on() ? demo::waterS() : tm.waterS) / 60;
-  setText(s_tripUnit, unit && unit[0] == 'k' ? "KM" : "M");
-  snprintf(buf, sizeof(buf), "%lu:%02lu ON WATER", mins / 60, mins % 60);
-  setText(s_tripWater, buf);
-
-  // Speed and course: "--" when invalid, stale or the fix isn't good enough.
-  bool good = comms && gpsrx::hdop() <= MAX_HDOP;
-  if (good && gps.speed.isValid() && gps.speed.age() < 3000) snprintf(buf, sizeof(buf), "%.1f", gps.speed.kmph());
-  else snprintf(buf, sizeof(buf), "--");
-  setText(s_speedLabel, buf);
-  if (good && gps.course.isValid() && gps.course.age() < 3000) {
-    double deg = gps.course.deg();
-    snprintf(buf, sizeof(buf), "%s %.0f", TinyGPSPlus::cardinal(deg), deg);  // the font has no degree sign
-    setText(s_courseLabel, buf);
-  } else {
-    setText(s_courseLabel, "--");
-  }
-
-  // Satellites and HDOP, with or without a fix, while the GPS is talking. Without a
-  // fix the module reports HDOP 99.99, which shows as "--". HDOP is green at 2 or
-  // better, white up to MAX_HDOP, and orange above it, where speed and course are
-  // hidden and moves aren't counted.
-  if (comms) snprintf(buf, sizeof(buf), "%d", gps.satellitesStats.nrSatsTracked());
-  else snprintf(buf, sizeof(buf), "--");
-  setText(s_satsLabel, buf);
-  double hdop = gpsrx::hdop();
-  bool hdopKnown = comms && gps.hdop.isValid() && hdop < 99;
-  if (hdopKnown) snprintf(buf, sizeof(buf), "HDOP %.1f", hdop);
-  else snprintf(buf, sizeof(buf), "HDOP --");
-  setText(s_hdopLabel, buf);
-  lv_color_t hdopColour = kBoardText;
-  if (hdopKnown && hdop > MAX_HDOP) hdopColour = palette(LV_PALETTE_DEEP_ORANGE);
-  else if (hdopKnown && hdop <= 2) hdopColour = lv_color_hex(BOARD_GOOD);  // a green that reads on the board
-  setTextColour(s_hdopLabel, hdopColour);
-
   if (s_bannerUntil && (int32_t)(nowMs - s_bannerUntil) >= 0) {
     lv_obj_add_flag(s_banner, LV_OBJ_FLAG_HIDDEN);
     setHidden(s_signOuter, true);
     setHidden(s_undoOuter, true);
     s_bannerUntil = 0;
   }
-  // The trip just ended (back home): the final scores come up, and stay.
-  bool over = play::standing().over;  // the real trip, not the demo
-  // Only when it ends while the logger is on, not at power-on at home, and only
-  // if anyone caught a fish.
-  if (over && s_wasOver == 0 && !s_bannerUntil) {
-    unsigned long fish = 0;
-    for (int i = 0; i < MAX_ANGLERS; i++) fish += catchesNow(i);
-    if (fish) showPage(Page::Leaderboard, nowMs);
-  }
-  s_wasOver = over;
-
-  bool finalUp = s_page == Page::Leaderboard && over;
-  if (s_page != Page::Catches && !finalUp && (int32_t)(nowMs - s_pageUntil) >= 0) showPage(Page::Catches, nowMs);
+  if (s_page != Page::Catches && (int32_t)(nowMs - s_pageUntil) >= 0) showPage(Page::Catches, nowMs);
   if (s_page == Page::Details) refreshDetails(nowMs);
-  if (s_page == Page::Leaderboard) refreshBoard();
-  if (s_page == Page::Away) refreshAway();
 }
 
 // Shows the banner for angler 'a' with their count now: a title, a note, a small
@@ -2296,7 +1597,6 @@ void showUndo(int angler, tracklog::UndoResult r, uint32_t nowMs) {
 
 void anglersChanged() {
   buildCatches();
-  buildBoard();
   setHidden(s_banner, true);  // it may name an angler that's gone
   setHidden(s_signOuter, true);
   setHidden(s_undoOuter, true);
@@ -2350,12 +1650,7 @@ void nextPage(uint32_t nowMs) {
   setHidden(s_signOuter, true);
   setHidden(s_undoOuter, true);
   s_bannerUntil = 0;
-  Page next = s_page == Page::Catches       ? Page::Leaderboard
-              : s_page == Page::Leaderboard ? (!demo::on() && trip::away().on ? Page::Away : Page::Trip)
-              : s_page == Page::Away        ? Page::Trip
-              : s_page == Page::Trip        ? Page::Details
-                                            : Page::Catches;
-  showPage(next, nowMs);
+  showPage(s_page == Page::Catches ? Page::Details : Page::Catches, nowMs);
   refreshLogger(nowMs, true);
 }
 
