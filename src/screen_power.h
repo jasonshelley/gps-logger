@@ -1,7 +1,7 @@
 #pragma once
 // When the screen is on. It comes on for SCREEN_ON_MS after a press or anything else
-// worth looking at, then goes off altogether, backlight and panel both; the status
-// light (status_led.h) carries on. No Arduino code, so the host tests can build it
+// worth looking at, then goes "off": dim, or black with the panel asleep too, whichever
+// the dim level asks for (screen_levels.h). The status light (status_led.h) carries on. No Arduino code, so the host tests can build it
 // (test/test_screen_power).
 //
 // Coming back on, the panel needs LCD_WAKE_MS to settle. The picture is brought up to
@@ -33,7 +33,8 @@ class ScreenPower {
   bool pressTurnsPage() const { return !litByPress_ && !off(); }
 
   // Every loop, at the end: what the caller has to do to the screen, if anything.
-  Step step(uint32_t nowMs) {
+  // 'wakeMs': how long the panel needs before it's lit, 0 if it was only dim.
+  Step step(uint32_t nowMs, uint32_t wakeMs = LCD_WAKE_MS) {
     bool want = (int32_t)(until_ - nowMs) > 0;
     switch (state_) {
       case State::Off:
@@ -42,7 +43,7 @@ class ScreenPower {
         since_ = nowMs;
         return Step::WakePanel;
       case State::Waking:
-        if (nowMs - since_ < LCD_WAKE_MS) return Step::None;
+        if (nowMs - since_ < wakeMs) return Step::None;
         state_ = State::On;
         return Step::Light;
       case State::On:
@@ -53,7 +54,7 @@ class ScreenPower {
     return Step::None;
   }
 
-  bool off() const { return state_ == State::Off; }  // nothing needs drawing
+  bool off() const { return state_ == State::Off; }  // dim or black
   bool lit() const { return state_ == State::On; }
 
  private:

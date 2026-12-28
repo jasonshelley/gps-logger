@@ -10,6 +10,7 @@
 #include "config.h"
 #include "gps.h"
 #include "lvgl_port.h"
+#include "screen_levels.h"
 #include "st7789.h"
 #include "status_led.h"
 #include "track_logger.h"
@@ -154,7 +155,7 @@ void off(const char* why) {
   trip::save();     // the trip carries on at the next switch-on
   lcdWake();
   ui::showNotice("Switching off", why);
-  lcdSetBacklight(BACKLIGHT_BRIGHT_PERCENT);
+  lcdSetBacklight(levels::bright());
   lv_refr_now(nullptr);
   statusled::off();  // it would stay lit through the sleep
   bletx::stop();

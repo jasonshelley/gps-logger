@@ -160,11 +160,14 @@
 #define UI_SLOW_REFRESH_MS    1000
 #define UI_FAST_REFRESH_MS    500       // logger screen, details page seconds, transfer progress
 // The screen is on for SCREEN_ON_MS after any button press, a mode change or a
-// phone connecting, then goes off altogether, backlight and panel; the status light
-// carries on. The backlight is the biggest load we control: about 1 mA per percent
+// phone connecting, then dims, or goes off altogether, backlight and panel, if the dim
+// level is 0. The status light carries on. Both levels are set in the app (Settings >
+// Dev, screen_levels.h); these are what they start as. The backlight is the biggest load we control: about 1 mA per percent
 // (bench, 2026-11-30: 135 mA logging at 90 %, and 50 mA at the 15 % it used to dim to).
 #define BACKLIGHT_BRIGHT_PERCENT 90
+#define BACKLIGHT_DIM_PERCENT    5
 #define SCREEN_ON_MS             30000
+#define SCREEN_SHOW_DIM_MS       4000   // a dim level just set in the app is shown this long
 #define LCD_WAKE_MS              120    // the panel's own time to settle after sleep (ST7789 datasheet)
 
 // ---- Power ----

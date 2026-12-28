@@ -23,10 +23,10 @@ static uint32_t s_chargeEndedMs = 0;    // ... since then
 static const uint32_t kSaveEveryMs = 10UL * 60 * 1000;
 
 // The load, for the gauge (battery_gauge.h): readings count as steady once the
-// screen has been off for BATT_SETTLE_MS, close to the load the discharge curve was
+// screen has been dim or off for BATT_SETTLE_MS, close to the load the discharge curve was
 // measured at (a dim screen, about 15 mA more). Each time it goes off also measures how far a bright screen
 // pulls the voltage down.
-static uint8_t s_backlight = BACKLIGHT_BRIGHT_PERCENT;  // the screen starts bright
+static bool s_bright = true;  // the screen starts bright
 static uint32_t s_backlightSinceMs = 0;
 static bool s_transfer = false;       // Bluetooth is on
 static uint32_t s_transferSinceMs = 0;  // ... or off since then
@@ -90,7 +90,7 @@ void poll(uint32_t nowMs) {
   // The gauge follows the smoothed voltage on battery; USB or a charger ends the run.
   Source src = source();
   if (src == Source::Battery) {
-    bool off = s_backlight < BACKLIGHT_BRIGHT_PERCENT;
+    bool off = !s_bright;
     bool steady = off && !s_transfer && nowMs - s_backlightSinceMs >= BATT_SETTLE_MS &&
                   nowMs - s_transferSinceMs >= BATT_SETTLE_MS;
     const bool settled = steady;
@@ -156,14 +156,13 @@ charge::State charging() { return source() == Source::Battery ? s_charge.state()
 
 bool onCharger() { return source() == Source::External || charging() == charge::State::Charging; }
 
-void setBacklight(uint8_t percent, uint32_t nowMs) {
-  if (percent == s_backlight) return;
-  bool wasBright = s_backlight >= BACKLIGHT_BRIGHT_PERCENT;
-  bool goingOff = wasBright && percent < BACKLIGHT_BRIGHT_PERCENT;
+void setBright(bool bright, uint32_t nowMs) {
+  if (bright == s_bright) return;
+  bool goingOff = !bright;
   // A sag measured only from a bright spell long enough for the smoothing to follow it.
   s_mvBright = goingOff && !s_transfer && nowMs - s_transferSinceMs >= 10000 && nowMs - s_backlightSinceMs >= 10000 ? s_mv : 0;
   s_sagPending = goingOff && s_mvBright;
-  s_backlight = percent;
+  s_bright = bright;
   s_backlightSinceMs = nowMs;
 }
 

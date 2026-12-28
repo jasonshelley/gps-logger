@@ -49,6 +49,7 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x1C` | SET_GPS | `flags:u8` (bit 0 at sea, 1 SouthPAN, 2 power save) | GPS, or ERROR 16. See [GPS features](#gps-features) |
 | `0x1D` | ARCHIVES | none | ARCHIVE for each, then ARCHIVES_END. See [Archives](#archives) |
 | `0x1E` | OPEN_ARCHIVE | `from_day:u32`, `to_day:u32`, `streams:u8`, then the folder's name | ARCHIVE_OPEN, or ERROR 17 |
+| `0x1F` | SCREEN | none to read, or `bright:u8`, `dim:u8` to set (percent) | SCREEN, or ERROR 18. See [Screen levels](#screen-levels) |
 | `0x20` | FW_INFO | none | FW_INFO |
 | `0x21` | OTA_BEGIN | `size:u32`, `build:u32`, `flags:u8` (bit 0: allow an older build) | OTA_READY, or ERROR. See [Firmware updates](#firmware-updates) |
 | `0x22` | OTA_DATA | `offset:u32`, then bytes | OTA_ACK every 2048 bytes and at the end, or ERROR |
@@ -80,6 +81,7 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | `0x9C` | ARCHIVE | `first_day:u32`, `last_day:u32` (of its track, 0 if none), `total:u32` (bytes), then the folder's name |
 | `0x9D` | ARCHIVES_END | none |
 | `0x9E` | ARCHIVE_OPEN | none |
+| `0x9F` | SCREEN | `bright:u8`, `dim:u8` (percent) |
 | `0x93` | PERSON | `index:u8`, `count:u8`, `buttons:u8`, `colour:u8`, `catches:u16`, `person_id:u16`, `name`. At most 21 bytes |
 | `0xEE` | ERROR | `code:u8`, then a short ASCII message |
 
@@ -100,6 +102,7 @@ Every message starts with a one-byte opcode. Integers are unsigned little-endian
 | 15 | START_FRESH without the word `FRESH`. Nothing changed |
 | 16 | SET_GPS with SouthPAN and power save together, or an unknown flag. Nothing changed |
 | 17 | No archive with that name |
+| 18 | SCREEN with a bright level outside 30–100 or a dim level over 30. Nothing changed |
 | 20 | OTA_BEGIN: on battery below 3.7 V |
 | 21 | OTA_BEGIN: bigger than the update slot |
 | 22 | OTA_BEGIN: build not newer than the running one, and flag bit 0 not set |
@@ -233,6 +236,10 @@ The home geofence decides the logger's trips ([metrics.md](metrics.md#trips)). T
 ## Demo mode
 
 Demo mode shows a made-up trip on the logger's screen instead of the real one, for showing it off ([app.md](app.md)). The app owns the setting and sends it with SET_DEMO during a sync when it changes; the logger keeps it in NVS and replies with DEMO. While it's on, catch presses play on the made-up trip and nothing is written to the card, so the setting changes nothing that syncs. Firmware from before this replies ERROR 1, and the app keeps the change queued for the next sync.
+
+## Screen levels
+
+How bright the logger's screen is: `bright` for 30 s after a press (30–100 %, 90 unless changed), and `dim` the rest of the time (0–30 %, 5 unless changed; 0 turns the screen off). The app's Dev screen sets them, and the logger keeps them in NVS and shows a change at once: a new dim level for 4 s, then the bright one. Every sync reads them, so the sliders follow a change made elsewhere. Firmware from before this replies ERROR 1, and the app keeps the change queued.
 
 ## GPS features
 

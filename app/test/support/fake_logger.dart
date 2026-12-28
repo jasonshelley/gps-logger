@@ -61,6 +61,9 @@ class FakeLogger implements LoggerTransport {
   bool away = false;
 
   /// The GPS module's features: false for firmware from before them (ERROR 1).
+  bool supportsScreen = true;
+  List<int> screen = [90, 5]; // bright, dim
+
   bool supportsGps = true;
   int gpsFlags = 0;
   int gpsChecks = 2; // how many GET_GPS after a change still say "checking"
@@ -347,6 +350,14 @@ class FakeLogger implements LoggerTransport {
           _otaAcked = ota.length;
           _emit([Evt.otaAck, ..._u32(_otaAcked)]);
         }
+      case Cmd.screen:
+        if (!supportsScreen) return _error(1, 'Unknown command');
+        if (data.length == 2) return _error(9, 'SCREEN needs both levels');
+        if (data.length > 2) {
+          if (data[1] < 30 || data[1] > 100 || data[2] > 30) return _error(18, 'Screen level out of range');
+          screen = [data[1], data[2]];
+        }
+        _emit([Evt.screen, ...screen]);
       case Cmd.getGps:
         if (!supportsGps) return _error(1, 'Unknown command');
         if (_gpsLeft > 0) _gpsLeft--;

@@ -477,6 +477,34 @@ void main() {
       expect(await repo.gpsFeatures(), const GpsFeatures(powerSave: true));
     });
 
+    test('screen levels go to the logger, and follow it when another phone changes them', () async {
+      final logger = aDay();
+      await repo.setScreenLevels(const ScreenLevels(bright: 70, dim: 0));
+      await sync(logger);
+      expect(logger.screen, [70, 0]);
+      expect(await repo.screenLevelsPending(), isNull);
+      logger.screen = [100, 12];
+      await sync(logger);
+      expect(logger.screen, [100, 12]);
+      expect(await repo.screenLevels(), const ScreenLevels(bright: 100, dim: 12));
+    });
+
+    test('a screen change made while another is on its way stays queued', () async {
+      const first = ScreenLevels(dim: 2), second = ScreenLevels(dim: 8);
+      await repo.setScreenLevels(second);
+      await repo.screenFromLogger(first, delivered: first);
+      expect(await repo.screenLevelsPending(), second);
+      expect(await repo.screenLevels(), second);
+    });
+
+    test('screen levels on firmware from before them stay queued, and the sync still runs', () async {
+      final logger = aDay()..supportsScreen = false;
+      await repo.setScreenLevels(const ScreenLevels(dim: 0));
+      final c = await sync(logger);
+      expect(c.phase, SyncPhase.done);
+      expect(await repo.screenLevelsPending(), const ScreenLevels(dim: 0));
+    });
+
     test('a GPS change made while another is on its way stays queued', () async {
       const first = GpsFeatures(sea: true);
       await repo.setGpsFeatures(first);

@@ -230,7 +230,7 @@ The estimates from the box draft, until we measure:
 | Part | Estimate |
 |---|---|
 | ESP32-C6 at 80 MHz, Bluetooth on | 40–80 mA |
-| Screen backlight, bright | 20–40 mA (the firmware turns the screen off after 30 s) |
+| Screen backlight, bright | 20–40 mA (the firmware dims the screen after 30 s, or turns it off) |
 | GPS (NEO-7M) | about 40 mA |
 | SD writes | short bursts, small on average |
 | **Total** | **about 100–170 mA** |
@@ -301,8 +301,8 @@ is on the details page (`src/battery_gauge.cpp`).
   screen dims or the logger is switched off. Until 2026-12-03 every reading
   counted, so after each dim spell or switch-off the percentage crept back up,
   and the time left with it (it looked as if sleeping used much less power).
-  Now the gauge only learns from readings taken once the screen has been off
-  for 30 s (`BATT_SETTLE_MS`), close to the load the curve was measured at. It takes
+  Now the gauge only learns from readings taken once the screen has been dim or
+  off for 30 s (`BATT_SETTLE_MS`), close to the load the curve was measured at. It takes
   the highest reading of each minute, so an SD write or a GPS burst doesn't
   count, and on the same pack the percentage only ever goes down. If the
   screen stays bright for over 10 minutes (`BATT_STEADY_FALLBACK_MS`), the
@@ -312,7 +312,7 @@ is on the details page (`src/battery_gauge.cpp`).
   dim, and because the percentage only goes down, the dip stayed: it looked
   like a big drop at every firmware update. Now it waits until Bluetooth has
   been off for 30 s.
-- **Sag:** each time the screen goes off, the logger measures how far the bright
+- **Sag:** each time the screen dims or goes off, the logger measures how far the bright
   screen had pulled the voltage down (`status` on the console). A large sag
   means a high-resistance pack: weak cells, a poor connection or thin wires.
 - **Time left** is learned on the pack that's fitted: the percentage used per
