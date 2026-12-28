@@ -90,8 +90,8 @@ void main() {
 
     test('the trip list thumbnails draw every point as logged', () async {
       final trips = await repo.trips();
-      final desk = trips.firstWhere((t) => t.stats.start.day == 11);
-      final moving = trips.firstWhere((t) => t.stats.start.day == 8);
+      final desk = trips.firstWhere((t) => t.stats.start.toUtc().day == 11);
+      final moving = trips.firstWhere((t) => t.stats.start.toUtc().day == 8);
       expect((await repo.routePreview(desk)).length, greaterThan(20)); // the desk jitter, as logged
       final route = await repo.routePreview(moving);
       expect(route.length, greaterThan(20));
