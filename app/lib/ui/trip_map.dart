@@ -14,10 +14,9 @@ import 'map_style.dart';
 import 'replay_track.dart';
 import 'theme.dart';
 
-/// The style's water, for the odd moment when neither picture of the map
+/// Deep water, for the odd moment when neither picture of the map
 /// reaches a corner of the screen.
-const _water = Color(0xFF9EBDFF);
-const _deep = Color(0xFF16323A); // and the satellite pictures'
+const _water = Color(0xFF16323A);
 
 /// The trip map: speed-shaded route, start and end, catch pins per angler,
 /// and the boat marker and reveal filters the replay drives.
@@ -27,7 +26,6 @@ class TripMap extends StatefulWidget {
     required this.data,
     required this.bottomPadding,
     this.onCatchTap,
-    this.satellite = false,
   });
 
   final TripData data;
@@ -36,17 +34,13 @@ class TripMap extends StatefulWidget {
   final double bottomPadding;
   final void Function(StoredCatch c)? onCatchTap;
 
-  /// Pictures from above instead of the drawn map (Jason, 2026-12-29).
-  final bool satellite;
-
   @override
   State<TripMap> createState() => TripMapState();
 }
 
 class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   static final _outline = colorHex(kTrackOutline);
-  String get _aheadColor => colorHex(widget.satellite ? kTrackAheadSatellite : kTrackAhead);
-  double get _aheadOpacity => widget.satellite ? kTrackAheadSatelliteOpacity : kTrackAheadOpacity;
+  static final _aheadColor = colorHex(kTrackAhead);
 
   MapLibreMapController? _map;
   bool _styleReady = false;
@@ -106,13 +100,6 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     ['step', ['zoom'], kDotZoom, for (var z = 1; z <= kDotZoom; z++) ...[z, kDotZoom - z]],
   ];
   static List<Object> _and(List<Object> a, List<Object> b) => ['all', a, b];
-
-  @override
-  void didUpdateWidget(TripMap oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Both maps load the other style now. Nothing may touch the layers until it's in.
-    if (oldWidget.satellite != widget.satellite) _styleReady = false;
-  }
 
   @override
   void dispose() {
@@ -368,7 +355,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
       return;
     }
     if (!_fitted) fitRoute(animate: false);
-    _fitted = true; // another style keeps the camera where it is
+    _fitted = true;
     if (_want != _have) unawaited(_apply());
     // The second map for the replay, once this one has had time to load.
     if (!_two && widget.data.track.length > 1) {
@@ -750,8 +737,8 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         } else {
           final shown = ['<=', ['get', 't'], t];
           if (starting) {
-            await m.setLayerProperties('route-ghost', _aheadLine(_aheadOpacity));
-            await m.setLayerProperties('dots-ghost', _aheadDots(_aheadOpacity));
+            await m.setLayerProperties('route-ghost', _aheadLine(kTrackAheadOpacity));
+            await m.setLayerProperties('dots-ghost', _aheadDots(kTrackAheadOpacity));
           }
           await m.setLayerFilter('route-line', _and(_drift, shown));
           await m.setLayerFilter('route-casing', _and(_drift, shown));
@@ -789,7 +776,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            ColoredBox(key: const ValueKey('water'), color: widget.satellite ? _deep : _water),
+            ColoredBox(key: const ValueKey('water'), color: _water),
             // A playing replay has the camera, so the maps take no touches.
             IgnorePointer(
               key: const ValueKey('maps'),
@@ -803,7 +790,6 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
                   child: CustomPaint(
                     painter: ReplayTrackPainter(
                         track: _track,
-                        satellite: widget.satellite,
                         time: () => _time.value,
                         looks: _looks,
                         repaint: Listenable.merge([_time, _zoom])),
@@ -811,17 +797,16 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
                   ),
                 ),
               ),
-            if (widget.satellite)
-              Positioned(
-                key: const ValueKey('credit'),
-                left: 8,
-                right: 44,
-                bottom: widget.bottomPadding + 10,
-                child: const IgnorePointer(
-                  child: Text(satelliteCredit,
-                      style: TextStyle(color: Colors.white, fontSize: 9, shadows: [Shadow(blurRadius: 3)])),
-                ),
+            Positioned(
+              key: const ValueKey('credit'),
+              left: 8,
+              right: 44,
+              bottom: widget.bottomPadding + 10,
+              child: const IgnorePointer(
+                child: Text(satelliteCredit,
+                    style: TextStyle(color: Colors.white, fontSize: 9, shadows: [Shadow(blurRadius: 3)])),
               ),
+            ),
           ],
         ),
       );
@@ -832,7 +817,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   Widget _secondMap() {
     final b = _bounds();
     return MapLibreMap(
-      styleString: mapStyle(satellite: widget.satellite),
+      styleString: satelliteStyle,
       initialCameraPosition: CameraPosition(target: b == null ? const LatLng(0, 0) : _center(b), zoom: 12),
       onMapCreated: (c) => _maps[1] = c,
       onStyleLoadedCallback: () {
@@ -852,7 +837,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   Widget _liveMap() {
     final b = widget.data.trip.stats.bounds;
     return MapLibreMap(
-      styleString: mapStyle(satellite: widget.satellite),
+      styleString: satelliteStyle,
       initialCameraPosition: CameraPosition(
         target: b == null ? const LatLng(-33.85, 151.25) : LatLng(b.centerLat, b.centerLon),
         zoom: 12,

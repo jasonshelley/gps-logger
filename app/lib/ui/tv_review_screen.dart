@@ -15,6 +15,7 @@ import '../data/tv_review.dart';
 import '../main.dart';
 import 'cast_panel.dart';
 import 'format.dart';
+import 'map_style.dart';
 import 'theme.dart';
 import 'trip_extras.dart';
 import 'widgets.dart';
@@ -159,7 +160,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
         );
 
   Future<ReviewServer> _serve() async => _server ??= await ReviewServer.start(
-        page: () => reviewPage(_asset, ground: _ground, font: _font, data: _data),
+        page: () => reviewPage(_asset, ground: _ground, font: _font, data: _data, tiles: reviewTiles),
         photo: (i) async => i >= 0 && i < _shots.length ? _shots[i].read() : null,
         script: (name) async => (await rootBundle.load('assets/review/$name')).buffer.asUint8List(),
       );

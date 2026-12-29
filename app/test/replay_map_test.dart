@@ -30,25 +30,18 @@ class _FakeMap extends MapLibrePlatform {
   @override
   Widget buildView(Map<String, dynamic> params, OnPlatformViewCreatedCallback created,
           Set<Factory<OneSequenceGestureRecognizer>>? gestures) =>
-      _FakeView(this, () => created(n));
+      _FakeView(this, () {
+        style = params['styleString'] as String?;
+        created(n);
+      });
 
   @override
   Future<void> initPlatform(int id) async {
     Future<void>.delayed(const Duration(milliseconds: 50), () => onMapStyleLoadedPlatform(null));
   }
 
-  final styles = <String>[];
+  String? style;
   Duration idleAfter = const Duration(milliseconds: 100);
-
-  @override
-  Future<CameraPosition?> updateMapOptions(Map<String, dynamic> o) async {
-    if (o['styleString'] case final String s) {
-      styles.add(s);
-      hidden.clear();
-      Future<void>.delayed(const Duration(milliseconds: 50), () => onMapStyleLoadedPlatform(null));
-    }
-    return null;
-  }
 
   void _idleSoon() => Future<void>.delayed(idleAfter, () => onMapIdlePlatform(null));
 
@@ -254,7 +247,7 @@ void main() {
     map.setReplayTime(s.startMs + 60000, speed: speed);
     await tester.pump(const Duration(milliseconds: 100));
     expect(first.props['dots-ghost'], containsPair('circle-radius', 1.75));
-    expect(first.props['dots-ghost'], containsPair('circle-color', '#64748b'));
+    expect(first.props['dots-ghost'], containsPair('circle-color', '#ffffff'));
     expect(first.props['route-ghost'], containsPair('line-width', 3.0));
 
     // Playing: as the trip screen does it, 60 steps a second.
@@ -305,7 +298,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('satellite swaps both maps and keeps the replay; a slow view never stops the boat', (tester) async {
+  testWidgets('both maps are satellite pictures, and a slow view never stops the boat', (tester) async {
     tester.view
       ..physicalSize = const Size(720, 1560)
       ..devicePixelRatio = 2;
@@ -319,34 +312,24 @@ void main() {
       return m;
     };
     final data = _sample(), key = GlobalKey<TripMapState>();
-    Widget app(bool satellite) =>
-        MaterialApp(home: TripMap(key: key, data: data, bottomPadding: 328, satellite: satellite));
-    await tester.pumpWidget(app(false));
+    await tester.pumpWidget(MaterialApp(home: TripMap(key: key, data: data, bottomPadding: 328)));
     for (var i = 0; i < 60; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     final [first, second] = _FakeMap.all;
     expect(second.calls.where((c) => c == 'move').length, greaterThan(3), reason: 'saw the views ahead of time');
+    expect(first.style, contains('raster'));
+    expect(second.style, contains('raster'));
+    expect(find.textContaining('EOX'), findsOneWidget);
     final map = key.currentState!, s = data.trip.stats;
-
-    // Paused part way: the other style comes in with the replay where it was.
     map.setReplayTime(s.startMs + 600000);
     await tester.pump(const Duration(seconds: 2));
-    first.calls.clear();
-    await tester.pumpWidget(app(true));
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(first.styles.single, contains('raster'));
-    expect(second.styles.single, contains('raster'));
-    expect(find.textContaining('EOX'), findsOneWidget);
-    expect(first.calls, isNot(contains('move')), reason: 'the camera stays');
-    expect(first.calls, contains('filter'));
-    expect(first.props['dots-ghost'], containsPair('circle-color', '#e2e8f0'));
+    expect(first.props['dots-ghost'], containsPair('circle-color', '#ffffff'));
 
     // Playing with a slow signal: the boat only stands still for the zoom itself.
     first.idleAfter = second.idleAfter = const Duration(milliseconds: 2000);
     var t = s.startMs + 600000, held = 0, most = 0;
     for (var f = 0; f < 60 * 40; f++) {
-      if (f == 900) await tester.pumpWidget(app(false)); // and back, while it plays
       await tester.pump(const Duration(milliseconds: 16));
       if (map.moving) {
         most = math.max(most, ++held);
