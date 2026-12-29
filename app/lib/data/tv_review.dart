@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import '../core/geo.dart';
 import '../core/replay_link.dart';
+import '../core/ways.dart';
 import 'repository.dart';
 
 /// What the TV score review shows (docs/tv-review.md): one session, and with it
@@ -92,12 +93,14 @@ bool photoInSession(int takenMs, Trip t) =>
 /// opened session has no track to show:
 ///
 ///     {anglers: [a, b], left: [[name, fish]...], cur, year, now,
-///      sessions: [{start, off, pts, catches, km, water, photos}...],
+///      sessions: [{start, off, pts, catches, km, water, photos,
+///        by}...],
 ///      season: [{start, off, sc: [a, b], lat, lon, home}...]}
 ///
 /// Times are UTC seconds and `off` is minutes ahead of UTC. `pts` is
 /// [seconds, lat, lon...] and `catches` [who, seconds...], each number the step
-/// from the one before, positions in 1e-5 degrees.
+/// from the one before, positions in 1e-5 degrees. `by` is
+/// [[seconds, 0 boat, 1 car or 2 on foot]...], from then on.
 Map<String, Object?>? reviewData({
   required TripData open,
   required List<TripData> group,
@@ -105,6 +108,7 @@ Map<String, Object?>? reviewData({
   required List<String> names,
   required HomeSetting? home,
   List<ReviewPhoto> photos = const [],
+  Map<int, List<Way>> ways = const {}, // by trip
   DateTime? now,
 }) {
   final sessions = [for (final d in group) if (d.points.length > 1) d];
@@ -124,7 +128,7 @@ Map<String, Object?>? reviewData({
   for (final d in sessions) {
     final mine = [for (final p in unplaced) if (photoInSession(p.takenMs, d.trip)) p];
     unplaced.removeWhere(mine.contains);
-    out.add(_session(d, two, mine));
+    out.add(_session(d, two, mine, ways[d.trip.id] ?? const []));
   }
   return {
     'anglers': two,
@@ -150,8 +154,8 @@ Map<String, Object?>? reviewData({
 
 int _offset(DateTime t) => t.toLocal().timeZoneOffset.inMinutes;
 
-Map<String, Object?> _session(TripData d, List<String> two, List<ReviewPhoto> photos) {
-  final thin = thinTrack(d.points);
+Map<String, Object?> _session(TripData d, List<String> two, List<ReviewPhoto> photos, List<Way> ways) {
+  final thin = thinTrack(d.points, ways: ways);
   final start = thin.first.time.millisecondsSinceEpoch ~/ 1000;
   int since(int ms) => ms ~/ 1000 - start;
   final pts = <int>[];
@@ -178,6 +182,7 @@ Map<String, Object?> _session(TripData d, List<String> two, List<ReviewPhoto> ph
     'km': double.parse((d.trip.stats.distanceM / 1000).toStringAsFixed(2)),
     'water': d.trip.stats.waterS,
     'photos': [for (final p in photos) [since(p.takenMs), p.url]],
+    'by': [for (final w in ways) [math.max(0, since(w.t)), w.by.index]],
   };
 }
 

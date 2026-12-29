@@ -7,13 +7,18 @@ import 'package:flutter/material.dart';
 import '../core/drifts.dart';
 import '../core/replay_camera.dart';
 import '../core/trips.dart';
+import '../core/ways.dart';
 import '../data/repository.dart';
 import 'theme.dart';
+import 'vehicles.dart';
 
 /// Dots: 5 px across with their dark edge, 10 to 20 px apart on screen.
 const double kDotPx = 3.5;
 const double kDotEdge = 0.75;
 const double kDotGap = 10;
+
+/// The square the boat, the car and the walkers are drawn in.
+const double kVehiclePx = 44;
 
 /// The zoom from which every dot shows. Each zoom out from there drops half.
 const int kDotZoom = 17;
@@ -74,6 +79,16 @@ class ReplayTrack {
         _levels = Uint8List.fromList([for (final d in dots) d.level]);
 
   final TripData data;
+
+  /// The first two anglers' colours, for the boat's dots and the walkers.
+  late final crew = [for (final n in tripAnglers(data.trip.stats.catchesByAngler).take(2)) anglerColor(n)];
+
+  double _heading = 0;
+
+  /// Which way they face at [t], in radians clockwise from east.
+  double heading(int t) => _heading = headingAt(data.track, t,
+      drifting: _lines.any((l) => l.t.first <= t && t <= l.t.last), last: _heading);
+
   final List<_Points> _lines;
   final _Points _dots;
   final Uint8List _levels;
@@ -118,10 +133,11 @@ double dotLevelAt(double zoom) => math.max(0, kDotZoom - zoom.floor()).toDouble(
 /// changes while the boat moves, and the dots and lines keep their size while a
 /// picture of the map grows under them.
 class ReplayTrackPainter extends CustomPainter {
-  ReplayTrackPainter({required this.track, required this.time, required this.looks, required Listenable repaint})
+  ReplayTrackPainter({required this.track, this.ways = const [], required this.time, required this.looks, required Listenable repaint})
       : super(repaint: repaint);
 
   final ReplayTrack track;
+  final List<Way> ways;
   final ValueGetter<int> time;
   final ValueGetter<List<TrackLook>> looks;
 
@@ -239,12 +255,16 @@ class ReplayTrackPainter extends CustomPainter {
     final boat = positionAt(pts, now);
     if (boat != null) {
       final o = Offset(sx(mercatorX(boat.$2)), sy(mercatorY(boat.$1)));
-      disc(o, 15, seedColor.withValues(alpha: 0.25));
-      disc(o, 10.5, const Color(0xFF0E6E78));
-      disc(o, 7, Colors.white);
+      canvas
+        ..save()
+        ..translate(o.dx, o.dy)
+        ..rotate(track.heading(now))
+        ..scale(kVehiclePx / 64);
+      paintVehicle(canvas, wayAt(ways, now), track.crew);
+      canvas.restore();
     }
   }
 
   @override
-  bool shouldRepaint(ReplayTrackPainter old) => old.track != track;
+  bool shouldRepaint(ReplayTrackPainter old) => old.track != track || old.ways != ways;
 }

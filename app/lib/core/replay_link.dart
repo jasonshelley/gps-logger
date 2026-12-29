@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'geo.dart';
 import 'log_csv.dart';
+import 'ways.dart';
 
 /// Where the replay page lives (web/replay/index.html in this repo). The link
 /// carries the whole session after the '#', so the page needs no server and
@@ -24,12 +25,15 @@ const int replayFormat = 1;
 /// A session as the replay page needs it: the track, who was fishing (in
 /// logger button order, which sets their colours) and when each fish came in.
 class ReplaySession {
-  ReplaySession({required this.start, required this.utcOffset, required this.anglers, required this.points, required this.catches});
+  ReplaySession({required this.start, required this.utcOffset, required this.anglers, required this.points, required this.catches, this.ways = const []});
   final DateTime start; // UTC
   final Duration utcOffset; // the phone's offset at the start, for local times
   final List<String> anglers;
   final List<ReplayPoint> points;
   final List<ReplayCatch> catches;
+
+  /// Boat, car or on foot, and from when. Empty when it isn't known.
+  final List<Way> ways;
 }
 
 class ReplayPoint {
@@ -47,14 +51,16 @@ class ReplayCatch {
 
 /// The logged points thinned for the link: a point is kept when the boat has
 /// moved [minMetres] from the last kept one or [maxGap] has passed. The first
-/// and last points are always kept. At one fix a second this takes a five-hour
+/// and last points are always kept, and so is each change of [ways]. At one fix a second this takes a five-hour
 /// session from about 18,000 points to a few thousand.
-List<ReplayPoint> thinTrack(List<TrackPoint> pts, {double minMetres = 10, Duration maxGap = const Duration(seconds: 30)}) {
+List<ReplayPoint> thinTrack(List<TrackPoint> pts, {double minMetres = 10, Duration maxGap = const Duration(seconds: 30), List<Way> ways = const []}) {
+  final changes = {for (final w in ways) w.t};
   final out = <ReplayPoint>[];
   TrackPoint? last;
   for (var i = 0; i < pts.length; i++) {
     final p = pts[i];
     final keep = last == null ||
+        changes.contains(p.t) ||
         i == pts.length - 1 ||
         p.time.difference(last.time) >= maxGap ||
         haversineM(last.lat, last.lon, p.lat, p.lon) >= minMetres;
@@ -74,6 +80,7 @@ ReplaySession replaySessionFrom({
   required List<String> anglers,
   double minMetres = 10,
   Duration maxGap = const Duration(seconds: 30),
+  List<Way> ways = const [],
 }) {
   final names = [...anglers];
   for (final c in catches) {
@@ -83,7 +90,7 @@ ReplaySession replaySessionFrom({
     for (final c in catches)
       if (c.time != null) ReplayCatch(names.indexOf(c.angler), c.time!.toUtc()),
   ]..sort((a, b) => a.time.compareTo(b.time));
-  final thin = thinTrack(points, minMetres: minMetres, maxGap: maxGap);
+  final thin = thinTrack(points, minMetres: minMetres, maxGap: maxGap, ways: ways);
   final start = thin.isNotEmpty ? thin.first.time : (timed.isNotEmpty ? timed.first.time : DateTime.now().toUtc());
   return ReplaySession(
     start: start.toUtc(),
@@ -91,6 +98,7 @@ ReplaySession replaySessionFrom({
     anglers: names,
     points: thin,
     catches: timed,
+    ways: ways,
   );
 }
 
@@ -128,6 +136,17 @@ String encodeReplay(ReplaySession s) {
       ..sint(cs - ct);
     ct = cs;
   }
+  // Last, so a page from before this reads the rest and stops short of it.
+  if (s.ways.isNotEmpty) {
+    w.uint(s.ways.length);
+    var wt = _sec(s.start);
+    for (final x in s.ways) {
+      w
+        ..uint(x.by.index)
+        ..sint(x.t ~/ 1000 - wt);
+      wt = x.t ~/ 1000;
+    }
+  }
   final packed = ZLibCodec(raw: true, level: 9).encode(w.bytes());
   return base64Url.encode(packed).replaceAll('=', '');
 }
@@ -160,12 +179,20 @@ ReplaySession decodeReplay(String data) {
     ct += r.sint();
     catches.add(ReplayCatch(a, DateTime.fromMillisecondsSinceEpoch(ct * 1000, isUtc: true)));
   }
+  final ways = <Way>[];
+  var wt = start;
+  for (var i = r.done ? 0 : r.uint(); i > 0; i--) {
+    final by = By.values[r.uint()];
+    wt += r.sint();
+    ways.add(Way(wt * 1000, by));
+  }
   return ReplaySession(
     start: DateTime.fromMillisecondsSinceEpoch(start * 1000, isUtc: true),
     utcOffset: Duration(minutes: off),
     anglers: anglers,
     points: points,
     catches: catches,
+    ways: ways,
   );
 }
 
@@ -194,6 +221,7 @@ class _Reader {
   _Reader(this._d);
   final Uint8List _d;
   var _i = 0;
+  bool get done => _i >= _d.length;
   int byte() => _d[_i++];
   int uint() {
     var v = 0, shift = 0;
@@ -226,12 +254,13 @@ String replayLinkWithin({
   required List<CatchEvent> catches,
   required List<String> anglers,
   required int maxLength,
+  List<Way> ways = const [],
   String base = replayPageUrl,
 }) {
   var link = '';
   for (final k in const [1, 2, 4, 8, 16]) {
     final s = replaySessionFrom(
-        points: points, catches: catches, anglers: anglers, minMetres: 10.0 * k, maxGap: Duration(seconds: 30 * k));
+        points: points, catches: catches, anglers: anglers, minMetres: 10.0 * k, maxGap: Duration(seconds: 30 * k), ways: ways);
     link = replayLink(s, base: base);
     if (link.length <= maxLength) break;
   }

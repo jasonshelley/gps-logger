@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:catch_log/core/log_csv.dart';
 import 'package:catch_log/core/review_server.dart';
 import 'package:catch_log/core/trips.dart';
+import 'package:catch_log/core/ways.dart';
 import 'package:catch_log/data/repository.dart';
 import 'package:catch_log/data/tv_review.dart';
 import 'package:catch_log/ui/map_style.dart';
@@ -82,6 +83,9 @@ void main() {
       home: null,
       now: DateTime(2026, 5),
       photos: [ReviewPhoto(ms(30), 'p/1'), ReviewPhoto(ms(-4), 'p/0'), ReviewPhoto(ms(89), 'p/2'), ReviewPhoto(ms(200), 'p/3')],
+      ways: {
+        d.trip.id: [Way(day.millisecondsSinceEpoch, By.car), Way(ms(10), By.boat)]
+      },
     )!;
     expect([data['cur'], data['year'], data['now']], [1, 2026, 2026]);
     expect(data['left'], [
@@ -91,6 +95,10 @@ void main() {
     final s = (data['sessions'] as List).first as Map;
     expect(s['start'], day.millisecondsSinceEpoch ~/ 1000);
     expect(s['catches'], [1, 600, 0, 600, 0, 0]);
+    expect(s['by'], [
+      [0, 1],
+      [600, 0],
+    ]);
     expect(s['photos'], [
       [-240, 'p/0'],
       [1800, 'p/1'],

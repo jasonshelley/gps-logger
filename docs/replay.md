@@ -42,6 +42,7 @@ Everything after the `#` is the session. Browsers never send that part to the se
    - the number of anglers, then each name (byte length, then UTF-8)
    - the number of points, then for each point the change in seconds, latitude ×1e5 and longitude ×1e5 from the one before (the first is measured from start, 0, 0)
    - the number of catches, then for each catch the angler's index and the change in seconds from the previous catch (the first is measured from start)
+   - optionally, how they were getting about: the number of changes, then for each the kind (`0` boat, `1` car, `2` on foot) and the change in seconds from the one before (the first is measured from start). Links from before 2026-12-30 end at the catches, and show the boat
 3. Finally it's raw-deflated (`DecompressionStream('deflate-raw')` in the page, Safari 16.4+) and base64url'd without padding.
 
 A made-up five-hour session at one fix a second (18,141 fixes) becomes 1,779 points and a 4 KB link (`app/test/replay_link_test.dart`, `test/support/sample_session.dart`).

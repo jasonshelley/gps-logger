@@ -207,7 +207,9 @@ function withoutMoves(P,[a,b],dist,sec,fish){const v=[],out=[];
 const fits=(ds,n)=>ds.length<=n?ds:[...ds].sort((a,b)=>(b.sc[0]+b.sc[1]>0)-(a.sc[0]+a.sc[1]>0)||(b.t1-b.t0)-(a.t1-a.t0)).slice(0,n).sort((a,b)=>a.n-b.n);
 const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const partOf=h=>h<4?'Night':h<11?'Morning':h<14?'Midday':h<17?'Afternoon':h<21?'Evening':'Night';// as the app names trips
-const unpack=s=>{const P=[];let t=0,la=0,lo=0;for(let i=0;i+2<s.pts.length;i+=3){t+=s.pts[i];la+=s.pts[i+1];lo+=s.pts[i+2];P.push({s:t,lat:la/1e5,lon:lo/1e5})}return P};
+const unpack=s=>{const P=[];let t=0,la=0,lo=0;for(let i=0;i+2<s.pts.length;i+=3){t+=s.pts[i];la+=s.pts[i+1];lo+=s.pts[i+2];P.push({s:t,lat:la/1e5,lon:lo/1e5,by:0})}
+ // boat 0, car 1, on foot 2: from each change until the next
+ (s.by||[]).forEach(([t,by])=>P.forEach(p=>{if(p.s>=t)p.by=by}));return P};
 const RAW=DATA?DATA.sessions.map(unpack):[];
 const WORLD=worldFor(RAW.reduce((a,P)=>a.concat(P.map(p=>[p.lon,p.lat])),[]),UNIT_M,[G.inlet]);
 function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
@@ -222,8 +224,8 @@ function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
  P.forEach(p=>{if(p.m!=='g'&&p.v>DRIFT_KMH)p.m='m'});const mark=(l,m)=>l.forEach(([a,b])=>{for(let q=a;q<=b;q++)P[q].m=m});
  mark(stretches(P,'m').filter(([a,b])=>dist(P[Math.max(0,a-1)],P[Math.min(n-1,b+1)])<BURST_M),'d');mark(stretches(P,'d').filter(([a,b])=>P[b].s-P[a].s<MIN_DRIFT_S),'m');
  // the runs on the water, then the slow stretches between the first and the last of them
- const wet=P.map(p=>onWater(p)!==false),runs=stretches(P,'m').filter(([a,b])=>{let q=null,d=0;for(let k=a;k<=b;k++)if(wet[k]){if(q!==null)d+=dist(P[q],P[k]);q=k}return d>=RUN_M});
- let slow=stretches(P,'d').filter(([a,b])=>{let w=0;for(let k=a;k<=b;k++)w+=wet[k];return w*2>=b-a+1&&runs.some(r=>r[1]<a)&&runs.some(r=>r[0]>b)});
+ const wet=P.map(p=>WORLD.ground?onWater(p)!==false:!p.by),runs=stretches(P,'m').filter(([a,b])=>{let q=null,d=0;for(let k=a;k<=b;k++)if(wet[k]){if(q!==null)d+=dist(P[q],P[k]);q=k}return d>=RUN_M});
+ let slow=stretches(P,'d').filter(([a,b])=>{let w=0;for(let k=a;k<=b;k++)w+=wet[k]&&!P[k].by;return w*2>=b-a+1&&runs.some(r=>r[1]<a)&&runs.some(r=>r[0]>b)});
  // Away from the built-in shapes the drive to the ramp can pass for a run on the water. So there, with no fish: a stretch
  // that stays put isn't a drift, nor is one next to where the session starts or ends slowly, nor are the first and last
  // if they're in the same place (launching and docking).
@@ -555,8 +557,16 @@ function light(ms,p){if(!sky||!p)return null;if(lit&&Math.abs(ms-lit.ms)<15000)r
  const d=s.alt>1?Math.min(38,9/Math.tan(s.alt*Math.PI/180)):0,z=s.az*Math.PI/180;return lit={ms,dark:s.alt<-3,shade:[-Math.sin(z)*d,Math.cos(z)*d]}}
 let raf=0,paused=false;
 const HULL='M26,0Q10,-12 -20,-9.5L-20,9.5Q10,12 26,0Z',CAMERA='<path d="M-17,-9H-8L-5,-14H5L8,-9H17V13H-17Z" fill="#14191D"/><circle cy="2" r="7.5" fill="none" stroke="#fff" stroke-width="3.5"/>';
-$('boat').innerHTML=`<svg viewBox="-35.3 -35.3 70.6 70.6"><path d="${HULL}" fill="#fff" stroke="#14191D" stroke-width="3"/><circle cx="-8" cy="0" r="5" fill="#7440B4"/><circle cx="7" cy="0" r="5" fill="#2FA0D8"/></svg>`;
-$('shade').innerHTML=`<svg viewBox="-35.3 -35.3 70.6 70.6"><path d="${HULL}" fill="#0A1A2A" opacity=".38"/></svg>`;
+// What they're in, from above: the boat, the car, or the two of them on foot (Jason, 2026-12-29). Each is its outline, for
+// the shadow, and its drawing. The app (lib/ui/vehicles.dart) and the replay page draw the same ones.
+const CAR='M-20,-11.5H16Q25,-11.5 25,-2.5V2.5Q25,11.5 16,11.5H-20Q-25,11.5 -25,6.5V-6.5Q-25,-11.5 -20,-11.5Z',walker=(y,c,s)=>`<g transform="translate(0,${y}) scale(1,${s})"><ellipse cx="8" cy="-5" rx="6" ry="3.5" fill="#14191D"/><ellipse cx="-8" cy="5" rx="6" ry="3.5" fill="#14191D"/><ellipse rx="8" ry="11.5" fill="${c}" stroke="#14191D" stroke-width="2.2"/><circle cx="1" r="4.8" fill="#F8F1D4" stroke="#14191D" stroke-width="1.6"/><circle cx="1" r="2" fill="#D9C48A"/></g>`;
+const BYS=[[`<path d="${HULL}"/>`,`<path d="${HULL}" fill="#fff" stroke="#14191D" stroke-width="3"/><circle cx="-8" r="5" fill="#7440B4"/><circle cx="7" r="5" fill="#2FA0D8"/>`],
+ [`<path d="${CAR}"/>`,[-19,8].map(x=>[-14,9.5].map(y=>`<rect x="${x}" y="${y}" width="10" height="4.5" rx="1.5" fill="#14191D"/>`).join('')).join('')+`<path d="${CAR}" fill="#FFC928" stroke="#14191D" stroke-width="3"/><path d="M12,-8.5Q16,0 12,8.5L5,7Q8,0 5,-7ZM-20,-7.5L-15,-6.5V6.5L-20,7.5Z" fill="#27434F"/><circle cx="-3.5" cy="-4.7" r="4" fill="#7440B4"/><circle cx="-3.5" cy="4.7" r="4" fill="#2FA0D8"/>`],
+ ['<ellipse cy="-13" rx="9" ry="12.5"/><ellipse cy="13" rx="9" ry="12.5"/>',walker(-13,'#7440B4',1)+walker(13,'#2FA0D8',-1)]];
+// changed over with a small pop, only when it changes
+const ride=by=>{const b=$('boat');if(b.by===by)return;const was=b.by;b.by=by;const v='<svg viewBox="-35.3 -35.3 70.6 70.6">';b.innerHTML=v+BYS[by][1]+'</svg>';$('shade').innerHTML=`${v}<g fill="#0A1A2A" opacity=".38">${BYS[by][0]}</g></svg>`;
+ if(was!==undefined&&b.classList.contains('on'))b.firstChild.animate([{transform:'scale(.2)'},{transform:'scale(1.35)',offset:.6},{transform:'none'}],{duration:450,easing:'ease-out'})};
+ride(0);
 // a hotspot's glow, drawn once and then stamped at whatever size
 const glow=l=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d'),r=g.createRadialGradient(128,128,0,128,128,128);l.forEach(([o,c])=>r.addColorStop(o,`rgba(${c})`));g.fillStyle=r;g.fillRect(0,0,256,256);return c};
 const EMBER=[[0,'214,84,52,.8'],[.5,'196,58,50,.55'],[1,'180,44,44,0']],BLAZE=[[0,'255,243,160,1'],[.3,'255,194,58,.95'],[.62,'242,102,43,.7'],[1,'224,52,43,0']];
@@ -617,7 +627,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  // face where the boat is generally heading (minutes on a drift, seconds under way), so GPS wobble doesn't spin it
  const face=(b,dt)=>{const w=b.m==='d'?3:.35,p0=along(P,Math.max(from,now-w)),p1=along(P,Math.min(to,now+w)),far=Math.hypot(p1.x-p0.x,p1.y-p0.y);if(far>1.5||hd===null){const h=Math.atan2(p1.y-p0.y,p1.x-p0.x);if(hd===null)hd=h;else{const e=Math.atan2(Math.sin(h-hd),Math.cos(h-hd));hd+=e*Math.min(1,dt*4)}}};
  const draw=dt=>{const b=along(P,now);
-  face(b,dt);
+  face(b,dt);ride((P[b.i]||{}).by||0);
   const L=light(ms(now),P[b.i]);if(L&&L.dark!==dark){dark=L.dark;fresh=true}
   const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=`rotate(${hd.toFixed(3)}rad)`;if(P.length)trail(b,X,Y);place();glows();css($('boat'),'transform',pinAt(b.x,b.y)(view)+' '+turn);
   const far1=L&&(L.shade[0]||L.shade[1]);$('shade').classList.toggle('on',!!far1&&P.length>0);if(far1)css($('shade'),'transform',shadeAt(b,L)(view)+' '+turn);

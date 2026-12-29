@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:catch_log/core/drifts.dart';
 import 'package:catch_log/core/log_csv.dart';
+import 'package:catch_log/core/ways.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -22,6 +23,7 @@ void main() {
     final catches = [for (final c in j['catches'] as List) (start + (c as num).toInt()) * 1000];
     final got = [for (final d in findDrifts(pts, catches)) [d.i0, d.i1]];
     expect(got, j['drifts']);
+    expect(findDrifts(pts, catches, ways: [Way(pts.first.t, By.car)]), isEmpty, reason: 'waiting in the car');
   });
 
   // out at speed, 10 minutes of drifting, a slow motor of [moveS] seconds at
