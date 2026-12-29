@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Fishing session replay</title>
+<title>The Big League · Fishing session replay</title>
 <meta name="description" content="Replay of a fishing session: the boat's track, drift by drift, and the race between the anglers.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
 <!--
-  Catch Log session replay. The app's "Send replay" button makes a link to this
+  The Big League session replay. The app's "Send replay" button makes a link to this
   page with the whole session packed after the '#' (app/lib/core/replay_link.dart,
   docs/replay.md). Browsers never send the part after '#', so the host only
   ever sees a request for this file.
@@ -513,7 +513,7 @@ function boot(R){
   if(cap){const age=tnow-cap.t0;g.globalAlpha=Math.min(1,age/200);g.font='600 17px Fredoka,sans-serif';g.fillStyle='#F8FAFC';wrap(g,cap.text,MW-16).slice(0,2).forEach((l,i)=>g.fillText(l,VW/2,MY+MH+28+i*22));g.globalAlpha=1}
   // race chart
   g.save();g.translate(MX,VH-86);rr(g,0,0,MW,56,12);g.fillStyle='#1E262B';g.fill();g.textAlign='left';race(g,MW,56);g.restore();
-  g.textAlign='center';g.fillStyle='#5f7079';g.font='11px Inter,sans-serif';g.fillText('Catch Log · session replay',VW/2,VH-12)}
+  g.textAlign='center';g.fillStyle='#5f7079';g.font='11px Inter,sans-serif';g.fillText('The Big League · session replay',VW/2,VH-12)}
  function vend(g){const r=result();g.fillStyle='rgba(18,23,26,.93)';g.fillRect(0,0,MW,MH);g.textAlign='center';
   g.fillStyle='#F8FAFC';g.font='700 28px Fredoka,sans-serif';g.fillText(r.title,MW/2,50);
   const parts=score.map(String),sep=' – ';g.font='700 40px Fredoka,sans-serif';const tw=g.measureText(parts.join(sep)).width;let x=MW/2-tw/2;g.textAlign='left';
@@ -551,7 +551,7 @@ function boot(R){
  new ResizeObserver(project).observe(ov);document.fonts&&document.fonts.ready.then(draw)}
 
 (async()=>{const h=location.hash.slice(1);
- if(!h){$('msg').textContent='This page plays a fishing session from a link made in the Catch Log app. This link has no session in it.';return}
+ if(!h){$('msg').textContent='This page plays a fishing session from a link made in The Big League app. This link has no session in it.';return}
  if(typeof DecompressionStream==='undefined'){$('msg').textContent='This browser is too old to play the replay. Try updating Safari or Chrome.';return}
  try{const R=await decode(h);prepare(R);boot(R)}catch(e){$('msg').textContent='This replay link looks cut off or damaged. Ask for it to be sent again. ('+e.message+')'}})();
 }
