@@ -74,7 +74,6 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   int _nextPhoto = 0;
   (AssetEntity, ImageProvider)? _photo;
   PhotosAhead? _ahead;
-  bool _satellite = false;
   Duration? _photoUntil;
   List<(int, AssetEntity)> _replayPhotos = const [];
   static List<(int, AssetEntity)> _photosDuring(TripData d, TripPhotos ph) {
@@ -113,7 +112,6 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       final services = AppScope.of(context);
       final d = await services.repo.tripData(widget.tripId);
       _hasHome = (await services.repo.home())?.set ?? false;
-      _satellite = await services.repo.satelliteMap();
       if (!mounted) return;
       setState(() {
         _data = d;
@@ -164,12 +162,6 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     var ok = true;
     await precacheImage(image, context, onError: (_, _) => ok = false);
     return ok ? image : null;
-  }
-
-  Future<void> _toggleSatellite() async {
-    HapticFeedback.selectionClick();
-    setState(() => _satellite = !_satellite);
-    await AppScope.of(context).repo.setSatelliteMap(_satellite);
   }
 
   Future<void> _loadConditions({bool refresh = false}) async {
@@ -453,13 +445,13 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final top = MediaQuery.paddingOf(context).top;
     final game = tripGameOf(d, fromHome: _hasHome);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      // Dark status bar icons on the drawn map, which is light in both themes.
-      value: _satellite ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      // Light status bar icons on the pictures, which are dark in both themes.
+      value: SystemUiOverlayStyle.light,
       child: Scaffold(
         body: Stack(
           children: [
             Positioned.fill(
-              child: TripMap(key: _mapKey, data: d, bottomPadding: h * _sheetInitial, onCatchTap: _focusCatch, satellite: _satellite),
+              child: TripMap(key: _mapKey, data: d, bottomPadding: h * _sheetInitial, onCatchTap: _focusCatch),
             ),
             // Floating top bar.
             Positioned(
@@ -490,19 +482,10 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                 ],
               ),
             ),
-            Positioned(
-              top: top + 68,
-              left: 12,
-              child: _RoundButton(
-                icon: _satellite ? Icons.map_outlined : Icons.satellite_alt_rounded,
-                tooltip: _satellite ? 'Map view' : 'Satellite view',
-                onTap: _toggleSatellite,
-              ),
-            ),
             // Catch moment banner during the replay.
             Positioned(
               top: top + 68,
-              left: 68,
+              left: 16,
               right: 16,
               child: Center(
                 child: AnimatedSwitcher(

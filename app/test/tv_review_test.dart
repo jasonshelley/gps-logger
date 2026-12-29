@@ -7,6 +7,7 @@ import 'package:catch_log/core/review_server.dart';
 import 'package:catch_log/core/trips.dart';
 import 'package:catch_log/data/repository.dart';
 import 'package:catch_log/data/tv_review.dart';
+import 'package:catch_log/ui/map_style.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A made-up session of [minutes], a point every 30 s heading north, with catches
@@ -116,6 +117,9 @@ void main() {
     expect(RegExp('@@[A-Z]+@@').hasMatch(page), isFalse);
     expect('</script>'.allMatches(page).length, '</script>'.allMatches(asset).length);
     expect(page, contains(r'$1'));
+    expect(page, contains('const TILES=null;'));
+    expect(reviewPage(asset, ground: '{}', font: const [], data: null, tiles: reviewTiles),
+        contains('const TILES={"url":"https://'));
   });
 
   group('when a photo was taken', () {

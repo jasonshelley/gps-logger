@@ -1,11 +1,5 @@
 import 'dart:convert';
 
-/// OpenFreeMap's Liberty style: free vector tiles with no API key. Blue
-/// water, light land and shaded relief, readable in sunlight on a boat. It's
-/// used in dark mode too: the dark style's near-black water and land were
-/// hard to make out outdoors.
-const _drawn = 'https://tiles.openfreemap.org/styles/liberty';
-
 /// A MapTiler key, put in at build time (docs/app.md, "Satellite view").
 /// It isn't in the repo.
 const _maptilerKey = String.fromEnvironment('MAPTILER_KEY');
@@ -24,10 +18,18 @@ const _tiles = sharpSatellite
     ? 'https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key=$_maptilerKey'
     : 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg';
 
-/// The map's style, for MapLibre: an address, or a style written out.
-String mapStyle({required bool satellite}) => satellite ? _satellite : _drawn;
+/// The same pictures for the TV review's page, which draws them itself. Closer
+/// in than `max` they're scaled up.
+final reviewTiles = {
+  'url': _tiles,
+  'max': sharpSatellite ? 17 : 14,
+  'credit': satelliteCredit,
+  'logo': sharpSatellite ? 'https://api.maptiler.com/resources/logo.svg' : null,
+};
 
-final _satellite = jsonEncode({
+/// The trip map's style, written out for MapLibre: pictures from above, on
+/// every map with a track (Jason, 2026-12-29: "Yes replace everywhere").
+final satelliteStyle = jsonEncode({
   'version': 8,
   'sources': {
     'satellite': {

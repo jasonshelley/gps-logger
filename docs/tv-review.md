@@ -4,7 +4,7 @@ A video game style look back at the fishing, made for the TV after a session. **
 
 ## What it shows
 
-The map fills the screen on every page, with the scores and stats on top.
+The map fills the screen on every page, with the scores and stats on top. It's satellite pictures. Jason, 2026-12-29: "Satellite is definitely required. Let's replace the cartoon background." The drawn map only comes in when the pictures can't be loaded.
 
 | Level | Screens |
 |---|---|
@@ -58,13 +58,14 @@ How casting works:
 - `TvFinder.kt` finds `_googlecast._tcp` services that have a screen. `CastClient` (`app/lib/core/cast_client.dart`) speaks the Cast protocol to one over TLS on port 8009. There's no Google Cast SDK.
 - A Chromecast only runs apps registered with Google. Our own would need a paid registration and a page hosted on https. So it starts [DashCast](https://github.com/madmod/dashcast) (app `84912283`), a public one that opens any address, with `force` so that it goes to the page itself. Without it, the page would sit in a frame on an https page, where plain http isn't allowed. If DashCast ever goes away, this stops working and mirroring is what's left.
 - The TV loads `/<code>/?tv` from the phone over the Wi-Fi. That page asks `/<code>/keys` for the buttons pressed on the phone, and each answer waits up to 20 s for one. The first ask also tells the app that the review is running. If it doesn't come within 25 s, the app says so and offers mirroring.
-- Written from the protocol and tested against a stand-in Chromecast (`test/cast_test.dart`). Not yet tried on a real one, nor is it known how smoothly a Chromecast draws the review.
+- Written from the protocol and tested against a stand-in Chromecast (`test/cast_test.dart`). It works on Jason's TV (2026-12-29).
 
 ## How it's built
 
-- `app/assets/review/index.html` is the whole page. `reviewPage` (`app/lib/data/tv_review.dart`) fills in its three marks: the font, the built-in maps and the data. `reviewData` says what the data is.
+- `app/assets/review/index.html` is the whole page. `reviewPage` (`app/lib/data/tv_review.dart`) fills in its four marks: the font, the built-in maps, where the satellite pictures come from (`reviewTiles` in `map_style.dart`, or null) and the data. `reviewData` says what the data is.
+- The TV loads the satellite pictures itself from MapTiler, so it needs the internet. After three failures with none loaded, the page changes to the drawn map (`drawnInstead`).
 - `app/assets/review/rocks.js` is the one-spot drive: it finds the shoreline and plays the session. `rocks_scene.js` draws it with three.js (`three.module.min.js`, r170, MIT licence, unchanged from npm), and `rocks_sky.js` works out where the sun and moon are, with no network. The page loads them with `import()` only when it needs them, and `ReviewServer.scripts` lists what the phone serves.
-- `app/assets/review/ground.json` is the built-in map: Sydenham Inlet, the coast from the South Australian border to the mid north coast of NSW, and place names. It works offline. `tools/make_review_ground.py` makes it from Overture Maps (OpenStreetMap data, credited on screen). Anywhere else the page uses MapLibre and OpenFreeMap's tiles, which need the internet.
+- `app/assets/review/ground.json` is the built-in drawn map, also used for shorelines and place names: Sydenham Inlet, the coast from the South Australian border to the mid north coast of NSW, and place names. It works offline. `tools/make_review_ground.py` makes it from Overture Maps (OpenStreetMap data, credited on screen). Anywhere else the drawn map is MapLibre with OpenFreeMap's tiles, which need the internet.
 - `app/lib/ui/tv_review_screen.dart` has the setup screen and the full-screen player. `cast_panel.dart` is the casting. `ReviewChannel.kt` opens Google Home and keeps the screen on.
 
 ## Keeping it smooth
@@ -73,12 +74,14 @@ The phone draws the review and encodes it for the cast at the same time, so the 
 
 - Nothing the size of the screen is redrawn while the boat drives. The land, the light, the trace, each fish and the boat are pictures of their own (`will-change: transform`) that only slide, grow or fade.
 - When the camera moves, everything it will show is drawn before it starts. Then each picture gets its whole path at once as a Web Animation (`aim`), and the browser slides them without the page's script. b240 drew the new view while the camera was already moving and worked out every frame in script, and Jason found that "the zoom lags badly". Over OpenFreeMap's tiles the map has to be told each frame, so there the script still does it.
+- The land and the trace are canvases the size of the screen, two of each at most, never SVG. The b264 review stacked five huge SVG pictures, and Jason saw the TV flash in a zoom. With 24 MB of graphics memory, Chrome did the same: it dropped parts of the map part way. A zoom needs two pictures, because one view lies inside the other. Only a sideways move needs a third, wide one.
+- The next view's satellite pictures are fetched ahead (`ahead`). If they're late, the boat keeps going for up to 2.5 s before the zoom. Pictures never change during a move.
 - The trace's last stretch is a small canvas that goes along with the boat. It joins the big picture every few seconds.
 - Chrome draws a layer with `will-change: transform` at the screen's full sharpness, ignoring the scale of the page around it. The big layers are laid out at their true size (`fitPane`), or they'd have several times too many pixels.
 - Only write to the page when something changed (`css`).
 - Screens faster than 60 Hz get every second frame (`due`).
 
-To check a change, record a trace in Chrome with the CPU slowed 6x. During a drive there should be almost no raster tasks.
+To check a change, record a trace in Chrome with the CPU slowed 6x. During a drive there should be almost no raster tasks. For the TV, start Chrome with `--force-gpu-mem-available-mb=24` and look for bare patches during a zoom.
 
 ## Tests
 

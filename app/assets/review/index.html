@@ -24,6 +24,8 @@ html,body{margin:0;height:100%;background:#0b1214;color:var(--ink);font:500 30px
    and nothing the size of the screen is drawn again while the boat drives (docs/tv-review.md, Keeping it smooth). */
 .map,.pic{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 .map{width:1920px;height:1080px;display:block;overflow:visible}
+#land{position:absolute;z-index:0}
+#land canvas,#land svg,#trail canvas{position:absolute;left:0;top:0;overflow:visible}
 .pic{overflow:visible;visibility:hidden}.pic.on{visibility:visible}
 #land .pic,#trail .pic{will-change:transform,opacity}
 #light>*{position:absolute;left:0;top:0;will-change:transform,opacity}
@@ -121,7 +123,7 @@ svg text{font-family:Fredoka,sans-serif}
 .aw svg{width:98px;height:98px;margin-right:22px;flex:none}
 .aw .tx{flex:1}.aw .tx b{display:block;font-size:40px;font-weight:600;line-height:1.1}.aw .tx span{color:var(--mute);font-size:28px}
 .aw .x{width:150px;margin-left:16px;text-align:center;font:700 60px/1 Fredoka,sans-serif}.aw .x.no{color:var(--mute);opacity:.5}
-#bot>*{white-space:nowrap}#cr{font-size:22px}
+#bot>*{white-space:nowrap}#cr{font-size:22px}#cr img{height:26px;margin-right:12px;vertical-align:-6px}
 /* a fish, while the boat drives */
 #ban{position:absolute;left:0;right:0;top:300px;text-align:center;pointer-events:none}
 #ban span{display:inline-block;font:700 84px/1 Fredoka,sans-serif;color:#fff;border:8px solid var(--gold);border-radius:34px;padding:22px 56px 28px;animation:ban 2.4s both}
@@ -155,7 +157,7 @@ svg text{font-family:Fredoka,sans-serif}
 button:focus{outline:none}button:focus-visible{outline:6px solid #fff;outline-offset:3px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
-<div id="wrap"><div id="fit"><div id="gl"></div><div id="land"><svg class="pic" viewBox="0 0 1920 1080"><g></g></svg><svg class="pic" viewBox="0 0 1920 1080"><g></g></svg><svg class="pic" viewBox="0 0 1920 1080"><g></g></svg></div><div id="light"></div><div id="trail"><svg class="pic" viewBox="0 0 1920 1080"><g></g></svg><svg class="pic" viewBox="0 0 1920 1080"><g></g></svg></div><canvas id="tail"></canvas><div id="spots"></div><div id="shade"></div><div id="boat"></div><svg class="map" id="marks" viewBox="0 0 1920 1080"><g id="cam"><g id="lay"></g></g></svg><div id="sun"></div>
+<div id="wrap"><div id="fit"><div id="gl"></div><div id="land"><div class="pic"><canvas></canvas><svg viewBox="0 0 1920 1080"><g></g></svg></div><div class="pic"><canvas></canvas><svg viewBox="0 0 1920 1080"><g></g></svg></div><div class="pic"><canvas></canvas><svg viewBox="0 0 1920 1080"><g></g></svg></div></div><div id="light"></div><div id="trail"><div class="pic"><canvas></canvas></div><div class="pic"><canvas></canvas></div></div><canvas id="tail"></canvas><div id="spots"></div><div id="shade"></div><div id="boat"></div><svg class="map" id="marks" viewBox="0 0 1920 1080"><g id="cam"><g id="lay"></g></g></svg><div id="sun"></div>
 <div id="top"><div id="tabs"></div><div id="when"></div></div>
 <div id="scr"></div>
 <div id="bot"><div id="help"></div><div id="dots"></div><div id="cr"></div></div></div></div>
@@ -166,6 +168,7 @@ button:focus{outline:none}button:focus-visible{outline:6px solid #fff;outline-of
 // From Catch Log (app/lib/core/tv_review.dart says what each part is). Only what the logger records:
 // where the boat was, when, and who pressed the button. Everything else on screen is worked out here.
 const DATA=@@DATA@@;
+const TILES=@@TILES@@;                                     // the satellite pictures: {url, max, credit, logo}, or null
 const G=@@GROUND@@;                                        // the built-in maps and place names (tools/make_review_ground.py)
 const A=DATA?DATA.anglers:['',''],UNIT_M=4;                // map units are about 4 m
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -300,32 +303,59 @@ const $=i=>document.getElementById(i);
 const LAND={fill:'#9BD770',wood:'#6FBF4A',wet:'#8CCB8A',sand:'#F6DE8D'};
 const PAINT=['#7440B4','#0B5FA5'];      // on the water, light blue needs to be darker
 let cam={k:1,x:0,y:0},view=null,world=null,move=null,gl=null;
-// Which map lies under the marks: the shapes built in, or OpenFreeMap's tiles when we're somewhere else.
-function setGround(w){if(w===world)return;world=w;view=null;const g=w.ground;land.forEach(c=>show1(c,0));$('gl').className=g?'':gl?'on':'';if(!g)tiles()}
+// What lies under the marks: satellite pictures (Jason, 2026-12-29: "Let's replace the cartoon background"). Only if
+// they can't be had, with no signal say, the drawn map: the shapes built in, or OpenFreeMap's tiles somewhere else.
+let sat=!!TILES;const pics=()=>sat||!!world.ground;        // pics: the land is ready-made pictures that slide
+function setGround(w){if(w===world)return;world=w;view=null;const g=pics();land.forEach(c=>{show1(c,0);c.world=null});$('gl').className=g?'':gl?'on':'';if(!g)tiles()}
+// The satellite tiles, each {img, ok, bad}, the latest used last. One canvas holds all that a view shows, so a zoom only
+// has to slide and fade it.
+const DEEP='#16323a',tileOf=new Map();let had=0,lost=0,soon=0;
+function tile(z,x,y){const n=2**z,url=TILES.url.replace('{z}',z).replace('{x}',(x%n+n)%n).replace('{y}',y);let t=tileOf.get(url);
+ if(t){tileOf.delete(url);tileOf.set(url,t);return t}
+ t={img:new Image()};tileOf.set(url,t);if(tileOf.size>220)tileOf.delete(tileOf.keys().next().value);
+ const ok=()=>{t.ok=1;had++;sharpen()};t.img.onload=()=>t.img.decode?t.img.decode().then(ok,ok):ok();
+ t.img.onerror=()=>{t.bad=1;if(!had&&++lost>=3)drawnInstead();else sharpen()};t.img.src=url;return t}
+// the tiles that cover the screen at view v, as [z, x, y]: up=0 for the sharp ones, more for coarser ones
+function cover(v,up){const s=v.k*world.k,z=Math.max(0,Math.min(TILES.max,Math.round(Math.log2(s*pane.q/512)+.2))-up),n=2**z,l=[],a=(px,o,d)=>((px-d)/s+o)*n;
+ for(let y=Math.max(0,Math.floor(a(pane.y,world.oy,v.y)));y<Math.min(n,a(pane.y+pane.h,world.oy,v.y));y++)for(let x=Math.floor(a(pane.x,world.ox,v.x));x<a(pane.x+pane.w,world.ox,v.x);x++)l.push([z,x,y]);return l}
+const fetchTiles=v=>[...cover(v,3),...cover(v,0)].forEach(t=>tile(...t));
+const loaded=v=>!sat||cover(v,0).every(t=>{const e=tile(...t);return e.ok||e.bad});
+// a picture the size of the screen, for canvases that slide
+function screenOf(e){const W=Math.ceil(pane.w*pane.q),H=Math.ceil(pane.h*pane.q);if(e.width!==W||e.height!==H){e.width=W;e.height=H}return e.getContext('2d')}
+function drawTiles(c,v){const e=c.firstChild,q=pane.q,g=screenOf(e),W=e.width,H=e.height,s=v.k*world.k,put=([z,x,y],t)=>{const n=2**z,X=x=>Math.round(((x/n-world.ox)*s+v.x-pane.x)*q),Y=y=>Math.round(((y/n-world.oy)*s+v.y-pane.y)*q);g.drawImage(t.img,X(x),Y(y),X(x+1)-X(x),Y(y+1)-Y(y))};
+ fetchTiles(v);const l=cover(v,0).map(t=>[t,tile(...t)]);c.lacks=l.filter(([,t])=>!t.ok&&!t.bad).length;
+ g.fillStyle=DEEP;g.fillRect(0,0,W,H);// under a missing one, the coarser ones that have come
+ if(l.some(([,t])=>!t.ok))[6,5,4,3,2,1].forEach(up=>cover(v,up).forEach(t=>{const e=tileOf.get(TILES.url.replace('{z}',t[0]).replace('{x}',t[1]).replace('{y}',t[2]));if(e&&e.ok)put(t,e)}));
+ l.forEach(([t,e])=>{if(e.ok)put(t,e)})}
+// more tiles have come for a view that's up: put them in, but never during a move
+function sharpen(){if(soon)return;soon=setTimeout(()=>{soon=0;if(sat&&view&&!move&&land[1].v&&land[1].lacks)drawLand(land[1],land[1].v)},150)}
+function drawnInstead(){if(!sat)return;arrive();sat=false;const w=world,v=view;world=null;setGround(w);$('cr').innerHTML=credit();if(v){view=v;still();paint()}if(runRace.redraw)runRace.redraw()}
 // The part of the stage that shows (longer phones show past its sides), and the sharpness of what's drawn on a canvas.
-const pane={x:0,y:0,w:1920,h:1080,q:1,up:''},land=[...document.querySelectorAll('#land svg')],trails=[...document.querySelectorAll('#trail svg')];
+const pane={x:0,y:0,w:1920,h:1080,q:1,up:''},land=[...document.querySelectorAll('#land .pic')],trails=[...document.querySelectorAll('#trail .pic')];
 function fitPane(k,w,h){arrive();const r=k*(window.devicePixelRatio||1),W=Math.min(2720,Math.ceil(w/k)),H=Math.min(1480,Math.ceil(h/k));Object.assign(pane,{w:W,h:H,x:-(W-1920)/2,y:-(H-1080)/2,q:Math.min(1,r),up:` scale(${1/k})`});
+ [...land,...trails].forEach(c=>{const s=c.firstChild.style;s.left=pane.x*k+'px';s.top=pane.y*k+'px';s.width=W*k+'px';s.height=H*k+'px'});
  // Chrome draws a layer that moves at the screen's full sharpness whatever the page's own scale is, which here would be
  // several times too many pixels: so the big ones are laid out at their true size and scaled up to the stage.
- [$('marks'),...land,...trails].forEach(e=>{e.style.width=1920*k+'px';e.style.height=1080*k+'px'});$('tail').width=$('tail').height=Math.ceil(480*pane.q);
+ [$('marks'),...land.map(c=>c.lastChild)].forEach(e=>{e.style.width=1920*k+'px';e.style.height=1080*k+'px'});$('tail').width=$('tail').height=Math.ceil(480*pane.q);
  if(view){view={...cam};still();paint()}}
 // the built-in shapes, in the replay map's cartoon colours. Past their edges it's sea.
 const shapes=m=>`<path d="M-90000,-90000H90000V90000H-90000Z" fill="${m.wood?LAND.wood:LAND.fill}"/>${['wood','wet','sand'].map(k=>m[k]?`<path d="${m[k]}" fill="${LAND[k]}"/>`:'').join('')}${['#F8F4E3','#1B4F72'].map(c=>`<path d="${m.water}" fill="#3FB6E8" stroke="${c}" stroke-linejoin="round"/>`).join('')}`;
 const aimAt=(c,v)=>{c.v=v;c.firstChild.setAttribute('transform',`translate(${v.x},${v.y}) scale(${v.k})`)};
-function drawLand(c,v){const g=c.firstChild;if(c.world!==world){c.world=world;g.innerHTML=shapes(world.ground)}aimAt(c,v);g.lastChild.setAttribute('stroke-width',6/v.k);g.lastChild.previousSibling.setAttribute('stroke-width',15.6/v.k)}
+function drawLand(c,v){c.v=v;const d=sat?1:0;if(c.sat!==d){c.sat=d;c.firstChild.style.display=d?'':'none';c.lastChild.style.display=d?'none':''}if(sat){drawTiles(c,v);return}
+ const g=c.lastChild.firstChild;if(c.world!==world){c.world=world;g.innerHTML=shapes(world.ground)}aimAt(c.lastChild,v);g.lastChild.setAttribute('stroke-width',6/v.k);g.lastChild.previousSibling.setAttribute('stroke-width',15.6/v.k)}
 const show1=(c,o)=>{if(c.seen!==o){c.seen=o;c.classList.toggle('on',o>0);c.style.opacity=o}};
 // the camera is still: one sharp picture of the land
-function still(){if(!world.ground)return;drawLand(land[1],view);show1(land[0],0);show1(land[1],1);show1(land[2],0)}
+function still(){if(!pics())return;drawLand(land[1],view);show1(land[0],0);show1(land[1],1);show1(land[2],0)}
 const slide=(from,to)=>{const r=to.k/from.k;return`translate(${to.x-from.x*r}px,${to.y-from.y*r}px) scale(${r})`};
-function paint(){if(world.ground)land.forEach(c=>{if(c.v&&c.classList.contains('on'))css(c,'transform',slide(c.v,view)+pane.up)});css($('marks'),'transform',slide(cam,view)+pane.up);tilesTo(view)}
-function tilesTo(view){if(gl&&!world.ground){const x=((960-view.x)/view.k)/world.k+world.ox,y=((540-view.y)/view.k)/world.k+world.oy;
+function paint(){if(pics())land.forEach(c=>{if(c.v&&c.classList.contains('on'))css(c,'transform',slide(c.v,view)+pane.up)});css($('marks'),'transform',slide(cam,view)+pane.up);tilesTo(view)}
+function tilesTo(view){if(gl&&!world.ground&&(!sat||runStay.me)){const x=((960-view.x)/view.k)/world.k+world.ox,y=((540-view.y)/view.k)/world.k+world.oy;
   gl.jumpTo({center:[x*360-180,Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI],zoom:Math.log2(view.k*world.k/512)})}}
 // Half of the frames on a 120 Hz screen: the TV can't show more, and the phone has the casting to do as well.
 let frameAt=-1e9;const due=ts=>{if(ts===frameAt)return true;if(ts-frameAt<10)return false;frameAt=ts;return true};
 function tiles(){if(gl){paintSoon();return}if(tiles.asked)return;tiles.asked=1;
  const css=document.createElement('link');css.rel='stylesheet';css.href='https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css';document.head.appendChild(css);
  const js=document.createElement('script');js.src='https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js';
- js.onload=()=>{try{gl=new maplibregl.Map({container:'gl',style:TILE_STYLE,interactive:false,attributionControl:false,center:[150,-36],zoom:5,fadeDuration:0,pixelRatio:pane.q});gl.on('error',()=>{});gl.on('load',()=>{if(!world.ground)$('gl').className='on'});paintSoon()}catch(e){gl=null}};
+ js.onload=()=>{try{gl=new maplibregl.Map({container:'gl',style:TILE_STYLE,interactive:false,attributionControl:false,center:[150,-36],zoom:5,fadeDuration:0,pixelRatio:pane.q});gl.on('error',()=>{});gl.on('load',()=>{if(!pics())$('gl').className='on'});paintSoon()}catch(e){gl=null}};
  document.head.appendChild(js)}
 const paintSoon=()=>{if(view)paint()};
 // the replay page's cartoon map (web/replay/index.html, MAP_STYLE)
@@ -341,23 +371,37 @@ const TILE_STYLE={version:8,sources:{omt:{type:'vector',url:'https://tiles.openf
 // slides them without this script (Web Animations), so a busy phone can't hold the camera up. o.also gives more things
 // to move, each [element, transform at a view, opacity at a time from 0 to 1], and o.done runs on arrival.
 const ZOOM_MS=1200,ramp=(f,a,b)=>Math.max(0,Math.min(1,(f-a)/(b-a)));
+const camAt=(b,s)=>{const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1]));return{k,x:(s[0]+s[2])/2-(b[0]+b[2])/2*k,y:(s[1]+s[3])/2-(b[1]+b[3])/2*k}};
+// the way from one view to another: the middle of the screen moves in a straight line on the map while the scale eases
+// When one takes in the whole of the other, one point stays still, so that it does all the way.
+const within=(a,b)=>a.k>b.k*1.15&&(pane.x-a.x)/a.k>=(pane.x-b.x)/b.k&&(pane.y-a.y)/a.k>=(pane.y-b.y)/b.k&&(pane.x+pane.w-a.x)/a.k<=(pane.x+pane.w-b.x)/b.k&&(pane.y+pane.h-a.y)/a.k<=(pane.y+pane.h-b.y)/b.k;
+const nested=(a,b)=>within(a,b)||within(b,a);
+function wayTo(from,to){if(nested(from,to))return f=>{const e=f<.5?4*f*f*f:1-Math.pow(2-2*f,3)/2,k=from.k*Math.pow(to.k/from.k,e),u=(k-from.k)/(to.k-from.k);return{k,x:from.x+(to.x-from.x)*u,y:from.y+(to.y-from.y)*u}};
+ const mid=v=>[(960-v.x)/v.k,(540-v.y)/v.k],a=mid(from),z=mid(to);
+ return f=>{const e=f<.5?4*f*f*f:1-Math.pow(2-2*f,3)/2,k=from.k*Math.pow(to.k/from.k,e),x=a[0]+(z[0]-a[0])*e,y=a[1]+(z[1]-a[1])*e;return{k,x:960-x*k,y:540-y*k}}}
+// the view that takes in everything on that way
+function wideOf(at){const B=[1/0,1/0,-1/0,-1/0];for(let i=0;i<=10;i++){const v=at(i/10),x0=(pane.x-v.x)/v.k,y0=(pane.y-v.y)/v.k;B[0]=Math.min(B[0],x0);B[1]=Math.min(B[1],y0);B[2]=Math.max(B[2],x0+pane.w/v.k);B[3]=Math.max(B[3],y0+pane.h/v.k)}
+ const u=Math.min(pane.w/(B[2]-B[0]),pane.h/(B[3]-B[1]));return{k:u,x:pane.x+pane.w/2-(B[0]+B[2])/2*u,y:pane.y+pane.h/2-(B[1]+B[3])/2*u}}
+// Fetches the pictures for a move to b before it's time for it. True once they're here.
+function ahead(b,s){if(!sat||!view)return true;const to=camAt(b,s),l=nested(cam,to)?[to]:[to,wideOf(wayTo(cam,to))];l.forEach(fetchTiles);return l.every(loaded)}
 function aim(b,s,o={}){if(move){const v=move.now();arrive(true);view=v}
- const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1]));cam={k,x:(s[0]+s[2])/2-(b[0]+b[2])/2*k,y:(s[1]+s[3])/2-(b[1]+b[3])/2*k};
+ cam=camAt(b,s);const k=cam.k;
  $('cam').setAttribute('transform',`translate(${cam.x},${cam.y}) scale(${k})`);
  if(!view||calm){view={...cam};still();paint();if(o.done)o.done();return}
- // the middle of the screen moves in a straight line on the map while the scale eases
- const from=view,to=cam,mid=v=>[(960-v.x)/v.k,(540-v.y)/v.k],a=mid(from),z=mid(to);
- const at=f=>{const e=f<.5?4*f*f*f:1-Math.pow(2-2*f,3)/2,k=from.k*Math.pow(to.k/from.k,e),x=a[0]+(z[0]-a[0])*e,y=a[1]+(z[1]-a[1])*e;return{k,x:960-x*k,y:540-y*k}};
- // A picture of everything the camera passes over lies at the bottom, the view we leave fades out over it, and the
- // view we're going to fades in.
- const g=world.ground,[wide,old,next]=land,parts=[[$('marks'),v=>slide(to,v)+pane.up]];
- if(g){const B=[1/0,1/0,-1/0,-1/0];for(let i=0;i<=10;i++){const v=at(i/10),x0=(pane.x-v.x)/v.k,y0=(pane.y-v.y)/v.k;B[0]=Math.min(B[0],x0);B[1]=Math.min(B[1],y0);B[2]=Math.max(B[2],x0+pane.w/v.k);B[3]=Math.max(B[3],y0+pane.h/v.k)}
-  const u=Math.min(pane.w/(B[2]-B[0]),pane.h/(B[3]-B[1]));drawLand(wide,{k:u,x:pane.x+pane.w/2-(B[0]+B[2])/2*u,y:pane.y+pane.h/2-(B[1]+B[3])/2*u});drawLand(next,{...to});show1(wide,1);show1(next,.01);
-  const by=c=>{const v0=c.v;return v=>slide(v0,v)+pane.up};
-  parts.push([wide,by(wide),()=>1],[old,by(old),f=>1-ramp(f,0,.4)],[next,by(next),f=>ramp(f,.55,.9)])}
+ const from=view,to=cam,at=wayTo(from,to);
+ // Zooming in or out, the wider of the two views lies under the closer one, which fades in or out. Going sideways, a
+ // picture of everything the camera passes over lies under both. As few big pictures as will do: a Chromecast has little
+ // graphics memory, and when it ran out the map went bare in patches (Jason, 2026-12-29: "The screen flashed").
+ const g=pics(),[wide,old,next]=land,parts=[[$('marks'),v=>slide(to,v)+pane.up]];
+ if(g){const by=c=>{const v0=c.v;return v=>slide(v0,v)+pane.up},nest=nested(from,to),inward=to.k>from.k;drawLand(next,{...to});show1(next,.01);
+  css(old,'zIndex',nest&&!inward?2:1);css(next,'zIndex',nest&&!inward?1:2);css(wide,'zIndex',0);
+  if(nest){show1(wide,0);parts.push([old,by(old),inward?()=>1:f=>1-ramp(f,.35,.85)],[next,by(next),inward?f=>ramp(f,.15,.65):()=>1])}
+  else{drawLand(wide,wideOf(at));show1(wide,1);parts.push([wide,by(wide),()=>1],[old,by(old),f=>1-ramp(f,0,.4)],[next,by(next),f=>ramp(f,.55,.9)])}}
  if(o.also)parts.push(...o.also());
  const ms=o.ms||1000,N=40,m=move={done:o.done,parts,g,raf:0,anims:[],f:0,now:()=>at(m.anims.length?Math.min(1,(m.anims[0].currentTime||0)/ms):m.f)};
- if(g){m.anims=parts.map(([e,tf,op])=>e.animate(Array.from({length:N+1},(_,i)=>{const f=i/N;return{transform:tf(at(f)),...(op?{opacity:Math.max(.01,op(f))}:{})}}),{duration:ms,fill:'both'}));m.anims[0].onfinish=()=>{if(move===m)arrive()};return}
+ if(g){m.anims=parts.map(([e,tf,op])=>e.animate(Array.from({length:N+1},(_,i)=>{const f=i/N;return{transform:tf(at(f)),...(op?{opacity:Math.max(.01,op(f))}:{})}}),{duration:ms,fill:'both'}));
+  // held for two frames, so that every picture has reached the graphics chip before anything moves
+  m.anims.forEach(a=>a.pause());requestAnimationFrame(()=>requestAnimationFrame(()=>{if(move===m)m.anims.forEach(a=>a.play())}));m.anims[0].onfinish=()=>{if(move===m)arrive()};return}
  // over OpenFreeMap's tiles the map has to be told each frame, so everything else goes with it
  let t0=0;const go=ts=>{if(move!==m)return;if(due(ts)){if(!t0)t0=ts;m.f=Math.min(1,(ts-t0)/ms);const v=at(m.f);parts.forEach(([e,tf,op])=>{css(e,'transform',tf(v));if(op)e.style.opacity=op(m.f)});tilesTo(v);if(m.f===1){arrive();return}}m.raf=requestAnimationFrame(go)};
  m.raf=requestAnimationFrame(go)}
@@ -499,7 +543,7 @@ const seen=(e,o)=>{css(e,'opacity',o.toFixed(3));css(e,'visibility',o>.004?'visi
 const SUN_RAYS=Array.from({length:12},(_,i)=>`<path d="M-7,-46L0,-66L7,-46Z" fill="#FFC928" stroke="#14191D" stroke-width="4" stroke-linejoin="round" transform="rotate(${i*30})"/>`).join('');
 function light(ms,p){if(!sky||!p)return null;if(lit&&Math.abs(ms-lit.ms)<15000)return lit;const s=sky.sunAt(ms,p.lat,p.lon),m=sky.moonAt(ms,p.lat,p.lon),at=az=>{const x=960+Math.sin(az*Math.PI/180)*860;// clear of the boxes in the corners and the chart
   return[x,Math.max(170+Math.max(0,Math.min(1,(Math.abs(x-960)-330)/130))*160,Math.min(585,430-Math.cos(az*Math.PI/180)*250))]};
- let i=0;while(i<TINTS.length-2&&s.alt<TINTS[i+1][0])i++;const a=TINTS[i],b=TINTS[i+1],u=Math.max(0,Math.min(1,(a[0]-s.alt)/(a[0]-b[0]))),mix=k=>a[k]+(b[k]-a[k])*u;
+ let i=0;while(i<TINTS.length-2&&s.alt<TINTS[i+1][0])i++;const a=TINTS[i],b=TINTS[i+1],u=Math.max(0,Math.min(1,(a[0]-s.alt)/(a[0]-b[0]))),mix=k=>(a[k]+(b[k]-a[k])*u)*(sat?k===2?s.alt<-4?.75:.4:.6:1);// the pictures are darker than the drawn map was
  if(!$('tint'))$('light').innerHTML=`<div id="tint"></div><canvas id="shine" width="128" height="128"></canvas><svg id="moon" viewBox="-70 -70 140 140"><circle r="34" fill="#F4F1DC" stroke="#14191D" stroke-width="5"/><circle cx="-10" cy="-8" r="7" fill="#D9D4B8"/><circle cx="11" cy="9" r="9" fill="#D9D4B8"/></svg><svg id="sun1" viewBox="-70 -70 140 140">${SUN_RAYS}<circle r="40" stroke="#14191D" stroke-width="5"/></svg>`;
  const[x,y]=at(s.az),[mx,my]=at(m.az),go=(e,x,y)=>css(e,'transform',`translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`),T=$('tint'),W=$('shine'),glow=hex(a[3],b[3],u);
  css(T,'background',hex(a[1],b[1],u));seen(T,mix(2));
@@ -523,14 +567,18 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  // and joins the big one every few seconds. When the camera moves, the old picture slides and a new one fades in.
  // Lines (a drift) and dots (the rest) each have an edge and, over it, their colours: INK is [edge, colour] widths.
  let first=0,until=P.length-1,dark=false,fresh=true;$('tail').width=$('tail').width;const drawn=[0,0],INK=[[12,7],[8,5]];
- const edge=()=>dark?'#F8FAFC':'#14191D',cols=T=>T.runs.map(([v,d])=>`<path d="${d}" stroke="${speedColour(v)}"/>`).join('');
- const bits=(i0,i1,d,st)=>[trace(P,i0,i1,d),dotTrace(P,i0,i1,st)],black=T=>T.all?`<path d="${T.all}"/>`:'';
- const whole1=(j,v,i)=>{const c=trails[j],k=v.k,d=.8/k,st=stepAt(k),g=c.firstChild;aimAt(c,{...v});drawn[j]=i;c.step=st;
-  const ink=l=>l.map((T,n)=>`<g stroke="${edge()}" stroke-width="${INK[n][0]/k}">${black(T)}</g><g stroke-width="${INK[n][1]/k}">${cols(T)}</g>`).join('');
-  g.setAttribute('fill','none');g.setAttribute('stroke-linecap','round');g.setAttribute('stroke-linejoin','round');
-  g.innerHTML=`<path d="${bits(first,until,d,st).map(T=>T.all).join('')}" stroke="${dark?'#CFE3EE':'#1B4F72'}" stroke-width="${4/k}" opacity="${dark?.3:.22}"/>${first>0?`<g opacity=".35">${ink(bits(0,first-1,d,st))}</g>`:''}<g>${ink(bits(first,i,d,st))}</g>`};
- // the points since the last time join the big picture
- const join=i=>{const c=trails[0],l=c.firstChild.lastChild.children;if(i>drawn[0])bits(drawn[0],i,.8/c.v.k,c.step).forEach((T,n)=>{if(T.all){l[n*2].insertAdjacentHTML('beforeend',black(T));l[n*2+1].insertAdjacentHTML('beforeend',cols(T))}});drawn[0]=i};
+ const edge=()=>dark?'#F8FAFC':'#14191D';
+ const bits=(i0,i1,d,st)=>[trace(P,i0,i1,d),dotTrace(P,i0,i1,st)];
+ const pen=(c,v)=>{const g=screenOf(c.firstChild),q=pane.q;g.setTransform(q*v.k,0,0,q*v.k,q*(v.x-pane.x),q*(v.y-pane.y));g.lineCap=g.lineJoin='round';return g};
+ const stroke=(g,d,c,w)=>{if(d){g.strokeStyle=c;g.lineWidth=w;g.stroke(new Path2D(d))}};
+ const ink=(g,l,k)=>l.forEach((T,n)=>{stroke(g,T.all,edge(),INK[n][0]/k);T.runs.forEach(([v,d])=>stroke(g,d,speedColour(v),INK[n][1]/k))});
+ const whole1=(j,v,i)=>{const c=trails[j],k=v.k,d=.8/k,st=stepAt(k),g=pen(c,v);c.v={...v};drawn[j]=i;c.step=st;
+  g.save();g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.firstChild.width,c.firstChild.height);g.restore();
+  g.globalAlpha=sat?.4:dark?.3:.22;stroke(g,bits(first,until,d,st).map(T=>T.all).join(''),sat?'#fff':dark?'#CFE3EE':'#1B4F72',4/k);
+  if(first>0){g.globalAlpha=.35;ink(g,bits(0,first-1,d,st),k)}g.globalAlpha=1;ink(g,bits(first,i,d,st),k)};
+ // the points since the last time join the big picture. Its colours start a little further back, over the new edge's end.
+ const join=i=>{const c=trails[0],i0=drawn[0],k=c.v.k;if(i<=i0)return;const g=pen(c,c.v),B=bits(i0,i,.8/k,c.step);ink(g,B,k);
+  let j=i0;while(j>first&&P[j].on&&P[j].m!=='g'&&Math.hypot(P[j].x-P[i0].x,P[j].y-P[i0].y)*k<14)j--;trace(P,j,i0,.8/k).runs.forEach(([v,d])=>stroke(g,d,speedColour(v),INK[0][1]/k));drawn[0]=i};
  const trail=(b,X,Y)=>{const v=trails[0].v;
   if(fresh||!v||v.k!==view.k||v.x!==view.x||v.y!==view.y){whole1(0,view,b.i);fresh=false}
   else{const p=P[drawn[0]];if(b.i-drawn[0]>80||Math.hypot(p.x-b.x,p.y-b.y)*view.k>190)join(b.i)}
@@ -550,7 +598,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  if(P.length)pin(P[0].x,P[0].y,drawing('<circle r="11" fill="#fff" stroke="#14191D" stroke-width="5"/>'));
  // everything the drive stops for, in time order
  const E=[...(s.heads||[]).map(q=>({t:q.t,q})),...s.C.map(c=>({t:c.t,c})),...s.F.map(f=>({t:f.t,f}))].sort((a,b)=>a.t-b.t);
- let ei=0,vi=0,hd=null,sc=[0,0],last=0,now=s.t0,stop=null,over=false,from=s.t0,to=s.heads?s.t0:s.t1,at=t=>clock(t),ms=t=>(DATA.sessions[(s.list?s.list[0]:s).i].start+(t-s.t0)*60)*1000;const got=[[],[]],queue=[];
+ let late=0,ei=0,vi=0,hd=null,sc=[0,0],last=0,now=s.t0,stop=null,over=false,from=s.t0,to=s.heads?s.t0:s.t1,at=t=>clock(t),ms=t=>(DATA.sessions[(s.list?s.list[0]:s).i].start+(t-s.t0)*60)*1000;const got=[[],[]],queue=[];
  const load=i=>{const e=E.slice(i).find(e=>e.f);if(e)e.f.l.forEach(p=>{if(!p.img){p.img=new Image();p.img.onerror=()=>{p.bad=1};p.img.src=p.url;if(p.img.decode)p.img.decode().catch(()=>{})}})};
  // the score lines change only with a fish; between fish their ends stretch along
  const steps=w=>{const o=w?4:-4;let p=`M${q.X(s.t0)},${q.Y(0)+o}`;got[w].forEach((e,n)=>{p+=`H${q.X(e)}V${q.Y(n+1)+o}`});$('r'+w).setAttribute('d',p+'h.1');$('b'+w).textContent=sc[w]};
@@ -582,13 +630,13 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  let zooming=false;const zoomTo=(b,then)=>{if(!P.length){if(then)then();return}zooming=true;const at=along(P,now);face(at,0);if(fresh&&view&&now>s.t0)whole1(0,view,at.i),fresh=false;const turn=`rotate(${hd.toFixed(3)}rad)`,k0=view?view.k:1,both=!!trails[0].v&&!fresh;
   if(both)join(at.i);aim(b,AREA.low,{ms:ZOOM_MS,also:()=>{whole1(1,cam,at.i);show1(trails[1],.01);const by=c=>{const v0=c.v;return v=>slide(v0,v)+pane.up},there=pinAt(at.x,at.y),i=[$('boat'),v=>there(v)+' '+turn];
    return[i,[$('tail'),v=>there(v)+` scale(${v.k/k0})`,f=>1-ramp(f,.35,.65)],...(lit&&$('shade').classList.contains('on')?[[$('shade'),v=>shadeAt(at,lit)(v)+' '+turn]]:[]),...(both?[[trails[0],by(trails[0]),f=>1-ramp(f,.35,.65)]]:[]),[trails[1],by(trails[1]),f=>both?ramp(f,.35,.65):Math.max(.01,ramp(f,0,.3))],...pins.map(([d,x,y])=>[d,pinAt(x,y)])]},
-   done:()=>{zooming=false;if(runRace.me!==me)return;if(trails[1].v&&trails[1].v.k===view.k){trails.reverse();drawn.reverse();fresh=false}pv=null;last=0;draw(0);if(then)then()}})};
+   done:()=>{zooming=false;if(runRace.me!==me)return;if(!over)ahead(V[vi+1]?V[vi+1].b:box({list:s.list||[s]}),AREA.low);if(trails[1].v&&trails[1].v.k===view.k){trails.reverse();drawn.reverse();fresh=false}pv=null;last=0;draw(0);if(then)then()}})};
  runRace.redraw=()=>{fresh=true;pv=null;draw(0)};runRace.prog=()=>(now-s.t0)/(s.t1-s.t0);
  const next=()=>{stop=queue.shift()||null;if(stop&&stop.on()===false)next()};// a photo that won't load is passed over
  const end=()=>{over=true;zoomTo(box({list:s.list||[s]}));horn([.45,1.6]);if(auto)timer=setTimeout(onward,6000)};
  const go=ts=>{if(runRace.me!==me)return;if(zooming||!due(ts)){raf=requestAnimationFrame(go);return}if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
   if(!paused){if(stop){stop.s-=dt;if(stop.s<=0){if(stop.off)stop.off();next()}}
-   else if(!over&&vi+1<V.length&&V[vi+1].t<=now){while(vi+1<V.length&&V[vi+1].t<=now)vi++;zoomTo(V[vi].b)}
+   else if(!over&&vi+1<V.length&&V[vi+1].t<=now&&(ahead(V[vi+1].b,AREA.low)||(late+=dt)>2.5)){late=0;while(vi+1<V.length&&V[vi+1].t<=now)vi++;zoomTo(V[vi].b)}
    else if(!over){const b=along(P,now);now+=dt*(s.x||DRIVE_X)/60;if(b.m==='g'&&b.i+1<P.length)now=Math.max(now,P[b.i+1].t);// the logger was off
     if(ei<E.length&&E[ei].t<=now){now=E[ei].t;meet(E[ei++]);next()}else if(now>=s.t1){now=s.t1;end()}}
    if(!zooming)draw(dt)}else if(pv!==view)draw(0);
@@ -604,7 +652,7 @@ function spot(s){const P=s.P,T=[];for(let i=1;i<P.length;i++)if(P[i].m!=='g')T.p
  const m=p=>Math.hypot((p.lon-c.lon)*Math.cos(c.lat*Math.PI/180),p.lat-c.lat)*111320;return T.reduce((a,e)=>a+(m(e[0])<=60?e[1]:0),0)>=all*.8?c:null}
 function runStay(s,q){const c=s.away?null:spot(s),me={};runStay.me=me;const boat=()=>{s.away=1;$('scr').innerHTML=q.h;view=null;runRace(s,q)};if(!c){runRace(s,q);return}
  const D=DATA.sessions[s.i];paused=false;$('dots').classList.remove('wait');$('scr').innerHTML='';$('lay').innerHTML='';view=null;aim(box({list:[s]}),AREA.low);const alive=()=>runStay.me===me;
- import('./rocks.js').then(m=>alive()&&m.play({s,...c,t0:s.t0,t1:s.t1,ms:t=>(D.start+(t-s.t0)*60)*1000,ground:WORLD.ground,coast:G.coast,map:()=>gl,alive,names:A,esc,clock,calm,DRIVE_X,FISH_S,PHOTO_S,INTRO_S,
+ import('./rocks.js').then(m=>alive()&&m.play({s,...c,t0:s.t0,t1:s.t1,ms:t=>(D.start+(t-s.t0)*60)*1000,ground:WORLD.ground,coast:G.coast,map:()=>{if(!gl)tiles();return gl},alive,names:A,esc,clock,calm,DRIVE_X,FISH_S,PHOTO_S,INTRO_S,
   paused:()=>paused,whistle,click:()=>{tone(900,0,.03,.06,'square');tone(500,.05,.04,.06,'square')},intro:()=>setTimeout(()=>horn([1.4]),300),
   end:()=>{if(!calm)horn([.45,1.6]);if(auto)timer=setTimeout(onward,calm?12000:6000)}}).then(ok=>{if(alive()){paint();if(!ok)boat()}})).catch(()=>{if(alive())boat()})}
 // one bar for each fish: how far in front, and who. The fish land on the map at the same moment.
@@ -651,7 +699,7 @@ const LEVELS=['Session','Day','Trip','Season'];
 // Only the levels that say something new: a day with more than one session, a trip of more than a day, a year with more than this trip.
 const levels=()=>[0,...(S.filter(x=>x.day===S[cur].day).length>1?[1]:[]),...(days.length>1?[2]:[]),...(DATA.season.length>S.length?[3]:[])];
 const flips=n=>n===0?'The lead never changed hands':n===1?'The lead changed hands once':n===2?'The lead changed hands twice':`The lead changed hands ${n} times`;
-const credit=()=>{const l=DATA.left.length?'Not counted: '+DATA.left.map(x=>`${x[0]} ${x[1]}`).join(', ')+'. ':'';return l+'Map: OpenStreetMap, '+(world.ground?'Overture':'OpenFreeMap')};
+const credit=()=>{const l=DATA.left.length?'Not counted: '+DATA.left.map(x=>`${x[0]} ${x[1]}`).join(', ')+'. ':'';return esc(l)+(sat?(TILES.logo?`<img src="${TILES.logo}" alt="" onerror="this.remove()">`:'')+esc(TILES.credit):'Map: OpenStreetMap, '+(world.ground?'Overture':'OpenFreeMap'))};
 // level or behind at sunset, and ahead at the end
 const lateWin=(s,dark)=>{const w=top(s.sc);return w>=0&&s.sc[w]-dark[w]<=s.sc[1-w]-dark[1-w]};
 function screens(){const s=S[cur];const which=d=>S[d.s].when+', drift '+(d.n+1),ranked=(d,i)=>`${i+1}. ${S[d.s].when} ${d.n+1}`,fishy=l=>l.filter(d=>d.sc[0]+d.sc[1]),some=l=>l.length>12?fishy(l):l;
@@ -702,7 +750,7 @@ function show(){const L=screens();page=Math.min(page,L.length-1);const p=L[page]
  $('scr').innerHTML=p.h();p.m();
  $('tabs').innerHTML=LEVELS.map((l,i)=>!levels().includes(i)?'':`<button data-l="${i}" class="${i===level?'on':''}" tabindex="-1">${l}</button>`).join('');
  $('when').textContent=level===0?s.dayLong+', '+s.part.toLowerCase():level===1?s.dayLong:level===2?tripName():String(DATA.year);
- $('cr').textContent=credit();
+ $('cr').innerHTML=credit();
  $('dots').innerHTML=L.map((_,i)=>`<i class="${i===page?'on':''}"></i>`).join('');$('dots').className=auto?'auto':'';$('dots').style.setProperty('--dur',p.hold+'s');
  help(p);
  const ns=[...document.querySelectorAll('[data-n]')];if(ns.length){const mx=Math.max(...ns.map(e=>+e.dataset.n));if(calm)ns.forEach(e=>e.textContent=e.dataset.n);else{let k=0;const go=()=>{k++;const f=Math.min(1,k/22);ns.forEach(e=>e.textContent=Math.min(+e.dataset.n,Math.round(f*mx)));if(k%2)tone(520+f*420,0,.05,.05,'square');if(f===1){clearInterval(tick);if(p.horn)horn()}};tick=setInterval(go,60)}

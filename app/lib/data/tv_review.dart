@@ -182,10 +182,12 @@ Map<String, Object?> _session(TripData d, List<String> two, List<ReviewPhoto> ph
   };
 }
 
-/// The whole page: the asset with its three marks filled in.
-String reviewPage(String asset, {required String ground, required List<int> font, required Object? data}) => asset
+/// The whole page: the asset with its four marks filled in. [tiles] is where
+/// the satellite pictures come from; without it the page draws the map.
+String reviewPage(String asset, {required String ground, required List<int> font, required Object? data, Object? tiles}) => asset
     .replaceFirst('@@FONT@@', base64Encode(font))
     .replaceFirst('@@GROUND@@', ground)
+    .replaceFirst('@@TILES@@', jsonEncode(tiles))
     // '<' can't end the script early, whatever an angler is called
     .replaceFirst('@@DATA@@', jsonEncode(data).replaceAll('<', r'\u003c'));
 

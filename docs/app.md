@@ -4,7 +4,7 @@ Catch Log is the phone companion for the logger. It syncs the logger's data over
 
 - Flutter, Android only for now. Nothing in the code rules out iOS later.
 - Local-first: SQLite on the phone, no account, no cloud.
-- No API keys anywhere. Maps come from OpenFreeMap and weather from Open-Meteo, and both are free and keyless.
+- One API key, for the satellite pictures ("Map and replay"). Weather comes from Open-Meteo, free and keyless.
 
 The code is in [`app/`](../app).
 
@@ -212,9 +212,9 @@ Settings > Batteries shows each set of batteries the logger has run on, the curr
 
 ### Map and replay
 
-- **Base map:** MapLibre ([maplibre_gl](https://pub.dev/packages/maplibre_gl)) with the OpenFreeMap `liberty` style, in light and dark mode alike: blue water, light land and shaded relief, readable in sunlight. The `dark` style used in dark mode before had near-black water and land, and was hard to make out outdoors. It needs no API key. The attribution button stays on the map, as OpenStreetMap requires.
-- **Contrast:** the route has a dark outline (`#0f172a`, 85% opacity) under the speed colours, and each catch pin sits on a dark ring, so they stand out on blue water and light land without dimming the map. The trip screen uses dark status bar icons over the map in both themes.
-- **Satellite view:** the button under Back swaps the drawn map for pictures from above, paused or playing, and the app remembers it. Jason, 2026-12-29: "I'd love to see the replay use a satellite view as an option." `map_style.dart` picks the source. With a `MAPTILER_KEY` at build time it's MapTiler's satellite tiles, about 1 to 2 m a pixel (free plan, non-commercial, 100,000 requests a month). The key is a GitHub Actions secret, never in the repo, though anyone could dig it out of the APK. Without one it's EOX's Sentinel-2 cloudless (CC BY-NC-SA 4.0): no key, but 10 m a pixel, with water near-black at fishing zooms. The credit stays on the map. The track still to come is drawn lighter, as slate can't be seen on dark water. Esri World Imagery was the other candidate, but its keys run out after a year.
+- **Base map:** satellite pictures, in light and dark mode alike, drawn by MapLibre ([maplibre_gl](https://pub.dev/packages/maplibre_gl)). They replaced the drawn map everywhere a track is shown. Jason, 2026-12-29: "Satellite is definitely required. Let's replace the cartoon background." and "Yes replace everywhere." The home area picker still uses OpenFreeMap's `liberty` style, where street names help.
+- **Contrast:** the route has a dark outline (`#0f172a`, 85% opacity) under the speed colours, and each catch pin sits on a dark ring. The track still to come is white at 40%. The replay page and the TV review use the same look. A white outline was tried and washed the speed colours out. The trip screen uses light status bar icons over the map in both themes.
+- **Where the pictures come from:** `map_style.dart` picks the source. With a `MAPTILER_KEY` at build time it's MapTiler's satellite tiles, about 1 to 2 m a pixel (free plan, non-commercial, 100,000 requests a month). The key is a GitHub Actions secret, never in the repo, though anyone could dig it out of the APK. Without one it's EOX's Sentinel-2 cloudless (CC BY-NC-SA 4.0): no key, but 10 m a pixel, with water near-black at fishing zooms. The credit stays on the map. Esri World Imagery was the other candidate, but its keys run out after a year.
 - **Route:** short GeoJSON line features coloured by speed, from indigo when drifting to yellow when flat out. Each feature carries its end time.
 - **Points as logged:** the map, the replay, the trip list thumbnails and the GPX export all use every point as the logger wrote it, noise and all (decided 2026-12-09). Nothing is pinned, smoothed or left out, so a stop under cover shows as the scribble the GPS really gave. Max speed is the highest logged reading up to 120 km/h.
 - **Catch pins:** circles in each angler's player colour: purple for button 1, light blue for button 2. Tapping a pin scrolls the sheet to that catch.
