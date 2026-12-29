@@ -19,7 +19,7 @@ for(const [cat,arr] of Object.entries(LINES)){if(cat==='solo')continue;// one an
   for(const t of raw)out[t.toLowerCase()]=spoken(t)}}
 for(let d=1;d<=15;d++)out['d:'+d]=`Drift ${say(d)}.`;
 for(let m=60;m<=180;m+=10)out['m:'+m]=`${say(m)} minutes`;
-for(let h=1;h<=10;h++)for(let l=0;l<=h;l++)out[`s:${h}-${l}`]=h===l?`${say(h)} all.`:`${say(h)} to ${say(l)}.`;
+for(let h=1;h<=10;h++)for(let l=0;l<=h;l++)out[`s:${h}-${l}`]=h===l?`It's ${say(h)} all.`:`${say(h)} to ${say(l)}.`;
 // sanity: every key the page makes for these names must be here
 for(const [cat,arr] of Object.entries(LINES)){if(cat==='solo')continue;for(const tpl of arr)for(const w of [0,1])
  for(const k of voiceKeys(tpl,{w:names[w],o:names[1-w],vs:names.join(' versus '),d:3,mins:'70 minutes'},[5,4]))if(!(k in out))throw new Error('missing '+k)}

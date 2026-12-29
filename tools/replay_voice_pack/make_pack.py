@@ -3,7 +3,7 @@
   node keys.js > keys.json
   python make_pack.py keys.json ref.wav workdir out_dir
 
-Each clip is checked by a speech recogniser (faster-whisper) and made again, up to 3 times, when
+Each clip is checked by a speech recogniser (faster-whisper) and made again, up to 6 times, when
 the names are misheard ("Matt" -> "Met"), "Jase" is drawn out (over 0.5 s), or too many words are wrong.
 Clips are kept in workdir/<md5>.wav, so a run can be stopped and started again.
 out_dir gets pack.m4a (all clips in a row, 0.15 s apart) and pack.json {clips:{key:[start,len]}}.
@@ -13,12 +13,22 @@ import numpy as np, soundfile as sf, torch, torchaudio as ta, torchaudio.functio
 
 keys = json.load(open(sys.argv[1])); ref, work, out = sys.argv[2], sys.argv[3], sys.argv[4]
 os.makedirs(work, exist_ok=True); os.makedirs(out, exist_ok=True)
-words = lambda s: re.sub(r"[^a-z' ]", ' ', s.lower().replace('-', ' ')).split()
-NUM = {'0':'zero','1':'one','2':'two','3':'three','4':'four','5':'five','6':'six','7':'seven','8':'eight','9':'nine','10':'ten','11':'eleven','12':'twelve','13':'thirteen','14':'fourteen','15':'fifteen'}
+words = lambda s: re.sub(r"[^a-z0-9' ]", ' ', s.lower().replace('-', ' ')).split()
+ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split()
+TENS = ',,twenty,thirty,forty,fifty,sixty,seventy,eighty,ninety'.split(',')
+def say(n):
+    if n < 20: return ONES[n]
+    if n < 100: return TENS[n // 10] + (' ' + ONES[n % 10] if n % 10 else '')
+    return ONES[n // 100] + ' hundred' + (' and ' + say(n % 100) if n % 100 else '')
+class _Num(dict):
+    def get(self, w, d=None): return say(int(w)) if w.isdigit() and int(w) < 1000 else d
+NUM = _Num()
 def norm(ws):
     o = []
     for w in ws:
         w = NUM.get(w, w)
+        if ' ' in w:
+            o += w.split(); continue
         if re.fullmatch(r"j[ae][iy]?[sc]e?s?|jays|jace|jason|jase|jace's|jase's|jason's", w): w = 'jace'
         o.append(w)
     return o
@@ -50,7 +60,7 @@ if todo:
     m = ChatterboxTTS.from_pretrained(device='cpu'); asr = WhisperModel('base.en', device='cpu', compute_type='int8')
     for n, (k, t) in enumerate(todo):
         best = None
-        for tries in range(3):
+        for tries in range(6):
             w = m.generate(t, audio_prompt_path=ref, exaggeration=.5, cfg_weight=.5)[0].numpy()
             ok, why, heard = check(t, w, m.sr, asr)
             print(n, repr(t), tries, ok, why, ' '.join(heard), flush=True)
