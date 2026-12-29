@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -48,6 +49,35 @@ class ReviewServer {
   String get localUrl => 'http://127.0.0.1:$port/$code/';
   String urlOn(String address) => 'http://$address:$port/$code';
 
+  /// What a Chromecast opens: the review, taking its button presses from here.
+  String tvUrlOn(String address) => 'http://$address:$port/$code/?tv';
+
+  /// The keys pressed on the phone for the review on the TV, which asks for the
+  /// ones after those it has had.
+  final _keys = <String>[];
+  Completer<void> _pressed = Completer();
+  Completer<void> _watch = Completer();
+
+  /// Done once a TV has the review running and asks for keys.
+  Future<void> nextWatch() => (_watch = Completer()).future;
+
+  void press(String key) {
+    _keys.add(key);
+    _pressed.complete();
+    _pressed = Completer();
+  }
+
+  /// The keys after the first [after], waiting a while for one. With no
+  /// [after], where to start from.
+  Future<String> _keysAfter(int? after) async {
+    if (!_watch.isCompleted) _watch.complete();
+    if (after != null && after >= _keys.length) {
+      await _pressed.future.timeout(const Duration(seconds: 20), onTimeout: () {});
+    }
+    final from = (after ?? _keys.length).clamp(0, _keys.length);
+    return jsonEncode({'n': _keys.length, 'keys': _keys.sublist(from)});
+  }
+
   Future<void> close() => _server.close(force: true);
 
   Future<void> _answer(HttpRequest r) async {
@@ -69,6 +99,12 @@ class ReviewServer {
           ..contentType = ContentType.html
           ..set(HttpHeaders.cacheControlHeader, 'no-store');
         res.write(_page());
+      } else if (path.length == 2 && path[1] == 'keys') {
+        final keys = await _keysAfter(int.tryParse(r.uri.queryParameters['after'] ?? ''));
+        res.headers
+          ..contentType = ContentType.json
+          ..set(HttpHeaders.cacheControlHeader, 'no-store');
+        res.write(keys);
       } else if (path.length == 2 && scripts.contains(path[1])) {
         final bytes = await _script(path[1]);
         res.headers.contentType = ContentType('text', 'javascript', charset: 'utf-8');

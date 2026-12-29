@@ -24,6 +24,37 @@ void main() {
     expect(got, j['drifts']);
   });
 
+  // out at speed, 10 minutes of drifting, a slow motor of [moveS] seconds at
+  // [moveMs] m/s, 10 more minutes of drifting, and off again
+  List<Drift> withMove({required int every, int moveS = 30, double moveMs = 1.6, List<int> fishAt = const []}) {
+    final t0 = DateTime.utc(2026, 12, 28);
+    var lat = -37.6;
+    final pts = <TrackPoint>[];
+    for (var s = 0; s <= 120 + 600 + moveS + 600 + 120; s++) {
+      if (s % every == 0) pts.add(TrackPoint(time: t0.add(Duration(seconds: s)), lat: lat, lon: 149.5));
+      final moving = s >= 720 && s < 720 + moveS;
+      lat += (s < 120 || s >= 1320 + moveS ? 6 : moving ? moveMs : .3) / 111320;
+    }
+    return findDrifts(pts, [for (final s in fishAt) t0.millisecondsSinceEpoch + s * 1000]);
+  }
+
+  for (final every in [1, 6]) {
+    test('a slow motor to adjust position splits a drift, a fix every $every s', () {
+      final t0 = DateTime.utc(2026, 12, 28).millisecondsSinceEpoch;
+      final d = withMove(every: every);
+      expect(d, hasLength(2));
+      expect((d[0].endMs - t0) / 1000, closeTo(720, 12));
+      expect((d[1].startMs - t0) / 1000, closeTo(750, 12));
+    });
+    test('drifting a bit faster or a short nudge does not, a fix every $every s', () {
+      expect(withMove(every: every, moveMs: .55), hasLength(1));
+      expect(withMove(every: every, moveS: 5), hasLength(1));
+    });
+    test('nor does a move with a fish in it, a fix every $every s', () {
+      expect(withMove(every: every, fishAt: [735]), hasLength(1));
+    });
+  }
+
   test('no drifts in a short track', () {
     expect(findDrifts(const [], const []), isEmpty);
   });

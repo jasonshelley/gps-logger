@@ -11,6 +11,7 @@ import io.flutter.plugin.common.MethodChannel
  * What the TV review needs from Android (docs/tv-review.md).
  *
  * Channel "catch_log/review":
+ *   findTvs            -> the Chromecasts on the Wi-Fi that have a screen: [{name, host, port}]
  *   cast               -> opens Google Home, whose "Cast my screen" reaches a Chromecast from any
  *                         phone (Samsung's own Smart View leaves Chromecasts out), or without it
  *                         Android's cast settings: "home", "settings" or "none"
@@ -22,6 +23,7 @@ object ReviewChannel {
     fun attach(activity: Activity, messenger: BinaryMessenger) {
         MethodChannel(messenger, "catch_log/review").setMethodCallHandler { call, result ->
             when (call.method) {
+                "findTvs" -> TvFinder(activity, result).start()
                 "cast" -> {
                     val home = activity.packageManager.getLaunchIntentForPackage(GOOGLE_HOME)
                     result.success(
