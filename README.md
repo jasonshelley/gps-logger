@@ -169,6 +169,8 @@ The **number of pulses**, every 4 s, is the trip:
 | Two | The edge of home: past the circle but no trip yet, or just back inside it |
 | Three | On a trip |
 
+While a phone is connected it's blue instead: steady, or blinking twice a second while a sync or a firmware update is going across. The GPS colours come back when the phone lets go, which the app does 2 minutes after the last thing it did, or when it's closed.
+
 The LED is on the back of the board, so from the front only its glow can be seen, and a closed box hides it. With no home set there is always a trip, so it's always three pulses. When the logger starts, the LED shows red, yellow, white and green for half a second each, to check the colours. It's dark when the logger is switched off. To measure its current, `led red` (or yellow, green, blue, white, off) on the console holds it steady, and `led auto` goes back to pulsing.
 
 **Screen:** on for 30 s after any button press and during a firmware update, then dim (10%) to save the battery (`SCREEN_ON_MS` in `config.h`). Both levels are set in the app (Settings, Dev), and a dim level of 0 turns the screen off altogether. It also comes on by itself for a battery warning, when a charge starts or ends, and for the auto-off countdown. Logging carries on and the status light keeps pulsing, which is how to tell a dark logger from one that's switched off. The screen comes on, or brightens, as a button goes down. A catch button still logs its catch, dark or not; BOOT and the power button only turn the screen on. Some power banks switch themselves off below 50–100 mA, which the logger now draws less than.

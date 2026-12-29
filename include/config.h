@@ -33,6 +33,8 @@
 #define LED_PULSE_MS      400   // each pulse, from dark to dark
 #define LED_STEP_MS       600   // from pulse to pulse within a group of one, two or three
 #define LED_GROUP_MS      4000  // from group to group
+#define LED_BLINK_MS       500   // blue, blinking: something is going to or from the phone
+#define LED_TRANSFER_HOLD_MS 1000 // it goes on this long after the last of it
 #define LED_CHECK_MS      500   // each colour of the start-up check
 
 // ---- SD card (same SPI bus) ----
