@@ -3,13 +3,16 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:photo_manager/photo_manager.dart' show ThumbnailSize;
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../core/review_server.dart';
+import '../core/ways.dart';
 import '../data/repository.dart';
+import '../data/trip_ways.dart';
 import '../data/tv_review.dart';
 import '../main.dart';
 import 'cast_panel.dart';
@@ -50,6 +53,8 @@ class TvReviewScreen extends StatefulWidget {
 
 class _TvReviewScreenState extends State<TvReviewScreen> {
   late final Repository _repo;
+  late final http.Client _http;
+  final _ways = <int, List<Way>>{};
   bool _started = false;
   bool _loaded = false;
   String? _error;
@@ -87,6 +92,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
     if (_started) return;
     _started = true;
     _repo = AppScope.of(context).repo;
+    _http = AppScope.of(context).httpClient;
     unawaited(_load());
   }
 
@@ -117,6 +123,10 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
       _home = home;
       _open = open;
       _group = group;
+      for (final d in group) {
+        // Car, on foot or boat. Worked out by the time it plays, or it's the boat.
+        unawaited(tripWays(d, _http).then((w) => _ways[d.trip.id] = w));
+      }
       await _findPhotos();
     } catch (e) {
       _error = '$e';
@@ -165,6 +175,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
             for (final (i, s) in _shots.indexed)
               ReviewPhoto(s.atMs, 'p/$i'),
           ],
+          ways: _ways,
         );
 
   Future<ReviewServer> _serve() async => _server ??= await ReviewServer.start(

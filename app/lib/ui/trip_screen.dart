@@ -14,7 +14,9 @@ import '../core/astro.dart';
 import '../core/gpx.dart';
 import '../core/replay_link.dart';
 import '../core/replay_share.dart';
+import '../core/ways.dart';
 import '../data/repository.dart';
+import '../data/trip_ways.dart';
 import '../main.dart';
 import 'catch_card.dart';
 import 'format.dart';
@@ -61,6 +63,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   int? get _replayT => _replayTime.value;
   set _replayT(int? t) => _replayTime.value = t;
   bool _playing = false;
+  List<Way> _ways = const []; // car, on foot or boat
   int _speedIndex = 2;
   static const _speeds = [30, 60, 120, 300, 600, 1200];
   int _nextCatch = 0;
@@ -112,6 +115,16 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       final services = AppScope.of(context);
       final d = await services.repo.tripData(widget.tripId);
       _hasHome = (await services.repo.home())?.set ?? false;
+      if (d != null) {
+        final ways = tripWays(d, services.httpClient);
+        // With no signal, or a long drive the first time, the map doesn't wait.
+        _ways = await ways.timeout(const Duration(milliseconds: 1500), onTimeout: () {
+          unawaited(ways.then((w) {
+            if (mounted) setState(() => _ways = w);
+          }));
+          return const [];
+        });
+      }
       if (!mounted) return;
       setState(() {
         _data = d;
@@ -325,12 +338,13 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   /// anglers without the app (Matt, on an iPhone) can watch it
   /// (web/replay/index.html, docs/replay.md).
   Future<void> _sendReplay() async {
-    final d = _data!;
+    final d = _data!, client = AppScope.of(context).httpClient;
     var link = replayLinkWithin(
       points: d.points,
       catches: [for (final c in d.catches) c.event],
       anglers: tripAnglers(d.trip.stats.catchesByAngler),
       maxLength: shortenerMaxLength,
+      ways: await tripWays(d, client),
     );
     final local = d.trip.stats.start;
     // A short is.gd link; if that fails (no signal, too long), the long link
@@ -378,12 +392,13 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   /// carries the session itself, so it needs no shortener. It's also copied,
   /// in case the browser doesn't open.
   Future<void> _makeVideo() async {
-    final d = _data!;
+    final d = _data!, client = AppScope.of(context).httpClient;
     final link = replayLinkWithin(
       points: d.points,
       catches: [for (final c in d.catches) c.event],
       anglers: tripAnglers(d.trip.stats.catchesByAngler),
       maxLength: 100000,
+      ways: await tripWays(d, client),
     );
     await Clipboard.setData(ClipboardData(text: link));
     final opened = await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication).catchError((_) => false);
@@ -451,7 +466,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
         body: Stack(
           children: [
             Positioned.fill(
-              child: TripMap(key: _mapKey, data: d, bottomPadding: h * _sheetInitial, onCatchTap: _focusCatch),
+              child: TripMap(key: _mapKey, data: d, bottomPadding: h * _sheetInitial, onCatchTap: _focusCatch, ways: _ways),
             ),
             // Floating top bar.
             Positioned(

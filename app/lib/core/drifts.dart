@@ -20,6 +20,7 @@ import 'dart:math' as math;
 
 import 'geo.dart';
 import 'log_csv.dart';
+import 'ways.dart';
 
 const _gapMs = 5 * 60 * 1000;
 const _driftKmh = 5.0;
@@ -43,7 +44,8 @@ class Drift {
 
 enum _M { gap, slow, moving }
 
-List<Drift> findDrifts(List<TrackPoint> p, List<int> catchMs) {
+/// With [ways], only a stretch in the boat is a drift: waiting at the shops isn't.
+List<Drift> findDrifts(List<TrackPoint> p, List<int> catchMs, {List<Way> ways = const []}) {
   final n = p.length;
   if (n < 3) return const [];
   double d(int a, int b) => haversineM(p[a].lat, p[a].lon, p[b].lat, p[b].lon);
@@ -97,6 +99,7 @@ List<Drift> findDrifts(List<TrackPoint> p, List<int> catchMs) {
   }).toList();
   final all = stretches(_M.slow);
   var slow = all.where((s) => runs.any((r) => r.$2 < s.$1) && runs.any((r) => r.$1 > s.$2)).toList();
+  slow = slow.where((s) => wayAt(ways, (p[s.$1].t + p[s.$2].t) ~/ 2) == By.boat).toList();
   bool fish((int, int) s) => catchMs.any((c) => c >= p[s.$1].t && c <= p[s.$2].t);
   // every 5th fix is plenty to tell whether two stretches touch
   bool near((int, int) a, (int, int) b) {

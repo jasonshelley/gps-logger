@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:math' show Point;
 
 import 'package:flutter/material.dart';
@@ -9,10 +10,12 @@ import '../core/geo.dart';
 import '../core/log_csv.dart';
 import '../core/replay_camera.dart';
 import '../core/trips.dart';
+import '../core/ways.dart';
 import '../data/repository.dart';
 import 'map_style.dart';
 import 'replay_track.dart';
 import 'theme.dart';
+import 'vehicles.dart';
 
 /// Deep water, for the odd moment when neither picture of the map
 /// reaches a corner of the screen.
@@ -26,6 +29,7 @@ class TripMap extends StatefulWidget {
     required this.data,
     required this.bottomPadding,
     this.onCatchTap,
+    this.ways = const [],
   });
 
   final TripData data;
@@ -33,6 +37,9 @@ class TripMap extends StatefulWidget {
   /// Space covered by the bottom sheet, so the route fits above it.
   final double bottomPadding;
   final void Function(StoredCatch c)? onCatchTap;
+
+  /// In the car, on foot or in the boat, and from when.
+  final List<Way> ways;
 
   @override
   State<TripMap> createState() => TripMapState();
@@ -56,7 +63,8 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   // else (motoring, the ramp). Same drift rule and look as the replay page and
   // the TV review. Speed colours stay on both.
   late final List<Drift> _drifts = findDrifts(
-      widget.data.track, [for (final c in widget.data.catches) if (c.event.t != null) c.event.t!]);
+      widget.data.track, [for (final c in widget.data.catches) if (c.event.t != null) c.event.t!],
+      ways: widget.ways);
   late final List<bool> _inDrift = () {
     final l = List.filled(widget.data.track.length, false);
     for (final d in _drifts) {
@@ -191,12 +199,12 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     };
   }
 
-  static Map<String, dynamic> _point(double lat, double lon) => {
+  static Map<String, dynamic> _point(double lat, double lon, By by, double heading) => {
         'type': 'FeatureCollection',
         'features': [
           {
             'type': 'Feature',
-            'properties': <String, dynamic>{},
+            'properties': {'by': by.name, 'heading': heading * 180 / math.pi},
             'geometry': {
               'type': 'Point',
               'coordinates': [lon, lat]
@@ -218,7 +226,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   /// Every layer of the trip, which a playing replay draws itself instead.
   static const _layers = [
     'route-ghost', 'route-casing', 'route-line', 'dots-ghost', 'dots', //
-    'ends', 'catch-halo', 'catch-pin', 'boat-halo', 'boat',
+    'ends', 'catch-halo', 'catch-pin', 'boat',
   ];
 
   // ---- Map setup ----
@@ -247,6 +255,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   Future<void> _onStyleLoaded() async {
     final m = _map;
     if (m == null) return;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
     await m.addGeoJsonSource('route', _routeGeoJson());
     await m.addGeoJsonSource('ends', _endsGeoJson());
     await m.addGeoJsonSource('catches', _catchesGeoJson());
@@ -320,19 +329,16 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
           circleStrokeWidth: 2.5,
         ),
         filter: _always);
-    await m.addCircleLayer(
-        'boat',
-        'boat-halo',
-        CircleLayerProperties(circleRadius: 15.0, circleColor: colorHex(seedColor), circleOpacity: 0.25),
-        enableInteraction: false);
-    await m.addCircleLayer(
+    unawaited(_addVehicles(m, ratio)); // the layer shows them once they're in
+    await m.addSymbolLayer(
         'boat',
         'boat',
-        const CircleLayerProperties(
-          circleRadius: 7.0,
-          circleColor: '#ffffff',
-          circleStrokeColor: '#0e6e78',
-          circleStrokeWidth: 3.5,
+        const SymbolLayerProperties(
+          iconImage: ['concat', 'by-', ['get', 'by']],
+          iconRotate: ['get', 'heading'],
+          iconRotationAlignment: 'map',
+          iconAllowOverlap: true,
+          iconIgnorePlacement: true,
         ),
         enableInteraction: false);
 
@@ -364,6 +370,18 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         setState(() => _two = true);
         unawaited(_tour());
       });
+    }
+  }
+
+  Future<void> _addVehicles(MapLibreMapController m, double ratio) async {
+    try {
+      for (final by in By.values) {
+        final png = await vehiclePng(by, _track.crew, kVehiclePx * ratio);
+        if (!mounted) return;
+        await m.addImage('by-${by.name}', png, false, ratio);
+      }
+    } catch (_) {
+      // the map went away
     }
   }
 
@@ -746,7 +764,9 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
           await m.setLayerFilter('catch-pin', shown);
           await m.setLayerFilter('catch-halo', shown);
           final pos = positionAt(widget.data.track, t);
-          if (pos != null) await m.setGeoJsonSource('boat', _point(pos.$1, pos.$2));
+          if (pos != null) {
+            await m.setGeoJsonSource('boat', _point(pos.$1, pos.$2, wayAt(widget.ways, t), _track.heading(t)));
+          }
         }
       }
     } catch (_) {
@@ -790,6 +810,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
                   child: CustomPaint(
                     painter: ReplayTrackPainter(
                         track: _track,
+                        ways: widget.ways,
                         time: () => _time.value,
                         looks: _looks,
                         repaint: Listenable.merge([_time, _zoom])),

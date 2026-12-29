@@ -1,5 +1,6 @@
 import 'package:catch_log/core/log_csv.dart';
 import 'package:catch_log/core/replay_link.dart';
+import 'package:catch_log/core/ways.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/sample_session.dart';
@@ -23,6 +24,17 @@ void main() {
       expect(back.points[i].lon, closeTo(s.points[i].lon, 1e-5));
     }
     expect([for (final c in back.catches) back.anglers[c.angler]], [for (final c in catches) c.angler]);
+  });
+
+  test('car, on foot or boat goes along, on the end, and links from before still read', () {
+    final (pts, catches) = sampleSession();
+    final ways = [Way(pts.first.t, By.car), Way(pts[301].t, By.boat), Way(pts[9001].t, By.foot)];
+    ReplaySession made(List<Way> w) => replaySessionFrom(points: pts, catches: catches, anglers: const ['Jase', 'Matt'], ways: w);
+    final back = decodeReplay(encodeReplay(made(ways)));
+    expect([for (final w in back.ways) (w.t ~/ 1000, w.by)], [for (final w in ways) (w.t ~/ 1000, w.by)]);
+    expect(back.points.map((p) => p.time.millisecondsSinceEpoch ~/ 1000), contains(pts[301].t ~/ 1000));
+    expect(back.catches.length, catches.length);
+    expect(decodeReplay(encodeReplay(made(const []))).ways, isEmpty);
   });
 
   test('thinning keeps the ends and drops wobble within 10 m', () {
