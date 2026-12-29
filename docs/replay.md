@@ -58,6 +58,6 @@ GitHub Pages serves the repo, and links go to `https://jasonshelley.github.io/gp
 
 The page and its videos are ready to draw MapTiler's satellite pictures (`satellite-v2`, 512 px tiles), the same
 tiles as the TV review and the app, in place of the cartoon map. `MT_KEY` in `web/replay/index.html` is empty in the
-code, so the cartoon map shows. The key is never committed: it is meant to be filled in when the site is published.
+code, so the cartoon map shows. The key is never committed: the "Publish site" workflow (`.github/workflows/pages.yml`) fills it in from the `MAPTILER_KEY` secret when the site is published (Pages source must be "GitHub Actions"). It is the app's key, already readable in the public APKs; Jason chose to share it (2026-12-29) since his plan allows one key.
 With a key, the map credit "© MapTiler © OpenStreetMap contributors" and the MapTiler logo show on the page and are
 drawn into every video, as MapTiler's free plan asks. Raster fades are off, so a zoom never shows tiles fading in.
