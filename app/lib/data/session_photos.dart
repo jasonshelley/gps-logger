@@ -2,6 +2,7 @@
 /// `PhotoService` (ui/trip_extras.dart), which asks the phone, so it can be tested.
 library;
 
+import '../core/geo.dart';
 import '../core/place_time.dart';
 import 'repository.dart';
 import 'tv_review.dart';
@@ -11,12 +12,11 @@ import 'tv_review.dart';
   return b == null ? null : (b.centerLat, b.centerLon);
 }
 
-/// From when to when to look: the session itself ([photoInSession]), or with
-/// [wholeDay] its whole date ([photoOnDay]).
-(int, int) photoSpan(Trip t, {bool wholeDay = false}) {
+/// The session's whole date where it happened, and the session itself
+/// ([photoInSession]) if that ran past midnight.
+(int, int) photoSpan(Trip t) {
   final from = t.stats.startMs - photosBefore.inMilliseconds;
   final to = t.stats.endMs + photosAfter.inMilliseconds;
-  if (!wholeDay) return (from, to);
   final p = placeOf(t), s = t.stats.start, e = t.stats.end;
   final dawn = fromPlaceClock(p?.$1, p?.$2, s.year, s.month, s.day).millisecondsSinceEpoch;
   final night = fromPlaceClock(p?.$1, p?.$2, e.year, e.month, e.day + 1).millisecondsSinceEpoch;
@@ -24,14 +24,14 @@ import 'tv_review.dart';
 }
 
 /// The WHERE for Android's media store: photos that may be from [t].
-/// [galleryTakenMs] then decides, so this can let a few too many through.
+/// [photoMoment] then decides, so this lets too many through.
 ///
 /// It goes by the date the photo was taken, not the date the file reached this
 /// phone: photos carried over from an older phone have a new `date_added`.
 /// Android leaves `datetaken` empty when a photo's own date has no time zone,
 /// so a camera's dated file name counts too.
-String galleryWhere(Trip t, {bool wholeDay = false}) {
-  final (from, to) = photoSpan(t, wholeDay: wholeDay);
+String galleryWhere(Trip t) {
+  final (from, to) = photoSpan(t);
   String day(DateTime d) => '${d.year}${'${d.month}'.padLeft(2, '0')}${'${d.day}'.padLeft(2, '0')}';
   // the day where it was taken, and in UTC (Pixel phones name photos in UTC)
   final days = {
@@ -49,4 +49,31 @@ String galleryWhere(Trip t, {bool wholeDay = false}) {
 /// When a gallery photo was taken: from the camera's file name, read as the
 /// time where the session was, else [storeMs], the media store's time.
 int galleryTakenMs(Trip t, String? name, int storeMs) =>
-    photoTaken(name ?? '', const [], place: placeOf(t))?.millisecondsSinceEpoch ?? storeMs;
+    photoTaken(name ?? '', place: placeOf(t))?.millisecondsSinceEpoch ?? storeMs;
+
+/// A photo this close to the track, taken on the session's date, is from it.
+const double photoNearM = 300;
+
+/// When in the session [d] to show a photo, or null if it isn't from it. Nobody
+/// picks photos by hand (Jason, 2026-12-29: "If they can't be matched by time or
+/// location we'll leave them out for now"):
+///
+/// - taken during the session ([photoInSession]): when it was taken. Its own
+///   location isn't looked at, because it can be far out.
+/// - taken at another time on the same date but near the track ([where]), at the
+///   ramp say, or with a clock that was out: when the boat was there. If the boat
+///   was there more than once, the time nearest to when it was taken.
+int? photoMoment(int takenMs, TripData d, {(double, double)? where}) {
+  if (photoInSession(takenMs, d.trip)) return takenMs;
+  final (from, to) = photoSpan(d.trip);
+  if (where == null || where == (0.0, 0.0) || takenMs < from || takenMs >= to) return null;
+  final far = [for (final p in d.points) haversineM(where.$1, where.$2, p.lat, p.lon)];
+  final closest = far.fold(double.infinity, (a, b) => a < b ? a : b);
+  if (closest > photoNearM) return null;
+  int? best;
+  for (final (i, p) in d.points.indexed) {
+    final ms = p.time.millisecondsSinceEpoch;
+    if (far[i] <= closest + 50 && (best == null || (ms - takenMs).abs() < (best - takenMs).abs())) best = ms;
+  }
+  return best;
+}

@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart' show Permission, PermissionActions;
 import 'package:photo_manager/photo_manager.dart';
 
 import '../core/conditions.dart';
@@ -14,16 +15,26 @@ import '../main.dart';
 enum PhotoAccess { notAsked, granted, limited, denied }
 
 class TripPhotos {
-  const TripPhotos(this.access, this.byCatch, this.unmatched);
+  const TripPhotos(this.access, this.byCatch, this.unmatched, [this.atMs = const {}]);
   final PhotoAccess access;
   final Map<int, List<AssetEntity>> byCatch;
   final List<AssetEntity> unmatched;
 
+  /// Photo id -> when in the trip the replay shows it (photoMoment).
+  final Map<String, int> atMs;
+
   int get total => byCatch.values.fold(0, (a, l) => a + l.length) + unmatched.length;
 }
 
+/// A gallery photo and when in its session to show it.
+class SessionPhoto {
+  const SessionPhoto(this.asset, this.atMs);
+  final AssetEntity asset;
+  final int atMs;
+}
+
 /// Finds gallery photos taken during a trip and puts each on the nearest catch.
-/// Photos never leave the phone; only their timestamps are read.
+/// Photos never leave the phone; only their times and places are read.
 class PhotoService {
   static const _option = PermissionRequestOption(
     androidPermission: AndroidPermission(type: RequestType.image, mediaLocation: false),
@@ -42,16 +53,15 @@ class PhotoService {
 
   static Future<void> openSettings() => PhotoManager.openSetting();
 
-  static Future<TripPhotos> forTrip(TripData d) async {
+  /// The photos of one trip. [all] is every trip, so that a photo taken during
+  /// another one the same day isn't counted here too.
+  static Future<TripPhotos> forTrip(TripData d, List<Trip> all) async {
     final access = await current();
-    if (access != PhotoAccess.granted && access != PhotoAccess.limited) {
-      return TripPhotos(access, const {}, const []);
-    }
-    final assets = await _taken(d.trip);
-    if (assets.isEmpty) return TripPhotos(access, const {}, const []);
-    final byId = {for (final a in assets) a.id: a};
+    final found = await matched([d], all: all);
+    if (found.isEmpty) return TripPhotos(access, const {}, const []);
+    final byId = {for (final p in found) p.asset.id: p};
     final m = matchPhotos(
-      [for (final a in assets) PhotoRef(a.id, a.createDateTime.millisecondsSinceEpoch)],
+      [for (final p in found) PhotoRef(p.asset.id, p.asset.createDateTime.millisecondsSinceEpoch)],
       [
         for (final c in d.catches)
           if (c.event.t != null) CatchRef(c.id, c.event.t!)
@@ -59,42 +69,74 @@ class PhotoService {
     );
     return TripPhotos(
       access,
-      {for (final e in m.byCatch.entries) e.key: [for (final p in e.value) byId[p.id]!]},
-      [for (final p in m.unmatched) byId[p.id]!],
+      {for (final e in m.byCatch.entries) e.key: [for (final p in e.value) byId[p.id]!.asset]},
+      [for (final p in m.unmatched) byId[p.id]!.asset],
+      {for (final p in found) p.asset.id: p.atMs},
     );
   }
 
-  /// Every photo taken on the dates of these sessions, for the TV review. None without photo access.
-  static Future<List<AssetEntity>> onDays(List<Trip> trips) async {
+  /// The gallery's photos from these sessions, found by time or by date and
+  /// place (photoMoment), in the order to show them. None without photo access.
+  static Future<List<SessionPhoto>> matched(List<TripData> sessions, {List<Trip> all = const []}) async {
     final access = await current();
     if (access != PhotoAccess.granted && access != PhotoAccess.limited) return const [];
-    // two sessions on one day find the same photos
-    final byId = <String, AssetEntity>{};
-    for (final t in trips) {
-      for (final a in await _taken(t, wholeDay: true)) {
-        byId[a.id] ??= a;
+    // Where a photo was taken is hidden from apps without this. Android gives it
+    // without asking once all photos are allowed.
+    if (access == PhotoAccess.granted) {
+      try {
+        await Permission.accessMediaLocation.request();
+      } catch (_) {
+        // matched by time only
       }
     }
-    return [...byId.values];
+    final out = <String, SessionPhoto>{};
+    final elsewhere = <String, (AssetEntity, (double, double)?)>{};
+    for (final d in sessions) {
+      for (final a in await _onDate(d.trip)) {
+        if (out.containsKey(a.id)) continue;
+        final taken = a.createDateTime.millisecondsSinceEpoch;
+        if (photoInSession(taken, d.trip)) {
+          out[a.id] = SessionPhoto(a, taken);
+        } else if (!all.any((t) => photoInSession(taken, t)) && !sessions.any((s) => photoInSession(taken, s.trip))) {
+          elsewhere[a.id] ??= (a, await _where(a));
+        }
+      }
+    }
+    for (final (a, where) in elsewhere.values) {
+      final taken = a.createDateTime.millisecondsSinceEpoch;
+      int? best;
+      for (final d in sessions) {
+        final at = photoMoment(taken, d, where: where);
+        if (at != null && (best == null || (at - taken).abs() < (best - taken).abs())) best = at;
+      }
+      if (best != null) out[a.id] = SessionPhoto(a, best);
+    }
+    return [...out.values]..sort((a, b) => a.atMs.compareTo(b.atMs));
   }
 
-  /// The gallery's photos from a little before the trip to half an hour after
-  /// it (photoInSession), or with [wholeDay] from its whole date, oldest first,
-  /// each with its time put right.
-  static Future<List<AssetEntity>> _taken(Trip t, {bool wholeDay = false}) async {
+  static Future<(double, double)?> _where(AssetEntity a) async {
+    try {
+      final l = await a.latlngAsync();
+      return l == null ? null : (l.latitude, l.longitude);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The gallery's photos from the trip's date, each with its time put right.
+  static Future<List<AssetEntity>> _onDate(Trip t) async {
     final filter = CustomFilter.sql(
-      where: galleryWhere(t, wholeDay: wholeDay),
+      where: galleryWhere(t),
       orderBy: [OrderByItem.asc('datetaken')],
     );
     final count = await PhotoManager.getAssetCount(filterOption: filter, type: RequestType.image);
     if (count == 0) return const [];
     final found = await PhotoManager.getAssetListRange(
         start: 0, end: count.clamp(1, 2000), filterOption: filter, type: RequestType.image);
-    final mine = [
+    return [
       for (final a in found)
         a.copyWith(createDateSecond: galleryTakenMs(t, a.title, a.createDateTime.millisecondsSinceEpoch) ~/ 1000)
-    ]..removeWhere((a) => !(wholeDay ? photoOnDay : photoInSession)(a.createDateTime.millisecondsSinceEpoch, t));
-    return mine..sort((a, b) => a.createDateTime.compareTo(b.createDateTime));
+    ];
   }
 }
 

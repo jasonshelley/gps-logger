@@ -76,7 +76,7 @@ void main() {
   });
 
   test("a photo's own clock is read as the time where the session was", () {
-    expect(photoTaken('20230224_065417.jpg', const [], place: bemm)!.toUtc().millisecondsSinceEpoch,
+    expect(photoTaken('20230224_065417.jpg', place: bemm)!.toUtc().millisecondsSinceEpoch,
         DateTime.utc(2023, 2, 23, 19, 54, 17).millisecondsSinceEpoch);
   });
 

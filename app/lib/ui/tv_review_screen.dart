@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -11,12 +10,10 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../core/review_server.dart';
 import '../data/repository.dart';
-import '../data/session_photos.dart';
 import '../data/tv_review.dart';
 import '../main.dart';
 import 'cast_panel.dart';
 import 'format.dart';
-import 'session_photos_screen.dart';
 import 'theme.dart';
 import 'trip_extras.dart';
 import 'widgets.dart';
@@ -26,26 +23,23 @@ const _channel = MethodChannel('catch_log/review');
 Future<void> _keepAwake(bool on) =>
     _channel.invokeMethod<void>('keepAwake', {'on': on}).catchError((_) {});
 
+/// One photo for the review.
+class _Shot {
+  const _Shot(this.atMs, this.read);
+  final int atMs; // when in the session it comes up
+  final Future<Uint8List?> Function() read;
+}
+
 /// The TV score review of a session, its day, its trip and its year
 /// (docs/tv-review.md): how to get it on the TV, then the review itself. The
 /// phone serves the page to its own screen and, if asked, to a browser on the
 /// same Wi-Fi.
 class TvReviewScreen extends StatefulWidget {
-  const TvReviewScreen({super.key, required this.tripId, this.pickPhotos = _pick, this.findPhotos = true});
+  const TvReviewScreen({super.key, required this.tripId, this.findPhotos = true});
   final int tripId;
-
-  /// Opens the phone's file picker, which also reaches OneDrive and Google
-  /// Photos. Tests pass their own.
-  final Future<List<XFile>> Function() pickPhotos;
 
   /// Look in the gallery (tests have none).
   final bool findPhotos;
-
-  static Future<List<XFile>> _pick() => openFiles(
-        acceptedTypeGroups: const [
-          XTypeGroup(label: 'Photos', extensions: ['jpg', 'jpeg'], mimeTypes: ['image/jpeg']),
-        ],
-      );
 
   static Route<void> route(int tripId) => MaterialPageRoute(builder: (_) => TvReviewScreen(tripId: tripId));
 
@@ -63,20 +57,28 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
   List<TripData> _group = const [];
   List<Trip> _all = const [];
   HomeSetting? _home;
-  List<Shot> _shots = const []; // every photo from the dates of these sessions
-  Map<String, bool> _choices = {};
-
-  /// Photos taken in a session are in the review unless unticked, others from
-  /// that day only if ticked. One added by hand was already chosen.
-  bool _isUsed(Shot s) =>
-      _choices[s.key] ?? (s.file != null || _group.any((d) => photoInSession(s.takenMs, d.trip)));
-  List<Shot> get _used => [for (final s in _shots) if (_isUsed(s)) s];
+  List<_Shot> _shots = const []; // in the order they come up
   PhotoAccess _access = PhotoAccess.granted;
 
   ReviewServer? _server;
   String? _address;
   String _asset = '', _ground = '';
   Uint8List _font = Uint8List(0);
+  late final AppLifecycleListener _life;
+
+  @override
+  void initState() {
+    super.initState();
+    _life = AppLifecycleListener(onResume: () {
+      // back from the phone's Settings, perhaps with photo access
+      if (_loaded && _access != PhotoAccess.granted) unawaited(_lookAgain());
+    });
+  }
+
+  Future<void> _lookAgain() async {
+    await _findPhotos();
+    if (mounted) setState(() {});
+  }
 
   @override
   void didChangeDependencies() {
@@ -89,6 +91,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
 
   @override
   void dispose() {
+    _life.dispose();
     unawaited(_server?.close());
     unawaited(_keepAwake(false));
     super.dispose();
@@ -120,36 +123,33 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
     if (mounted) setState(() => _loaded = true);
   }
 
-  /// Photos from the dates of these sessions: the gallery's, then any added by hand
-  /// that the gallery doesn't have.
+  /// These sessions' photos: the gallery's, then any that were added by hand
+  /// (possible until b264) and that the gallery doesn't have.
   Future<void> _findPhotos() async {
-    final shots = <Shot>[];
+    final shots = <_Shot>[];
     if (widget.findPhotos) {
       try {
         _access = await PhotoService.current();
-        for (final a in await PhotoService.onDays([for (final d in _group) d.trip])) {
-          shots.add(Shot('gallery/${a.id}', a.createDateTime.millisecondsSinceEpoch,
-              () => a.thumbnailDataWithSize(const ThumbnailSize(1600, 1600), quality: 88),
-              small: () => a.thumbnailDataWithSize(const ThumbnailSize(300, 300))));
+        for (final f in await PhotoService.matched(_group, all: _all)) {
+          shots.add(_Shot(f.atMs, () => f.asset.thumbnailDataWithSize(const ThumbnailSize(1600, 1600), quality: 88)));
         }
       } catch (_) {
         _access = PhotoAccess.denied; // the review works without photos
       }
     }
-    final have = {for (final s in shots) s.takenMs ~/ 1000};
+    final have = {for (final s in shots) s.atMs ~/ 1000};
     final dir = _repo.reviewPhotoDir;
     if (await dir.exists()) {
       await for (final f in dir.list()) {
         final ms = int.tryParse(p.basename(f.path).split('-').first);
         if (f is File && ms != null && have.add(ms ~/ 1000)) {
-          shots.add(Shot('added/${p.basename(f.path)}', ms, f.readAsBytes, file: f));
+          shots.add(_Shot(ms, f.readAsBytes));
         }
       }
     }
-    shots.removeWhere((s) => !_group.any((d) => photoOnDay(s.takenMs, d.trip)));
-    shots.sort((a, b) => a.takenMs.compareTo(b.takenMs));
+    shots.removeWhere((s) => !_group.any((d) => photoInSession(s.atMs, d.trip)));
+    shots.sort((a, b) => a.atMs.compareTo(b.atMs));
     _shots = shots;
-    _choices = await _repo.photoChoices();
   }
 
   Map<String, Object?>? get _data => _open == null
@@ -162,7 +162,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
           home: _home,
           photos: [
             for (final (i, s) in _shots.indexed)
-              if (_isUsed(s)) ReviewPhoto(s.takenMs, 'p/$i'),
+              ReviewPhoto(s.atMs, 'p/$i'),
           ],
         );
 
@@ -208,75 +208,8 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
       await PhotoService.openSettings();
     } else {
       await PhotoService.request();
-      await _findPhotos();
+      await _lookAgain();
     }
-  }
-
-  Future<void> _toggle(Shot s) async {
-    _choices[s.key] = !_isUsed(s);
-    await _repo.setPhotoChoices(_choices);
-  }
-
-  Future<void> _choosePhotos() async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => SessionPhotosScreen(
-        trips: [for (final d in _group) d.trip],
-        shots: () => _shots,
-        used: _isUsed,
-        access: () => _access,
-        onToggle: _toggle,
-        onAllow: _allowPhotos,
-        onAdd: _addPhotos,
-        refresh: _findPhotos,
-      ),
-    ));
-    if (mounted) setState(() {});
-  }
-
-  /// Copies picked photos into the app, for ones the gallery no longer holds.
-  Future<void> _addPhotos() async {
-    try {
-      final files = await widget.pickPhotos();
-      if (files.isEmpty) return;
-      var undated = 0, elsewhere = 0;
-      final place = placeOf(_open!.trip);
-      for (final f in files) {
-        final bytes = await f.readAsBytes();
-        final at = photoTaken(f.name, bytes, place: place);
-        if (at == null) {
-          undated++;
-        } else if (!_group.any((d) => photoOnDay(at.millisecondsSinceEpoch, d.trip))) {
-          elsewhere++;
-        } else {
-          await _repo.reviewPhotoDir.create(recursive: true);
-          await File(p.join(_repo.reviewPhotoDir.path, '${at.millisecondsSinceEpoch}-${bytes.length}.jpg'))
-              .writeAsBytes(bytes, flush: true);
-        }
-      }
-      await _findPhotos();
-      if (undated + elsewhere > 0) {
-        _say([
-          if (elsewhere > 0) '${_photos(elsewhere)} from another date.',
-          if (undated > 0) '${_photos(undated)} with no date.',
-          'Left out.',
-        ].join(' '));
-      }
-    } catch (e) {
-      _say("Couldn't add the photos: $e");
-    }
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _removeAdded() async {
-    for (final s in _shots) {
-      try {
-        await s.file?.delete();
-      } on FileSystemException {
-        // already gone
-      }
-    }
-    await _findPhotos();
-    if (mounted) setState(() {});
   }
 
   static String _photos(int n) => '$n ${n == 1 ? 'photo' : 'photos'}';
@@ -301,7 +234,6 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
     final t = Theme.of(context).textTheme;
     final start = _open!.trip.stats.start;
     final shared = _server?.shared ?? false;
-    final added = _shots.where((s) => s.file != null).length;
     return ListView(
       padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
       children: [
@@ -310,7 +242,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
         Text([
           Fmt.tripName(start),
           if (_group.length > 1) '${_group.length} sessions in the trip',
-          _used.isEmpty ? 'no photos' : _photos(_used.length),
+          _shots.isEmpty ? 'no photos' : _photos(_shots.length),
         ].join(' · ')),
         const SizedBox(height: 16),
         FilledButton.icon(
@@ -346,19 +278,20 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
             ],
           ),
         ),
-        _Panel(
-          icon: Icons.photo_library_rounded,
-          title: 'Photos',
-          text: 'Each photo comes up when the boat reaches the time it was taken. '
-              'One from before or after the session comes at its start or end.',
-          child: Wrap(
-            spacing: 8,
-            children: [
-              OutlinedButton(onPressed: _choosePhotos, child: const Text('Choose photos')),
-              if (added > 0) TextButton(onPressed: _removeAdded, child: Text('Remove $added added')),
-            ],
+        // Nothing to choose: photos are found by time and place, or left out.
+        if (_access != PhotoAccess.granted)
+          _Panel(
+            icon: Icons.photo_library_rounded,
+            title: 'Photos',
+            text: _access == PhotoAccess.notAsked
+                ? 'Allow all photos, and the ones from these sessions come up in the review by themselves.'
+                : "Catch Log can't see all your photos. In Settings, tap Permissions, then Photos and videos, "
+                    'then Always allow all. The ones from these sessions then come up by themselves.',
+            child: OutlinedButton(
+              onPressed: _allowPhotos,
+              child: Text(_access == PhotoAccess.notAsked ? 'Allow photo access' : 'Open Settings'),
+            ),
           ),
-        ),
       ],
     );
   }

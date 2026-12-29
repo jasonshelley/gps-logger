@@ -722,16 +722,6 @@ class Repository {
   // The phone owns it, like the home: 'logger_demo' is what's set here,
   // 'logger_demo_pending' the same until the logger has it.
 
-  static const _photoChoicesKey = 'review_photo_choices';
-
-  /// Photos ticked (true) or unticked for the TV review, by Shot.key
-  /// (ui/session_photos_screen.dart). Ones never touched aren't here.
-  Future<Map<String, bool>> photoChoices() async =>
-      (jsonDecode(await _setting(_photoChoicesKey) ?? '{}') as Map).cast<String, bool>();
-
-  Future<void> setPhotoChoices(Map<String, bool> choices) =>
-      _setSetting(db, _photoChoicesKey, choices.isEmpty ? null : jsonEncode(choices));
-
   static const _demoKey = 'logger_demo';
   static const _demoPendingKey = 'logger_demo_pending';
 

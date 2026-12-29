@@ -120,32 +120,11 @@ void main() {
 
   group('when a photo was taken', () {
     test('from the file name', () {
-      expect(photoTaken('20230224_065417.jpg', const []), DateTime(2023, 2, 24, 6, 54, 17));
-      expect(photoTaken('IMG_20230224_065417_1.jpg', const []), DateTime(2023, 2, 24, 6, 54, 17));
-      expect(photoTaken('20231341_996699.jpg', const []), isNull);
-      expect(photoTaken('holiday.jpg', const []), isNull);
+      expect(photoTaken('20230224_065417.jpg'), DateTime(2023, 2, 24, 6, 54, 17));
+      expect(photoTaken('IMG_20230224_065417_1.jpg'), DateTime(2023, 2, 24, 6, 54, 17));
+      expect(photoTaken('20231341_996699.jpg'), isNull);
+      expect(photoTaken('holiday.jpg'), isNull);
     });
-
-    for (final little in [true, false]) {
-      test('from the EXIF date, ${little ? 'little' : 'big'}-endian', () {
-        final e = little ? Endian.little : Endian.big;
-        final tiff = ByteData(64);
-        tiff.setUint8(0, little ? 0x49 : 0x4d);
-        tiff.setUint8(1, little ? 0x49 : 0x4d);
-        tiff.setUint16(2, 42, e);
-        tiff.setUint32(4, 8, e);
-        tiff.setUint16(8, 1, e); // one entry: where the EXIF part is
-        tiff.setUint16(10, 0x8769, e);
-        tiff.setUint32(18, 26, e);
-        tiff.setUint16(26, 1, e); // one entry: DateTimeOriginal
-        tiff.setUint16(28, 0x9003, e);
-        tiff.setUint32(36, 42, e);
-        final b = tiff.buffer.asUint8List()..setRange(42, 61, ascii.encode('2023:02:24 08:34:05'));
-        final file = [0xff, 0xd8, 0xff, 0xe1, 0, 70, ...ascii.encode('Exif'), 0, 0, ...b];
-        expect(photoTaken('holiday.jpg', file), DateTime(2023, 2, 24, 8, 34, 5));
-        expect(photoTaken('holiday.jpg', file.sublist(0, 30)), isNull, reason: 'cut short');
-      });
-    }
   });
 
   group('the server', () {

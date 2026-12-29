@@ -89,24 +89,6 @@ const Duration photosAfter = Duration(minutes: 30);
 bool photoInSession(int takenMs, Trip t) =>
     takenMs >= t.stats.startMs - photosBefore.inMilliseconds && takenMs <= t.stats.endMs + photosAfter.inMilliseconds;
 
-/// Taken on the session's date, where it happened (or in the session, if that
-/// ran past midnight).
-bool photoOnDay(int takenMs, Trip t) {
-  final day = dayOf(t.stats.at(takenMs));
-  return photoInSession(takenMs, t) || day >= dayOf(t.stats.start) && day <= dayOf(t.stats.end);
-}
-
-/// The session a photo goes with: the one it was taken in, else the nearest in
-/// time on the same date. Null if none was that day.
-Trip? sessionFor(int takenMs, Iterable<Trip> trips) {
-  int off(Trip t) => math.max(0, math.max(t.stats.startMs - takenMs, takenMs - t.stats.endMs));
-  Trip? best;
-  for (final t in trips) {
-    if (photoOnDay(takenMs, t) && (best == null || off(t) < off(best))) best = t;
-  }
-  return best;
-}
-
 /// The page's data (assets/review/index.html, "the data"), or null when the
 /// opened session has no track to show:
 ///
@@ -138,11 +120,12 @@ Map<String, Object?>? reviewData({
   final (two, left) = reviewAnglers(names, fish);
   final year = open.trip.stats.start.year;
   final homeAt = home != null && home.set ? (home.lat, home.lon) : null;
-  final sorted = [...photos]..sort((a, b) => a.takenMs.compareTo(b.takenMs));
-  final trips = [for (final d in sessions) d.trip];
+  final unplaced = [...photos]..sort((a, b) => a.takenMs.compareTo(b.takenMs));
   final out = <Map<String, Object?>>[];
   for (final d in sessions) {
-    out.add(_session(d, two, [for (final p in sorted) if (identical(sessionFor(p.takenMs, trips), d.trip)) p]));
+    final mine = [for (final p in unplaced) if (photoInSession(p.takenMs, d.trip)) p];
+    unplaced.removeWhere(mine.contains);
+    out.add(_session(d, two, mine));
   }
   return {
     'anglers': two,
@@ -206,59 +189,15 @@ String reviewPage(String asset, {required String ground, required List<int> font
     // '<' can't end the script early, whatever an angler is called
     .replaceFirst('@@DATA@@', jsonEncode(data).replaceAll('<', r'\u003c'));
 
-/// When a photo file was taken: from a camera's file name (20230224_065417.jpg),
-/// else the date the camera wrote inside it (EXIF). Both are the clock where it
-/// was taken, so they're read as the time at [place], where the session was.
-/// A Pixel's names (PXL_...) are in UTC.
-/// Null if neither says. The photo's own location is never used.
-DateTime? photoTaken(String name, List<int> bytes, {(double, double)? place}) =>
-    _date(RegExp(r'(?:^|\D)(20\d\d)(\d\d)(\d\d)[_-](\d\d)(\d\d)(\d\d)').firstMatch(name), place, utc: name.startsWith('PXL_')) ??
-    _exifTaken(bytes, place);
-
-DateTime? _date(RegExpMatch? m, (double, double)? place, {bool utc = false}) {
+/// When a photo was taken, from a camera's file name (20230224_065417.jpg), which
+/// is the clock where it was taken, so it's read as the time at [place], where the
+/// session was. A Pixel's names (PXL_...) are in UTC. Null if the name doesn't say.
+DateTime? photoTaken(String name, {(double, double)? place}) {
+  final m = RegExp(r'(?:^|\D)(20\d\d)(\d\d)(\d\d)[_-](\d\d)(\d\d)(\d\d)').firstMatch(name);
   if (m == null) return null;
   final v = [for (var i = 1; i <= 6; i++) int.parse(m.group(i)!)];
-  final d = utc
+  final d = name.startsWith('PXL_')
       ? DateTime.utc(v[0], v[1], v[2], v[3], v[4], v[5])
       : fromPlaceClock(place?.$1, place?.$2, v[0], v[1], v[2], v[3], v[4], v[5]);
   return d.month == v[1] && d.day == v[2] && v[3] < 24 && v[4] < 60 && v[5] < 60 ? d : null;
-}
-
-/// DateTimeOriginal (tag 0x9003) from a JPEG's EXIF block.
-DateTime? _exifTaken(List<int> b, (double, double)? place) {
-  const mark = [0x45, 0x78, 0x69, 0x66, 0, 0]; // "Exif", then the TIFF header
-  final end = b.length < 1 << 17 ? b.length : 1 << 17;
-  var o = -1;
-  for (var i = 0; i + 14 < end && o < 0; i++) {
-    if (Iterable<int>.generate(6).every((k) => b[i + k] == mark[k])) o = i + 6;
-  }
-  if (o < 0) return null;
-  final little = b[o] == 0x49;
-  int read(int at, int n) {
-    if (at < 0 || at + n > b.length) throw const FormatException();
-    var v = 0;
-    for (var k = 0; k < n; k++) {
-      v = (v << 8) | b[at + (little ? n - 1 - k : k)];
-    }
-    return v;
-  }
-
-  int? entry(int ifd, int tag) {
-    final n = read(o + ifd, 2);
-    for (var k = 0; k < n; k++) {
-      final e = o + ifd + 2 + k * 12;
-      if (read(e, 2) == tag) return read(e + 8, 4);
-    }
-    return null;
-  }
-
-  try {
-    final sub = entry(read(o + 4, 4), 0x8769);
-    final at = sub == null ? null : entry(sub, 0x9003);
-    if (at == null || o + at + 19 > b.length) return null;
-    final text = String.fromCharCodes(b.sublist(o + at, o + at + 19));
-    return _date(RegExp(r'^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)$').firstMatch(text), place);
-  } on FormatException {
-    return null;
-  }
 }

@@ -228,11 +228,11 @@ Settings > Batteries shows each set of batteries the logger has run on, the curr
 
 ### Photos
 
-Photos need `READ_MEDIA_IMAGES`, or the user-selected subset on Android 14+. The trip screen explains why before it asks. With only some photos allowed it points to Settings for the rest, because Android's picker for that shows every photo and can't be narrowed to a date. Photos stay on the phone, and only their timestamps and file names are read.
+Photos need `READ_MEDIA_IMAGES`, or the user-selected subset on Android 14+. The trip screen explains why before it asks. With only some photos allowed it points to Settings for the rest, because Android's picker for that shows every photo and can't be narrowed to a date. Photos stay on the phone, and only their times, file names and places are read. `ACCESS_MEDIA_LOCATION` is for the places; Android gives it without asking once all photos are allowed.
 
 Photos are looked up by when they were taken (`session_photos.dart`), not when the file reached the phone, which is what `photo_manager`'s own date filter goes by. That one misses photos carried over from an older phone. Android also leaves the date taken empty when a photo has no time zone, so a camera's dated file name counts too, read as the time where the session was.
 
-The app picks photos taken from 5 min before the trip to 30 min after it. Each photo goes to the catch made up to 20 min before it, or up to 3 min after it to allow for clock skew. Time before a catch counts double, so a photo goes to the catch it follows. Photos that don't match a catch are counted as "other photos from this trip".
+The app picks photos taken from 5 min before the trip to 30 min after it. It also takes ones from another time on the same date if they were taken within 300 m of the track (`photoMoment`). Each photo goes to the catch made up to 20 min before it, or up to 3 min after it to allow for clock skew. Time before a catch counts double, so a photo goes to the catch it follows. Photos that don't match a catch are counted as "other photos from this trip".
 
 ### Conditions
 
