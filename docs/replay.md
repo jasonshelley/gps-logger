@@ -53,3 +53,11 @@ The long link is about 3,600 characters, which looks like gibberish in a message
 ## Hosting
 
 GitHub Pages serves the repo, and links go to `https://jasonshelley.github.io/gps-logger/web/replay/`. Jason turned Pages on on 2026-12-11, from a branch at `/` (root). `.nojekyll` makes Pages serve files as they are. Pages was first set to this PR's branch, and should move to `main` once the work merges. Links stay the same, because the page reads everything from the link. githack was tried first, but it now puts a warning page in front, and tapping through that lost the replay. `--dart-define=REPLAY_PAGE_URL=...` points a build at another copy.
+
+## Satellite map
+
+The page and its videos are ready to draw MapTiler's satellite pictures (`satellite-v2`, 512 px tiles), the same
+tiles as the TV review and the app, in place of the cartoon map. `MT_KEY` in `web/replay/index.html` is empty in the
+code, so the cartoon map shows. The key is never committed: it is meant to be filled in when the site is published.
+With a key, the map credit "© MapTiler © OpenStreetMap contributors" and the MapTiler logo show on the page and are
+drawn into every video, as MapTiler's free plan asks. Raster fades are off, so a zoom never shows tiles fading in.
