@@ -369,7 +369,8 @@ void loop() {
   checkLowBattery(now);
   ota::selfTest(now);
 
-  statusled::poll(now);
+  static statusled::PhoneState s_phoneLight;
+  statusled::poll(now, s_phoneLight.update(phone, bletx::status().sending || updating, now));
   updateScreen(now);
   if (!screenBlack()) lvglTask();
   delay(bletx::status().sending || updating ? 1 : LOOP_IDLE_MS);

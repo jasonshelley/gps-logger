@@ -13,7 +13,8 @@
 //   two     the edge of home: past the circle but no trip yet, or just back in it
 //   three   on a trip
 //
-// A group of pulses starts every LED_GROUP_MS. The screen's border and trip strip use the same colours (ui.cpp).
+// A group of pulses starts every LED_GROUP_MS. While a phone is connected it's blue
+// instead: steady, or blinking twice a second while something is transferred. The screen's border and trip strip use the same colours (ui.cpp).
 //
 // The LED holds its last colour for as long as it has power, even while the chip
 // is in deep sleep or restarting, so off() has to run before switching off.
@@ -34,6 +35,32 @@ struct Pulse {
   Colour colour;
   uint8_t count;      // pulses in a group
 };
+
+enum class Phone : uint8_t { None, Connected, Transferring };
+
+// Transferring goes on for a moment after each piece sent, so the light doesn't flicker
+// between pieces and even a tiny sync can be seen.
+class PhoneState {
+ public:
+  Phone update(bool connected, bool busy, uint32_t nowMs) {
+    if (busy) {
+      busyAt_ = nowMs;
+      wasBusy_ = true;
+    }
+    if (!connected || (int32_t)(nowMs - busyAt_) >= LED_TRANSFER_HOLD_MS) wasBusy_ = false;
+    return !connected ? Phone::None : wasBusy_ ? Phone::Transferring : Phone::Connected;
+  }
+
+ private:
+  uint32_t busyAt_ = 0;
+  bool wasBusy_ = false;
+};
+
+// The blue light's level, 'nowMs' on any clock.
+inline uint8_t phoneLevel(Phone phone, uint32_t nowMs) {
+  if (phone == Phone::Transferring) return nowMs % LED_BLINK_MS < LED_BLINK_MS / 2 ? LED_LEVEL : 0;
+  return phone == Phone::Connected ? LED_LEVEL : 0;
+}
 
 inline Gps gpsFor(bool gpsComms, bool cardOk, bool position, bool good) {
   if (!gpsComms || !cardOk) return Gps::Fault;
@@ -68,7 +95,7 @@ inline uint8_t groupLevel(uint32_t ms, uint8_t count) {
 // a check that it works and that the colours are the right way round.
 void begin();
 // Call every loop.
-void poll(uint32_t nowMs);
+void poll(uint32_t nowMs, Phone phone);
 // Dark, for good: before deep sleep or a restart.
 void off();
 

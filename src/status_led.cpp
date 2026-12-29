@@ -12,6 +12,7 @@ namespace statusled {
 static bool s_held = false;       // the console has the LED
 static bool s_stopped = false;    // off() was called
 static bool s_pulsing = false;
+static bool s_blue = false;       // showing the phone, not the GPS
 static Colour s_colour = Colour::Off;
 static uint8_t s_count = 1;       // pulses in the group being shown
 static uint8_t s_level = 0;       // what the LED is showing of it
@@ -41,7 +42,7 @@ void begin() {
   s_checkAt = 0;
 }
 
-void poll(uint32_t nowMs) {
+void poll(uint32_t nowMs, Phone phone) {
   if (s_held || s_stopped) return;
 
   if (s_checkStep < kCheckSteps) {
@@ -54,6 +55,21 @@ void poll(uint32_t nowMs) {
     }
     show(Colour::Off, 0);
     s_startedAt = nowMs;  // a full gap before the first pulse
+    return;
+  }
+
+  if (phone != Phone::None) {
+    uint8_t level = phoneLevel(phone, nowMs);
+    if (!s_blue || level != s_level) show(Colour::Blue, level);
+    s_blue = true;
+    s_level = level;
+    return;
+  }
+  if (s_blue) {  // the phone has gone: dark, and a full gap before the next pulse
+    s_blue = s_pulsing = false;
+    s_level = 0;
+    s_startedAt = nowMs;
+    show(Colour::Off, 0);
     return;
   }
 
@@ -89,7 +105,7 @@ void hold(Colour c, uint8_t level) {
 
 void resume() {
   s_held = false;
-  s_pulsing = false;
+  s_pulsing = s_blue = false;
   s_level = 0;
   s_checkStep = kCheckSteps;
   s_startedAt = millis();
