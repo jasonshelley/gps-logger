@@ -174,6 +174,8 @@ jobs:
           CATCHLOG_STORE_PASSWORD: ${{ secrets.CATCHLOG_STORE_PASSWORD }}
           CATCHLOG_KEY_ALIAS: ${{ secrets.CATCHLOG_KEY_ALIAS }}
           CATCHLOG_KEY_PASSWORD: ${{ secrets.CATCHLOG_KEY_PASSWORD }}
+          # For the sharp satellite view (docs/app.md). Without it the view is coarser.
+          MAPTILER_KEY: ${{ secrets.MAPTILER_KEY }}
         run: |
           # Empty secrets fall back to the Android debug-key defaults.
           [ -n "$CATCHLOG_STORE_PASSWORD" ] || unset CATCHLOG_STORE_PASSWORD
@@ -182,6 +184,7 @@ jobs:
           # arm64 only: nearly every Android phone is 64-bit ARM, and it makes
           # the APK about 52 MB instead of 88 MB to download on the boat.
           flutter build apk --release --target-platform android-arm64 \
+            --dart-define=MAPTILER_KEY="$MAPTILER_KEY" \
             --build-name="${{ steps.version.outputs.name }}" \
             --build-number="${{ steps.version.outputs.number }}"
           mkdir -p ../out

@@ -22,6 +22,7 @@ import 'cabin.dart';
 import 'score_card.dart';
 import 'trip_scoreboard.dart';
 import 'theme.dart';
+import 'photos_ahead.dart';
 import 'trip_extras.dart';
 import 'trip_map.dart';
 import 'tv_review_screen.dart';
@@ -70,7 +71,9 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   // it was taken, with the replay held.
   static const _photoHold = Duration(milliseconds: 3200);
   int _nextPhoto = 0;
-  AssetEntity? _photo;
+  (AssetEntity, ImageProvider)? _photo;
+  PhotosAhead? _ahead;
+  bool _satellite = false;
   Duration? _photoUntil;
   List<(int, AssetEntity)> _replayPhotos = const [];
   static List<(int, AssetEntity)> _photosDuring(TripData d, TripPhotos ph) {
@@ -105,6 +108,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       final services = AppScope.of(context);
       final d = await services.repo.tripData(widget.tripId);
       _hasHome = (await services.repo.home())?.set ?? false;
+      _satellite = await services.repo.satelliteMap();
       if (!mounted) return;
       setState(() {
         _data = d;
@@ -134,11 +138,33 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
         setState(() {
           _photos = ph;
           _replayPhotos = _photosDuring(d, ph);
+          _nextPhoto = _photoAfter(_replayT ?? d.trip.stats.startMs - 1);
+          _ahead = PhotosAhead(_replayPhotos.length, _readPhoto)..prepare(_nextPhoto);
         });
       }
     } catch (_) {
       if (mounted) setState(() => _photos = const TripPhotos(PhotoAccess.denied, {}, []));
     }
+  }
+
+  int _photoAfter(int t) {
+    final i = _replayPhotos.indexWhere((x) => x.$1 > t);
+    return i < 0 ? _replayPhotos.length : i;
+  }
+
+  Future<ImageProvider?> _readPhoto(int i) async {
+    final b = await _replayPhotos[i].$2.thumbnailDataWithSize(const ThumbnailSize(1080, 1080));
+    if (b == null || !mounted) return null;
+    final image = MemoryImage(b);
+    var ok = true;
+    await precacheImage(image, context, onError: (_, _) => ok = false);
+    return ok ? image : null;
+  }
+
+  Future<void> _toggleSatellite() async {
+    HapticFeedback.selectionClick();
+    setState(() => _satellite = !_satellite);
+    await AppScope.of(context).repo.setSatelliteMap(_satellite);
   }
 
   Future<void> _loadConditions({bool refresh = false}) async {
@@ -206,9 +232,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     _replayT = t;
     _nextCatch = d.catches.indexWhere((c) => (c.event.t ?? 0) > t);
     if (_nextCatch < 0) _nextCatch = d.catches.length;
-    final ph = _replayPhotos;
-    _nextPhoto = ph.indexWhere((x) => x.$1 > t);
-    if (_nextPhoto < 0) _nextPhoto = ph.length;
+    _nextPhoto = _photoAfter(t);
+    _ahead?.prepare(_nextPhoto);
     _photo = null;
     _photoUntil = null;
     _mapKey.currentState?.setReplayTime(t, speed: _speeds[_speedIndex], playing: playing);
@@ -222,6 +247,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     // a photo on screen holds the replay
     if (_photoUntil != null) {
       if (elapsed < _photoUntil!) return;
+      // photos taken within moments of each other follow straight on
+      if (_showPhoto((_replayT ?? s.startMs) + 1000 * _speeds[_speedIndex], elapsed)) return;
       setState(() {
         _photo = null;
         _photoUntil = null;
@@ -245,14 +272,24 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       final c = d.catches[_nextCatch++];
       if (c.event.t != null) _showMoment(c);
     }
-    final ph = _replayPhotos;
-    if (_nextPhoto < ph.length && ph[_nextPhoto].$1 <= t) {
-      t = ph[_nextPhoto].$1;
-      setState(() => _photo = ph[_nextPhoto++].$2);
-      _photoUntil = elapsed + _photoHold;
-    }
+    _showPhoto(t, elapsed);
     _replayT = t;
     map?.setReplayTime(t, speed: speed, playing: _playing);
+  }
+
+  /// Shows the next photo if it was taken by [t]. One that isn't loaded yet
+  /// comes up when it is, and the boat goes on meanwhile.
+  bool _showPhoto(int t, Duration elapsed) {
+    final ph = _replayPhotos, ahead = _ahead;
+    while (ahead != null && _nextPhoto < ph.length && ph[_nextPhoto].$1 <= t && ahead.settled(_nextPhoto)) {
+      final image = ahead.image(_nextPhoto), asset = ph[_nextPhoto++].$2;
+      ahead.prepare(_nextPhoto);
+      if (image == null) continue; // it can't be read
+      setState(() => _photo = (asset, image));
+      _photoUntil = elapsed + _photoHold;
+      return true;
+    }
+    return false;
   }
 
   void _showMoment(StoredCatch c) {
@@ -413,13 +450,13 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final top = MediaQuery.paddingOf(context).top;
     final game = tripGameOf(d, fromHome: _hasHome);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      // Dark status bar icons: the map under them is light in both themes.
-      value: SystemUiOverlayStyle.dark,
+      // Dark status bar icons on the drawn map, which is light in both themes.
+      value: _satellite ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Scaffold(
         body: Stack(
           children: [
             Positioned.fill(
-              child: TripMap(key: _mapKey, data: d, bottomPadding: h * _sheetInitial, onCatchTap: _focusCatch),
+              child: TripMap(key: _mapKey, data: d, bottomPadding: h * _sheetInitial, onCatchTap: _focusCatch, satellite: _satellite),
             ),
             // Floating top bar.
             Positioned(
@@ -450,10 +487,19 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                 ],
               ),
             ),
+            Positioned(
+              top: top + 68,
+              left: 12,
+              child: _RoundButton(
+                icon: _satellite ? Icons.map_outlined : Icons.satellite_alt_rounded,
+                tooltip: _satellite ? 'Map view' : 'Satellite view',
+                onTap: _toggleSatellite,
+              ),
+            ),
             // Catch moment banner during the replay.
             Positioned(
               top: top + 68,
-              left: 16,
+              left: 68,
               right: 16,
               child: Center(
                 child: AnimatedSwitcher(
@@ -478,7 +524,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                   duration: const Duration(milliseconds: 250),
                   child: _photo == null
                       ? const SizedBox.shrink()
-                      : ReplayPhoto(key: ValueKey(_photo!.id), asset: _photo!, bottom: _sheetInitial * 0.75),
+                      : ReplayPhoto(
+                          key: ValueKey(_photo!.$1.id), asset: _photo!.$1, image: _photo!.$2, bottom: _sheetInitial * 0.75),
                 ),
               ),
             ),

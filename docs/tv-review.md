@@ -40,23 +40,32 @@ It plays through by itself. Arrows move between screens and levels, OK pauses th
 
 **Drifts** are the slow stretches between motoring, and only on the water. Jason, 2026-12-26: "They are the slow moving sections between motoring, and must be on the water. At the start and end at the waters edge it is not a drift but docking and undocking." Slow is under 5 km/h for three minutes or more: at Bemm the boat drifts at 1 to 2 km/h and motors at 8 or more, with little between. Only what lies between the first and the last run on the water can be a drift, so launching, docking and the drive to the ramp never are. The built-in shapes say what's water. Elsewhere it goes by the place: slow stretches where the session starts and ends are the ramp. A fish caught outside a drift still counts in the score, but for no drift. The phone replay page has the same rule, and works it out without the shoreline ([replay.md](replay.md#drifts)).
 
+**Moving to a better spot** with the motor slow isn't drifting either. Jason, 2026-12-29: "the drift calculation is nearly there but doesn't account for small adjustments in position where we motor slowly." 5 km/h doesn't catch those: at Bemm they peak at 4 to 10 km/h for 10 to 80 s. So each slow stretch is measured against its own middle speed (`withoutMoves`, `_withoutMoves` in `drifts.dart`). A burst over twice that, and over 2.5 km/h, that goes 15 m or more ends the drift, and the next starts after it. The slowing down and speeding up at the ends come off too. A move with a fish in it stays in the drift, and a part under 3 minutes with no fish counts as motoring. The five Bemm sessions went from 47 drifts to 57. The rule is the same in the app, this page and the phone replay, and gives nearly the same drifts from a point a second, one every six seconds, or a thinned replay link.
+
 **Which drift paid** compares the drifts. Each is on the map, over the dots of the motoring, with an arrow for the way the boat went, beside a list with its time, speed over the ground, direction, and each angler's fish and fish an hour. The best one is picked out in gold: two fish or more, and the most fish for its time with half an hour added (`paid`), so one lucky fish on a short drift doesn't win. The anglers' fish are never added together on screen (Matt's veto). A drift that rounds to five minutes gets no rate. All of it comes from the synced track and presses. Nothing is asked of the logger on the water.
 
 **A trip** is the sessions away from home (over 100 km from it) within 100 km of each other and no more than 3 days apart, up to two weeks either side. At home, a trip is a day.
 
 ## Getting it on the TV
 
-- **Chromecast:** **Cast to the TV** opens Google Home, where **Cast my screen** mirrors the phone. Samsung's own Smart View leaves Chromecasts out. The phone is then the remote.
+- **Chromecast:** **Cast to the TV** finds the Chromecasts on the Wi-Fi, opens the review on the one there is (or the one picked), and turns the phone into the remote: arrows, OK, sound and Stop. Jason, 2026-12-29, on the old button: "It just goes to my Google home app." Mirroring the phone through Google Home is still offered when this fails.
 - **No Chromecast:** **Show the address** gives an address to type into the web browser of a TV or laptop on the same Wi-Fi. The phone serves the page itself, so its screen has to stay open.
 
-`ReviewServer` (`app/lib/core/review_server.dart`) serves the page and photos to the app's own web view at `127.0.0.1`, and to other devices only while the address is showing. The address ends in a four-digit code, and 30 wrong codes stop the sharing. Nothing goes to the internet. It's plain http inside the Wi-Fi, so anyone on it who has the address can watch.
+`ReviewServer` (`app/lib/core/review_server.dart`) serves the page and photos to the app's own web view at `127.0.0.1`, and to other devices only while the address is showing or it's casting. The address ends in a four-digit code, and 30 wrong codes stop the sharing. Nothing goes to the internet. It's plain http inside the Wi-Fi, so anyone on it who has the address can watch.
+
+How casting works:
+
+- `TvFinder.kt` finds `_googlecast._tcp` services that have a screen. `CastClient` (`app/lib/core/cast_client.dart`) speaks the Cast protocol to one over TLS on port 8009. There's no Google Cast SDK.
+- A Chromecast only runs apps registered with Google. Our own would need a paid registration and a page hosted on https. So it starts [DashCast](https://github.com/madmod/dashcast) (app `84912283`), a public one that opens any address, with `force` so that it goes to the page itself. Without it, the page would sit in a frame on an https page, where plain http isn't allowed. If DashCast ever goes away, this stops working and mirroring is what's left.
+- The TV loads `/<code>/?tv` from the phone over the Wi-Fi. That page asks `/<code>/keys` for the buttons pressed on the phone, and each answer waits up to 20 s for one. The first ask also tells the app that the review is running. If it doesn't come within 25 s, the app says so and offers mirroring.
+- Written from the protocol and tested against a stand-in Chromecast (`test/cast_test.dart`). Not yet tried on a real one, nor is it known how smoothly a Chromecast draws the review.
 
 ## How it's built
 
 - `app/assets/review/index.html` is the whole page. `reviewPage` (`app/lib/data/tv_review.dart`) fills in its three marks: the font, the built-in maps and the data. `reviewData` says what the data is.
 - `app/assets/review/rocks.js` is the one-spot drive: it finds the shoreline and plays the session. `rocks_scene.js` draws it with three.js (`three.module.min.js`, r170, MIT licence, unchanged from npm), and `rocks_sky.js` works out where the sun and moon are, with no network. The page loads them with `import()` only when it needs them, and `ReviewServer.scripts` lists what the phone serves.
 - `app/assets/review/ground.json` is the built-in map: Sydenham Inlet, the coast from the South Australian border to the mid north coast of NSW, and place names. It works offline. `tools/make_review_ground.py` makes it from Overture Maps (OpenStreetMap data, credited on screen). Anywhere else the page uses MapLibre and OpenFreeMap's tiles, which need the internet.
-- `app/lib/ui/tv_review_screen.dart` has the setup screen and the full-screen player. `ReviewChannel.kt` opens Google Home and keeps the screen on.
+- `app/lib/ui/tv_review_screen.dart` has the setup screen and the full-screen player. `cast_panel.dart` is the casting. `ReviewChannel.kt` opens Google Home and keeps the screen on.
 
 ## Keeping it smooth
 

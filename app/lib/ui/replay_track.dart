@@ -25,6 +25,9 @@ const kTrackOutline = Color(0xFF0F172A);
 /// The part of the track still to come.
 const kTrackAhead = Color(0xFF64748B);
 const double kTrackAheadOpacity = 0.45;
+// Slate can't be seen on dark water.
+const kTrackAheadSatellite = Color(0xFFE2E8F0);
+const double kTrackAheadSatelliteOpacity = 0.6;
 
 /// The gap in metres that is [kDotGap] px at zoom [kDotZoom].
 double dotStepM(double lat) => kDotGap * 40075016 * math.cos(lat * math.pi / 180) / 512 / (1 << kDotZoom);
@@ -118,10 +121,11 @@ double dotLevelAt(double zoom) => math.max(0, kDotZoom - zoom.floor()).toDouble(
 /// changes while the boat moves, and the dots and lines keep their size while a
 /// picture of the map grows under them.
 class ReplayTrackPainter extends CustomPainter {
-  ReplayTrackPainter({required this.track, required this.time, required this.looks, required Listenable repaint})
+  ReplayTrackPainter({required this.track, required this.time, required this.looks, this.satellite = false, required Listenable repaint})
       : super(repaint: repaint);
 
   final ReplayTrack track;
+  final bool satellite;
   final ValueGetter<int> time;
   final ValueGetter<List<TrackLook>> looks;
 
@@ -209,11 +213,13 @@ class ReplayTrackPainter extends CustomPainter {
       ..strokeWidth = width
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    final slate = kTrackAhead.withValues(alpha: kTrackAheadOpacity);
+    final aheadColor = satellite ? kTrackAheadSatellite : kTrackAhead;
+    final aheadOpacity = satellite ? kTrackAheadSatelliteOpacity : kTrackAheadOpacity;
+    final slate = aheadColor.withValues(alpha: aheadOpacity);
     canvas.drawPath(ahead, stroke(slate, 3));
     canvas.drawPoints(ui.PointMode.points, aheadDots, stroke(slate, kDotPx));
     canvas.drawPoints(ui.PointMode.points, faintDots,
-        stroke(kTrackAhead.withValues(alpha: kTrackAheadOpacity * (lowest - dotLevel)), kDotPx));
+        stroke(aheadColor.withValues(alpha: aheadOpacity * (lowest - dotLevel)), kDotPx));
     canvas.drawPath(edge, stroke(kTrackOutline.withValues(alpha: 0.85), 7.5));
     colours.forEach((c, p) => canvas.drawPath(p, stroke(_speedColors[c], 4.5)));
     canvas.drawPoints(ui.PointMode.points, edgeDots, stroke(kTrackOutline, kDotPx + 2 * kDotEdge));
@@ -246,5 +252,5 @@ class ReplayTrackPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(ReplayTrackPainter old) => old.track != track;
+  bool shouldRepaint(ReplayTrackPainter old) => old.track != track || old.satellite != satellite;
 }

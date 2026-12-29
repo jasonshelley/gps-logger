@@ -185,6 +185,23 @@ const DRIFT_KMH=5,MIN_DRIFT_S=180,GAP_S=300,BURST_M=60,RUN_M=100,SAME_PLACE_M=20
 const onWater=(()=>{let g,w;return p=>{const L=WORLD.ground;if(!L)return null;if(!g){g=document.createElement('canvas').getContext('2d');w=new Path2D(L.water)}return g.isPointInPath(w,p.x,p.y)}})();
 // stretches of points with the same mark, as [first, last]
 const stretches=(P,m)=>{const l=[];for(let k=0;k<P.length;k++)if(P[k].m===m){let j=k;while(j+1<P.length&&P[j+1].m===m)j++;l.push([k,j]);k=j}return l};
+// The parts of a slow stretch that are drifting. A slow motor to adjust position stands out against the drift's own
+// speed: it ends the drift, and the next starts after it. The slowing down and speeding up at the ends come off too. A
+// move with a fish in it stays, and a part under 3 minutes with no fish is motoring. The same rule as drifts.dart.
+// dist(a,b) is metres between points, sec(k) the seconds of point k, fish([a,b]) whether one was caught in there.
+const MOVE={kmh:2.5,times:2,endKmh:2,endTimes:1.5,m:15,winS:6};
+function withoutMoves(P,[a,b],dist,sec,fish){const v=[],out=[];
+ for(let k=a;k<=b;k++){let i=k,j=k;while(i>a&&sec(k)-sec(i)<MOVE.winS)i--;while(j<b&&sec(j)-sec(k)<MOVE.winS)j++;v.push(j>i?dist(P[i],P[j])/(sec(j)-sec(i))*3.6:0)}
+ // the middle speed by time, as a thinned track has fewer points where the boat goes slowly
+ const w=v.map((_,n)=>sec(Math.min(b,a+n+1))-sec(Math.max(a,a+n-1))),order=v.map((_,n)=>n).sort((x,y)=>v[x]-v[y]);
+ let left=w.reduce((x,y)=>x+y,0)/2,own=0;for(const n of order){own=v[n];if((left-=w[n])<=0)break}
+ const from=Math.max(MOVE.kmh,MOVE.times*own),until=Math.max(MOVE.endKmh,MOVE.endTimes*own);let start=a;
+ for(let i=a;i<=b;i++){if(v[i-a]<=until)continue;let j=i,top=v[i-a];while(j<b&&v[j+1-a]>until){j++;top=Math.max(top,v[j-a])}
+  if(top>from&&(i===a||j===b||dist(P[i],P[j])>=MOVE.m)&&!fish([i,j])){if(i>start)out.push([start,i]);start=j}i=j}
+ if(b>start)out.push([start,b]);
+ const l=out.filter(q=>sec(q[1])-sec(q[0])>=MIN_DRIFT_S||fish(q));return l.length?l:[[a,b]]}
+// as many drifts as a list has room for, in order: the ones with fish first, then the longest
+const fits=(ds,n)=>ds.length<=n?ds:[...ds].sort((a,b)=>(b.sc[0]+b.sc[1]>0)-(a.sc[0]+a.sc[1]>0)||(b.t1-b.t0)-(a.t1-a.t0)).slice(0,n).sort((a,b)=>a.n-b.n);
 const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const partOf=h=>h<4?'Night':h<11?'Morning':h<14?'Midday':h<17?'Afternoon':h<21?'Evening':'Night';// as the app names trips
 const unpack=s=>{const P=[];let t=0,la=0,lo=0;for(let i=0;i+2<s.pts.length;i+=3){t+=s.pts[i];la+=s.pts[i+1];lo+=s.pts[i+2];P.push({s:t,lat:la/1e5,lon:lo/1e5})}return P};
@@ -207,9 +224,11 @@ function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
  // Away from the built-in shapes the drive to the ramp can pass for a run on the water. So there, with no fish: a stretch
  // that stays put isn't a drift, nor is one next to where the session starts or ends slowly, nor are the first and last
  // if they're in the same place (launching and docking).
- if(!WORLD.ground){const fish=([a,b])=>T.some(t=>t>=P[a].s&&t<=P[b].s),near=(p,q)=>[p[0],p[1]].some(x=>[q[0],q[1]].some(y=>dist(P[x],P[y])<SAME_PLACE_M)),ends=stretches(P,'d').filter(q=>!slow.some(p=>p[0]===q[0]));
+ const fish=([a,b])=>T.some(t=>t>=P[a].s&&t<=P[b].s);
+ if(!WORLD.ground){const near=(p,q)=>[p[0],p[1]].some(x=>[q[0],q[1]].some(y=>dist(P[x],P[y])<SAME_PLACE_M)),ends=stretches(P,'d').filter(q=>!slow.some(p=>p[0]===q[0]));
   slow=slow.filter(p=>fish(p)||P.slice(p[0],p[1]+1).some(q=>dist(q,P[p[0]])>=30)&&!ends.some(q=>near(p,q)));
   const a=slow[0],b=slow[slow.length-1];if(slow.length>1&&near(a,b)&&!fish(a)&&!fish(b)&&dist(P[a[1]],P[b[0]])<SAME_PLACE_M)slow=slow.slice(1,-1)}
+ slow=slow.flatMap(s=>withoutMoves(P,s,dist,k=>P[k].s,fish));
  slow.forEach(([a,b])=>D.push({n:D.length,s:i,i0:a,i1:b,t0:P[a].t,t1:P[b].t,a:[P[a].x,P[a].y],b:[P[b].x,P[b].y],sc:[0,0]}));
  D.forEach(d=>{for(let k=d.i0+1;k<=d.i1;k++)P[k].on=1});
  // a fish counts for the drift it was caught on, or just before or after it. Caught anywhere else it still counts in the score.
@@ -640,7 +659,7 @@ function screens(){const s=S[cur];const which=d=>S[d.s].when+', drift '+(d.n+1),
  if(level===0){const r=sum([s]),q=race(s),b=box(r),K=s.rocks,ds=K?[]:some(s.D),dark=K&&K.ev?[0,1].map(w=>s.C.filter(c=>c.w===w&&c.t>K.ev.t).length):null;return[
   {hold:driveSecs(s)+6,pause:1,h:()=>q.h,m:()=>runStay(s,q)},
   {hold:10,horn:1,h:()=>duel(r,dark&&lateWin(s,dark)?A[top(s.sc)]+' wins it after '+K.ev.name.toLowerCase():headline(r,'it'),[`${clock(s.t0)} to ${clock(s.t1)}`,...(dark?[`After ${K.ev.name.toLowerCase()} ${dark[0]}–${dark[1]}`]:K?[]:[plural(s.D.length,'drift'),s.km.toFixed(1)+' km'])]),m:()=>{aim(b,AREA.hero);marks(r,{route:5,dots:1,dur:4})}},
-  ...(ds.length?[{hold:14,h:()=>paidHead(bestDrift(ds),d=>'Drift '+(d.n+1),ds)+paidList(ds.slice(0,14),bestDrift(ds),d=>'Drift '+(d.n+1)),m:()=>{aim(boxD(ds),AREA.paid);drifts(ds,{})}}]:[]),
+  ...(ds.length?[{hold:14,h:()=>paidHead(bestDrift(ds),d=>'Drift '+(d.n+1),ds)+paidList(fits(ds,14),bestDrift(ds),d=>'Drift '+(d.n+1)),m:()=>{aim(boxD(ds),AREA.paid);drifts(ds,{})}}]:[]),
   {hold:11,h:()=>head('Head to head')+tape(K?rowsS(r).filter(x=>!/drift/i.test(x[0])):rowsS(r)),m:()=>{aim(b,AREA.right);marks(r,{route:5,dots:1,dur:0})}}]}
  // the replay of everything comes first on the trip, or on the day when that's all there was
  const all=()=>{const w=whole(S),q=race(w);return{hold:driveSecs(w)+6,pause:1,h:()=>q.h,m:()=>runRace(w,q)}};
@@ -712,6 +731,8 @@ function key_(k){audio();const p=screens()[page];
 const BACK=['Escape','Backspace','GoBack','BrowserBack','XF86Back'];
 const KEYS=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter',' ','MediaPlayPause','MediaPlay','m','f',...BACK];
 addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(KEYS.includes(e.key)){if(BACK.includes(e.key)&&sel<0)return;e.preventDefault();key_(e.key)}});
+// On a Chromecast the phone is the remote: it holds the keys pressed there, and this asks for each as it comes.
+if(/[?&]tv\b/.test(location.search))(async()=>{let n=null;for(;;)try{const r=await fetch('keys'+(n===null?'':'?after='+n),{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();n=j.n;j.keys.forEach(k=>{if(KEYS.includes(k)&&!(BACK.includes(k)&&sel<0))key_(k)})}catch(e){await new Promise(f=>setTimeout(f,1500))}})();
 function full(){const d=document,e=d.documentElement;try{const p=d.fullscreenElement?d.exitFullscreen():(e.requestFullscreen||e.webkitRequestFullscreen).call(e);if(p&&p.catch)p.catch(()=>{})}catch(x){}}
 const touch=matchMedia('(pointer:coarse)').matches;
 let tx=null,moved=false;

@@ -793,6 +793,12 @@ class Repository {
 
   static const _updateBetaKey = 'update_beta';
   static const _updateCheckedKey = 'update_checked_ms';
+  static const _satelliteKey = 'map_satellite';
+
+  /// Whether the trip map shows satellite pictures instead of the drawn map.
+  Future<bool> satelliteMap() async => await _setting(_satelliteKey) == '1';
+
+  Future<void> setSatelliteMap(bool on) => _setSetting(db, _satelliteKey, on ? '1' : null);
 
   /// Whether app updates include beta (pull request) builds.
   Future<bool> updateBeta() async => await _setting(_updateBetaKey) == '1';

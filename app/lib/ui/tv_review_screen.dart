@@ -13,6 +13,7 @@ import '../core/review_server.dart';
 import '../data/repository.dart';
 import '../data/tv_review.dart';
 import '../main.dart';
+import 'cast_panel.dart';
 import 'format.dart';
 import 'theme.dart';
 import 'trip_extras.dart';
@@ -73,7 +74,6 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
 
   ReviewServer? _server;
   String? _address;
-  String? _castHelp;
   String _asset = '', _ground = '';
   Uint8List _font = Uint8List(0);
 
@@ -177,16 +177,6 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
     } catch (e) {
       _say("Couldn't start the review: $e");
     }
-  }
-
-  Future<void> _cast() async {
-    final how = await _channel.invokeMethod<String>('cast').catchError((_) => 'none');
-    if (!mounted) return;
-    setState(() => _castHelp = switch (how) {
-          'home' => 'In Google Home, open your Chromecast and tap Cast my screen. Then come back here and tap Start.',
-          'settings' => 'Pick your TV there, then come back here and tap Start.',
-          _ => 'Get the Google Home app, open your Chromecast in it and tap Cast my screen. Then tap Start here.',
-        });
   }
 
   Future<void> _share(bool on) async {
@@ -299,15 +289,14 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
         FilledButton.icon(
           onPressed: _play,
           icon: const Icon(Icons.play_arrow_rounded),
-          label: const Text('Start'),
+          label: const Text('Start on this phone'),
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
         ),
         const SizedBox(height: 16),
         _Panel(
           icon: Icons.cast_rounded,
           title: 'With a Chromecast',
-          text: _castHelp ?? "Cast this phone's screen first, then tap Start. The phone is the remote.",
-          child: OutlinedButton(onPressed: _cast, child: const Text('Cast to the TV')),
+          child: CastPanel(serve: _serve, sharing: () => _address != null),
         ),
         _Panel(
           icon: Icons.language_rounded,
@@ -351,10 +340,10 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
 }
 
 class _Panel extends StatelessWidget {
-  const _Panel({required this.icon, required this.title, required this.text, required this.child});
+  const _Panel({required this.icon, required this.title, this.text, required this.child});
   final IconData icon;
   final String title;
-  final String text;
+  final String? text;
   final Widget child;
 
   @override
@@ -372,8 +361,7 @@ class _Panel extends StatelessWidget {
               Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
             ]),
             const SizedBox(height: 8),
-            Text(text),
-            const SizedBox(height: 12),
+            if (text != null) ...[Text(text!), const SizedBox(height: 12)],
             child,
           ],
         ),

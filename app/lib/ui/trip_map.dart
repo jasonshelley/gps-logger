@@ -10,18 +10,14 @@ import '../core/log_csv.dart';
 import '../core/replay_camera.dart';
 import '../core/trips.dart';
 import '../data/repository.dart';
+import 'map_style.dart';
 import 'replay_track.dart';
 import 'theme.dart';
-
-/// OpenFreeMap's Liberty style: free vector tiles with no API key. Blue
-/// water, light land and shaded relief, readable in sunlight on a boat. It's
-/// used in dark mode too: the dark style's near-black water and land were
-/// hard to make out outdoors.
-const _mapStyle = 'https://tiles.openfreemap.org/styles/liberty';
 
 /// The style's water, for the odd moment when neither picture of the map
 /// reaches a corner of the screen.
 const _water = Color(0xFF9EBDFF);
+const _deep = Color(0xFF16323A); // and the satellite pictures'
 
 /// The trip map: speed-shaded route, start and end, catch pins per angler,
 /// and the boat marker and reveal filters the replay drives.
@@ -31,6 +27,7 @@ class TripMap extends StatefulWidget {
     required this.data,
     required this.bottomPadding,
     this.onCatchTap,
+    this.satellite = false,
   });
 
   final TripData data;
@@ -39,13 +36,17 @@ class TripMap extends StatefulWidget {
   final double bottomPadding;
   final void Function(StoredCatch c)? onCatchTap;
 
+  /// Pictures from above instead of the drawn map (Jason, 2026-12-29).
+  final bool satellite;
+
   @override
   State<TripMap> createState() => TripMapState();
 }
 
 class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   static final _outline = colorHex(kTrackOutline);
-  static final _aheadColor = colorHex(kTrackAhead);
+  String get _aheadColor => colorHex(widget.satellite ? kTrackAheadSatellite : kTrackAhead);
+  double get _aheadOpacity => widget.satellite ? kTrackAheadSatelliteOpacity : kTrackAheadOpacity;
 
   MapLibreMapController? _map;
   bool _styleReady = false;
@@ -105,6 +106,13 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     ['step', ['zoom'], kDotZoom, for (var z = 1; z <= kDotZoom; z++) ...[z, kDotZoom - z]],
   ];
   static List<Object> _and(List<Object> a, List<Object> b) => ['all', a, b];
+
+  @override
+  void didUpdateWidget(TripMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Both maps load the other style now. Nothing may touch the layers until it's in.
+    if (oldWidget.satellite != widget.satellite) _styleReady = false;
+  }
 
   @override
   void dispose() {
@@ -215,9 +223,9 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   // The track still to come. All of a layer's properties go in each time:
   // setLayerProperties puts the ones left out back to MapLibre's defaults,
   // which made these small dots large and grey (b240 to b256).
-  static LineLayerProperties _aheadLine(double opacity) => LineLayerProperties(
+  LineLayerProperties _aheadLine(double opacity) => LineLayerProperties(
       lineColor: _aheadColor, lineWidth: 3.0, lineOpacity: opacity, lineJoin: 'round', lineCap: 'round');
-  static CircleLayerProperties _aheadDots(double opacity) =>
+  CircleLayerProperties _aheadDots(double opacity) =>
       CircleLayerProperties(circleRadius: kDotPx / 2, circleColor: _aheadColor, circleOpacity: opacity);
 
   /// Every layer of the trip, which a playing replay draws itself instead.
@@ -341,6 +349,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         ),
         enableInteraction: false);
 
+    m.onFeatureTapped.clear(); // the style can load again
     m.onFeatureTapped.add((_, _, id, layerId, _) {
       if (layerId != 'catch-pin') return;
       final cid = int.tryParse(id);
@@ -358,14 +367,37 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
       await m.setLayersVisibility(_layers, false);
       return;
     }
-    fitRoute(animate: false);
+    if (!_fitted) fitRoute(animate: false);
+    _fitted = true; // another style keeps the camera where it is
     if (_want != _have) unawaited(_apply());
     // The second map for the replay, once this one has had time to load.
     if (!_two && widget.data.track.length > 1) {
       Future<void>.delayed(const Duration(milliseconds: 1500), () {
-        if (mounted) setState(() => _two = true);
+        if (!mounted) return;
+        setState(() => _two = true);
+        unawaited(_tour());
       });
     }
+  }
+
+  bool _fitted = false;
+  bool _touring = false;
+
+  /// Sends the second map, under the first, through the replay's views once,
+  /// so the phone has them before they're needed.
+  Future<void> _tour() async {
+    try {
+      await _twoReady.future.timeout(const Duration(seconds: 20));
+    } catch (_) {
+      return; // no signal
+    }
+    if (!mounted || _playing || _stage) return;
+    setState(() => _touring = true); // a map that isn't drawn may not load
+    for (final v in _viewsAt(_viewSpeed)) {
+      if (!mounted || _playing || _stage) break;
+      await _load(1, _fit(v));
+    }
+    if (mounted) setState(() => _touring = false);
   }
 
   // ---- Replay ----
@@ -430,7 +462,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   }
 
   List<ReplayView>? _views;
-  int _viewSpeed = 0;
+  int _viewSpeed = 60;
   List<ReplayView> _viewsAt(int speed) {
     if (_views == null || _viewSpeed != speed) {
       _views = replayViews(widget.data.track, _drifts, speed);
@@ -461,6 +493,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   final _idle = <Completer<void>?>[null, null];
   final _cams = <ReplayCamera?>[null, null]; // where each map is
   final _loads = <Future<void>?>[null, null]; // done once it has all it shows
+  final _loaded = [false, false];
   int _front = 0;
   bool _going = false; // on the way from the front map's view to the other's
   bool _dissolve = false; // the views are too far apart to slide between
@@ -473,6 +506,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   Future<void> _load(int i, ReplayCamera c) {
     if (_cams[i] == c && _loads[i] != null) return _loads[i]!;
     _cams[i] = c;
+    _loaded[i] = false;
     return _loads[i] = () async {
       try {
         await _maps[i]!.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(target: LatLng(c.lat, c.lon), zoom: c.zoom)));
@@ -481,6 +515,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         // with no signal, or already there, it may never say
         await idle.future.timeout(const Duration(milliseconds: 2500));
       } catch (_) {}
+      if (_cams[i] == c) _loaded[i] = true;
     }();
   }
 
@@ -532,7 +567,10 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     if (vs.isEmpty || _size.isEmpty) return;
     final i = _viewAt(vs, _want), c = _fit(vs[i]);
     if (!_cams[_front]!.sameAs(c, _size.height)) {
-      unawaited(_go(c, speed));
+      // The boat keeps going until the view is ready (2.5 s at most), then
+      // stands still for the zoom itself. Waiting for it here looked like lag.
+      unawaited(_load(1 - _front, c));
+      if (_loaded[1 - _front]) unawaited(_go(c, speed));
     } else if (i + 1 < vs.length) {
       // the next view, ahead of time
       unawaited(_load(1 - _front, _fit(vs[i + 1])));
@@ -712,8 +750,8 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         } else {
           final shown = ['<=', ['get', 't'], t];
           if (starting) {
-            await m.setLayerProperties('route-ghost', _aheadLine(kTrackAheadOpacity));
-            await m.setLayerProperties('dots-ghost', _aheadDots(kTrackAheadOpacity));
+            await m.setLayerProperties('route-ghost', _aheadLine(_aheadOpacity));
+            await m.setLayerProperties('dots-ghost', _aheadDots(_aheadOpacity));
           }
           await m.setLayerFilter('route-line', _and(_drift, shown));
           await m.setLayerFilter('route-casing', _and(_drift, shown));
@@ -742,7 +780,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
             animation: _zoom,
             child: i == 0 ? _liveMap() : _secondMap(),
             builder: (_, map) => Offstage(
-              offstage: i == 1 && !_stage,
+              offstage: i == 1 && !_stage && !_touring,
               child: Opacity(opacity: _opacity(i), child: Transform(transform: _place(i), child: map)),
             ),
           ),
@@ -751,7 +789,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            const ColoredBox(key: ValueKey('water'), color: _water),
+            ColoredBox(key: const ValueKey('water'), color: widget.satellite ? _deep : _water),
             // A playing replay has the camera, so the maps take no touches.
             IgnorePointer(
               key: const ValueKey('maps'),
@@ -765,11 +803,23 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
                   child: CustomPaint(
                     painter: ReplayTrackPainter(
                         track: _track,
+                        satellite: widget.satellite,
                         time: () => _time.value,
                         looks: _looks,
                         repaint: Listenable.merge([_time, _zoom])),
                     child: const SizedBox.expand(),
                   ),
+                ),
+              ),
+            if (widget.satellite)
+              Positioned(
+                key: const ValueKey('credit'),
+                left: 8,
+                right: 44,
+                bottom: widget.bottomPadding + 10,
+                child: const IgnorePointer(
+                  child: Text(satelliteCredit,
+                      style: TextStyle(color: Colors.white, fontSize: 9, shadows: [Shadow(blurRadius: 3)])),
                 ),
               ),
           ],
@@ -782,7 +832,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   Widget _secondMap() {
     final b = _bounds();
     return MapLibreMap(
-      styleString: _mapStyle,
+      styleString: mapStyle(satellite: widget.satellite),
       initialCameraPosition: CameraPosition(target: b == null ? const LatLng(0, 0) : _center(b), zoom: 12),
       onMapCreated: (c) => _maps[1] = c,
       onStyleLoadedCallback: () {
@@ -802,7 +852,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   Widget _liveMap() {
     final b = widget.data.trip.stats.bounds;
     return MapLibreMap(
-      styleString: _mapStyle,
+      styleString: mapStyle(satellite: widget.satellite),
       initialCameraPosition: CameraPosition(
         target: b == null ? const LatLng(-33.85, 151.25) : LatLng(b.centerLat, b.centerLon),
         zoom: 12,

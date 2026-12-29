@@ -597,10 +597,10 @@ void main() {
                 XFile.fromData(Uint8List(4), name: '20010101_000000.jpg', path: '20010101_000000.jpg'),
               ]),
           scale));
-      for (var i = 0; i < 20 && !tester.any(find.text('Start')); i++) {
+      for (var i = 0; i < 20 && !tester.any(find.text('Start on this phone')); i++) {
         await settle();
       }
-      expect(find.text('Start'), findsOneWidget);
+      expect(find.text('Start on this phone'), findsOneWidget);
       expect(find.textContaining('no photos'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'setup');
       final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;

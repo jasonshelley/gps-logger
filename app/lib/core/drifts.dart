@@ -11,7 +11,9 @@
 ///   sides is a drift, so the ramp at either end never counts;
 /// - a drift with no fish that never moved 30 m, or sits on top of the time at
 ///   the ramp, is dropped, and so are fishless first and last drifts in the
-///   same place as each other (waiting about before and after).
+///   same place as each other (waiting about before and after);
+/// - a short, slow motor to adjust position ends a drift, and the next starts
+///   after it ([_withoutMoves]).
 library;
 
 import 'dart:math' as math;
@@ -25,6 +27,12 @@ const _minDriftMs = 3 * 60 * 1000;
 const _burstM = 60.0;
 const _runM = 100.0;
 const _samePlaceM = 200.0;
+// A move to adjust position: this fast at least, and this many times the
+// drift's own speed; it goes on until down to the lower pair.
+const _moveKmh = 2.5, _moveTimes = 2.0;
+const _moveEndKmh = 2.0, _moveEndTimes = 1.5;
+const _moveM = 15.0;
+const _moveWindowMs = 6000; // each side
 
 /// A drift: track points [i0]..[i1], inclusive.
 class Drift {
@@ -113,7 +121,61 @@ List<Drift> findDrifts(List<TrackPoint> p, List<int> catchMs) {
     final s0 = slow.first, s1 = slow.last;
     if (!fish(s0) && !fish(s1) && d(s0.$2, s1.$1) < _samePlaceM) slow = slow.sublist(1, slow.length - 1);
   }
-  return [for (final (a, b) in slow) Drift(a, b, p[a].t, p[b].t)];
+  return [
+    for (final s in slow)
+      for (final (a, b) in _withoutMoves(p, s, fish)) Drift(a, b, p[a].t, p[b].t)
+  ];
+}
+
+/// The parts of a slow stretch [s] that are drifting (Jason, 2026-12-29: the
+/// drifts didn't "account for small adjustments in position where we motor
+/// slowly"). A move stands out against the drift's own speed, whatever the wind
+/// is doing: on the Bemm sessions the boat drifts at 0.5 to 1.8 km/h and moves
+/// at 4 to 10 km/h for up to about a minute. The slowing down and speeding up at
+/// the ends come off too. A move with a fish in it stays in the drift, and a
+/// part under 3 minutes with no fish is motoring.
+List<(int, int)> _withoutMoves(List<TrackPoint> p, (int, int) s, bool Function((int, int)) fish) {
+  final (a, b) = s;
+  final v = List<double>.generate(b - a + 1, (n) {
+    var i = a + n, j = i;
+    while (i > a && p[a + n].t - p[i].t < _moveWindowMs) {
+      i--;
+    }
+    while (j < b && p[j].t - p[a + n].t < _moveWindowMs) {
+      j++;
+    }
+    return j > i ? haversineM(p[i].lat, p[i].lon, p[j].lat, p[j].lon) / (p[j].t - p[i].t) * 3600 : 0;
+  });
+  // The middle speed by time, not by point: a replay link thinned to fit has
+  // fewer points where the boat goes slowly.
+  final order = [for (var n = 0; n < v.length; n++) n]..sort((x, y) => v[x].compareTo(v[y]));
+  int ms(int n) => p[math.min(b, a + n + 1)].t - p[math.max(a, a + n - 1)].t;
+  var left = [for (final n in order) ms(n)].fold(0, (x, y) => x + y) / 2, own = 0.0;
+  for (final n in order) {
+    own = v[n];
+    if ((left -= ms(n)) <= 0) break;
+  }
+  final from = math.max(_moveKmh, _moveTimes * own), until = math.max(_moveEndKmh, _moveEndTimes * own);
+  final parts = <(int, int)>[];
+  var start = a;
+  for (var i = a; i <= b; i++) {
+    if (v[i - a] <= until) continue;
+    var j = i, top = v[i - a];
+    while (j < b && v[j + 1 - a] > until) {
+      j++;
+      top = math.max(top, v[j - a]);
+    }
+    final atEnd = i == a || j == b;
+    final far = haversineM(p[i].lat, p[i].lon, p[j].lat, p[j].lon) >= _moveM;
+    if (top > from && (atEnd || far) && !fish((i, j))) {
+      if (i > start) parts.add((start, i));
+      start = j;
+    }
+    i = j;
+  }
+  if (b > start) parts.add((start, b));
+  parts.removeWhere((q) => p[q.$2].t - p[q.$1].t < _minDriftMs && !fish(q));
+  return parts.isEmpty ? [s] : parts;
 }
 
 /// The highest level a dot can have: the first of each stretch.
