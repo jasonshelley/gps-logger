@@ -16,28 +16,20 @@ class AppUpdateScreen extends StatefulWidget {
   State<AppUpdateScreen> createState() => _AppUpdateScreenState();
 }
 
-class _AppUpdateScreenState extends State<AppUpdateScreen> with WidgetsBindingObserver {
+class _AppUpdateScreenState extends State<AppUpdateScreen> {
   AppUpdater get u => widget.updater;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     u.addListener(_changed);
     if (!u.busy && u.phase != UpdatePhase.available) u.check();
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     u.removeListener(_changed);
     super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Back from Android's "Install unknown apps" switch.
-    if (state == AppLifecycleState.resumed) u.resumed();
   }
 
   void _changed() => setState(() {});
@@ -143,7 +135,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with WidgetsBindingOb
         return const ListTile(
             leading: SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 3)),
             title: Text('Installing'),
-            subtitle: Text('Tap Update if Android asks. The app closes and opens on the new build.'));
+            subtitle: Text('Tap Update if Android asks. The app closes to finish. If it doesn\'t come back by itself, open it again.'));
       case UpdatePhase.failed:
         return ListTile(
             leading: Icon(Icons.error_outline_rounded, color: cs.error),
@@ -182,30 +174,4 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> with WidgetsBindingOb
   }
 
   static String _mb(int bytes) => '${(bytes / 1e6).toStringAsFixed(1)} MB';
-}
-
-/// The banner on the home screen when an update is waiting.
-class UpdateWaitingCard extends StatelessWidget {
-  const UpdateWaitingCard({super.key, required this.updater});
-  final AppUpdater updater;
-
-  @override
-  Widget build(BuildContext context) {
-    final r = updater.update!;
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      // The trip meter card below has no top padding of its own.
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Card(
-        color: cs.primaryContainer,
-        child: ListTile(
-          leading: const Icon(Icons.system_update_rounded),
-          title: Text('Update ready: ${r.beta ? 'beta ' : ''}build ${r.build}'),
-          subtitle: Text(r.summary.isEmpty ? 'Tap to see what\'s new' : r.summary, maxLines: 2, overflow: TextOverflow.ellipsis),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => Navigator.of(context).push(AppUpdateScreen.route(updater)),
-        ),
-      ),
-    );
-  }
 }

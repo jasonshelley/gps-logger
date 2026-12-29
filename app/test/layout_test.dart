@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show ImageByteFormat;
 
 import 'package:catch_log/ble/ble_link.dart';
 import 'package:catch_log/ble/logger_link.dart';
@@ -8,7 +9,9 @@ import 'package:catch_log/ble/protocol.dart';
 import 'package:catch_log/core/crc32.dart';
 import 'package:catch_log/data/database.dart';
 import 'package:catch_log/data/repository.dart';
+import 'package:catch_log/firmware/firmware_controller.dart';
 import 'package:catch_log/main.dart';
+import 'package:catch_log/update/app_update.dart';
 import 'package:catch_log/sync/sync_controller.dart';
 import 'package:catch_log/ui/batteries_screen.dart';
 import 'package:catch_log/ui/dev_screen.dart';
@@ -29,6 +32,7 @@ import 'package:catch_log/core/my_maps.dart';
 import 'package:catch_log/core/conditions.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -52,6 +56,44 @@ class _NearLink extends LoggerLink {
   LinkState get state => LinkState.connected;
   @override
   bool get inReach => true;
+}
+
+/// With SHOTS set to a folder, saves what's on screen there, to look at.
+Future<void> _shot(WidgetTester tester, String name) async {
+  final dir = Platform.environment['SHOTS'];
+  if (dir == null) return;
+  await tester.runAsync(() async {
+    final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+    final image = await layer.toImage(Offset.zero & tester.view.physicalSize);
+    final png = await image.toByteData(format: ImageByteFormat.png);
+    File('$dir/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
+  });
+}
+
+class _NoInstaller implements InstallerPlatform {
+  @override
+  Future<InstalledApp> info() async => const InstalledApp(versionCode: 264, versionName: '0.1.0-b264', canInstall: true);
+  @override
+  Future<void> install(String apkPath) async {}
+  @override
+  Future<void> openInstallSettings() async {}
+  @override
+  Future<void> openUrl(String url) async {}
+  @override
+  Stream<(String, String?)> get statuses => const Stream.empty();
+}
+
+class _FakeUpdater extends AppUpdater {
+  _FakeUpdater(Repository repo, http.Client client)
+      : super(repo: repo, client: client, platform: _NoInstaller(), downloadDir: Directory.systemTemp);
+  @override
+  Future<void> checkIfDue() async {}
+  void show(UpdatePhase p) {
+    phase = p;
+    received = 40;
+    error = 'Couldn\'t reach GitHub. Check the phone has signal or Wi-Fi.';
+    notifyListeners();
+  }
 }
 
 class _IdleSync extends SyncController {
@@ -217,6 +259,74 @@ void main() {
       expect(find.textContaining('BOOT'), findsNothing);
       await show(SyncPhase.failed);
       expect(find.text('The sync didn\'t finish'), findsOneWidget);
+      await tester.runAsync(() => repo.db.close());
+    });
+
+    sweep('home offers the app and logger updates at font ×$scale', (tester) async {
+      _useS21(tester);
+      final tmp = Directory.systemTemp.createTempSync('catchlog');
+      final repo = await tester.runAsync(() => _repoWithFixtures(tmp));
+      final sync = _IdleSync(repo!, link: _NearLink())
+        ..running = false
+        ..bundledBuild = 264
+        ..loggerFirmware = const FwInfoEvent(
+            build: 260, maxSize: 3 << 20, slot: 0, result: UpdateResult.updated, keyReady: true, version: 'abc1234');
+      final http.Client client = MockClient((_) async => http.Response('', 500));
+      final updater = _FakeUpdater(repo, client)
+        ..update = const AppRelease(
+            tag: '0.1.0-b270', build: 270, beta: false, notes: '', apkUrl: 'https://x/a.apk', apkSize: 100, sha256: null);
+      final services = AppServices(repo: repo, httpClient: client, sync: sync, updater: updater);
+      await tester.pumpWidget(_app(services, const HomeScreen(), scale));
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+      }
+
+      final list = find.byType(Scrollable).first;
+      Future<void> see(String text) async {
+        await tester.scrollUntilVisible(find.text(text), 60, scrollable: list);
+        expect(_overflows(tester), isEmpty, reason: text);
+      }
+
+      await settle();
+      await see('App update available');
+      await see('Logger update available');
+      await _shot(tester, 'update-notices-$scale');
+      expect(find.text('Update now'), findsWidgets);
+      for (final (phase, text) in [
+        (UpdatePhase.downloading, 'Updating the app, 40%'),
+        (UpdatePhase.needsPermission, 'Your phone needs your OK, just once'),
+        (UpdatePhase.installing, 'Updating the app'),
+        (UpdatePhase.failed, 'The app didn\'t update'),
+      ]) {
+        await tester.drag(list, const Offset(0, 2000));
+        updater.show(phase);
+        await tester.pump(const Duration(milliseconds: 200));
+        await see(text);
+      }
+      final f = services.firmware;
+      for (final (outcome, text) in [
+        (UpdateOutcome.restarting, 'Updating the logger'),
+        (UpdateOutcome.updated, 'The logger is up to date'),
+        (UpdateOutcome.failed, 'The logger didn\'t update'),
+      ]) {
+        f.dismiss();
+        f
+          ..outcome = outcome
+          ..problem = 'Couldn\'t find it. Check it\'s switched on and near the phone.';
+        sync.show(SyncPhase.idle);
+        await tester.pump(const Duration(milliseconds: 200));
+        await see(text);
+      }
+      // Up to date: nothing to say, even with a newer app on the way.
+      f.dismiss();
+      sync.bundledBuild = 260;
+      sync.show(SyncPhase.idle);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Logger update available'), findsNothing);
+      await settle(); // the trip cards scrolled past read their routes
       await tester.runAsync(() => repo.db.close());
     });
 

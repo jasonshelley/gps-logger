@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:catch_log/ble/logger_link.dart';
 import 'package:catch_log/ble/protocol.dart';
 import 'package:catch_log/data/database.dart';
 import 'package:catch_log/data/repository.dart';
+import 'package:catch_log/firmware/firmware.dart';
 import 'package:catch_log/firmware/firmware_controller.dart';
 import 'package:catch_log/sync/logger_session.dart';
 import 'package:catch_log/sync/sync_controller.dart';
@@ -435,6 +437,47 @@ void main() {
       await sync.link.run((s) => f.runSession(s));
       expect((f.phase, f.logger?.build, radio.connects), (FirmwarePhase.done, 100, 1));
       f.dispose();
+    });
+
+    group('a logger update', () {
+      final image = FirmwareImage(
+          build: 264, version: 'abc1234', bytes: Uint8List.fromList(List.filled(3000, 7)), signature: Uint8List.fromList([0x30, 0x44, 1, 2, 3]));
+      late FirmwareController f;
+      setUp(() async {
+        sync.link.resume();
+        await settled();
+        f = FirmwareController(repo, sync.link, onRead: sync.firmwareRead);
+        sync.onFirmwareRead = f.loggerSaid;
+      });
+      tearDown(() => f.dispose());
+      FwInfoEvent says(int build, UpdateResult r) =>
+          FwInfoEvent(build: build, maxSize: 3 << 20, slot: 0, result: r, keyReady: true, version: 'abc1234');
+
+      test('is offered only when the firmware itself is newer, whatever the app\'s version', () {
+        sync.bundledBuild = 100;
+        expect(sync.loggerFirmware?.build, 100);
+        expect(sync.firmwareUpdateAvailable, isFalse);
+        sync.bundledBuild = 264;
+        expect(sync.firmwareUpdateAvailable, isTrue);
+      });
+
+      test('says it worked once the logger has passed its self-test', () async {
+        await sync.link.run((s) => f.runSession(s, install: image));
+        expect(f.outcome, UpdateOutcome.restarting);
+        f.loggerSaid(says(264, UpdateResult.onTrial));
+        expect(f.outcome, UpdateOutcome.restarting);
+        f.loggerSaid(says(264, UpdateResult.updated));
+        expect(f.outcome, UpdateOutcome.updated);
+        f.dismiss();
+        expect(f.outcome, isNull);
+      });
+
+      test('says so when the logger went back', () async {
+        await sync.link.run((s) => f.runSession(s, install: image));
+        f.loggerSaid(says(100, UpdateResult.rolledBack));
+        expect(f.outcome, UpdateOutcome.failed);
+        expect(f.problem, contains('went back'));
+      });
     });
   });
 }

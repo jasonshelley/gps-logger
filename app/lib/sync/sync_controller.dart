@@ -101,6 +101,18 @@ class SyncController extends ChangeNotifier {
   FwInfoEvent? loggerFirmware;
   int? bundledBuild;
 
+  /// Told what the logger runs, each time a sync asks.
+  void Function(FwInfoEvent)? onFirmwareRead;
+
+  /// The logger said what it runs outside a sync.
+  void firmwareRead(FwInfoEvent f) {
+    loggerFirmware = f;
+    if (!_disposed) notifyListeners();
+  }
+
+  /// The logger tried an update and went back to what it had.
+  bool get loggerRolledBack => loggerFirmware?.result == UpdateResult.rolledBack;
+
   /// This app carries newer firmware than the logger runs, and the logger can
   /// take it over Bluetooth.
   bool get firmwareUpdateAvailable {
@@ -459,7 +471,8 @@ class SyncController extends ChangeNotifier {
     loggerFirmware = null;
     bundledBuild = (await FirmwareBundle.load())?.build;
     try {
-      loggerFirmware = await session.fwInfo();
+      final f = loggerFirmware = await session.fwInfo();
+      onFirmwareRead?.call(f);
     } on TransferException catch (e) {
       if (e.loggerError == null) rethrow; // the link, not the question
       // Firmware from before updates over Bluetooth doesn't know FW_INFO.

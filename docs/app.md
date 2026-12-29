@@ -146,7 +146,7 @@ After the pieces, `Repository.afterImport` works out the people from `anglers` e
 - One thing uses the link at a time; the next waits its turn.
 - It lets go after 2 minutes with nothing to do, or as soon as the app leaves the screen (a sync under way finishes first): a connection costs the logger battery, and only one phone can have it. It syncs again every 10 minutes while the app is open, each time the app comes back on screen, and when the logger comes back into reach. Something the person starts connects at once.
 - Firmware from before protocol version 6 records nothing while a phone holds it in Transfer mode, and for 10 minutes after. So with that the link doesn't connect by itself again until the logger has stopped advertising for 20 s, or 10 min 15 s have passed. `LoggerLink.records` says which kind the phone last met.
-- After a firmware update it leaves the logger alone for 70 s to test itself, then looks in, and the firmware screen says whether the update stayed.
+- After a firmware update it leaves the logger alone for 70 s to test itself, then looks in, and the home screen says whether the update stayed.
 - A failed connection or sync is tried again after 3 s and then 15 s, and then it rests the same way.
 
 `SyncController` runs the whole flow as a set of states, and each state has its own screen:

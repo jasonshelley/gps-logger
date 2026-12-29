@@ -9,7 +9,6 @@ import '../main.dart';
 import 'format.dart';
 import 'logger_strip.dart';
 import 'meter_cards.dart';
-import 'app_update_screen.dart';
 import 'route_thumbnail.dart';
 import 'settings_screen.dart';
 import '../update/app_update.dart';
@@ -17,6 +16,7 @@ import 'sync_screen.dart';
 import 'theme.dart';
 import 'trip_screen.dart';
 import 'tv_review_screen.dart';
+import 'update_notices.dart';
 import 'widgets.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -178,6 +178,17 @@ class _HomeScreenState extends State<HomeScreen> {
         onPressed: () => Navigator.of(context).push(SettingsScreen.route()),
       );
 
+  /// An update for the app or the logger, each with its one button.
+  Widget _notices() {
+    final s = AppScope.of(context);
+    return SliverToBoxAdapter(
+      child: Column(children: [
+        if (_updater case final u?) AppUpdateNotice(updater: u),
+        LoggerUpdateNotice(firmware: s.firmware, sync: s.sync),
+      ]),
+    );
+  }
+
   Widget _strip() => SliverToBoxAdapter(
         child: LoggerStrip(sync: AppScope.of(context).sync, onOpen: _showSync, onTrip: _openTrip),
       );
@@ -201,8 +212,8 @@ class _HomeScreenState extends State<HomeScreen> {
             slivers: [
               // With trips, the lake banner is the app bar; before that, a plain one.
               if (data == null || empty) SliverAppBar.large(title: const Text('Catch Log'), actions: [_settingsButton()]),
+              if (data == null || empty) _notices(),
               if (data == null || empty) _strip(),
-              if (_updateWaiting) SliverToBoxAdapter(child: UpdateWaitingCard(updater: _updater!)),
               if (data == null)
                 const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
               else if (empty)
@@ -256,6 +267,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
+                _notices(),
                 _strip(),
                 SliverToBoxAdapter(
                   child: TotalsCard(reading: data.totals, firstTrip: data.trips.lastOrNull?.stats.start),

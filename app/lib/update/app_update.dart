@@ -25,7 +25,7 @@ const releasesPage = 'https://github.com/$githubRepo/releases';
 const _releasesApi = 'https://api.github.com/repos/$githubRepo/releases?per_page=30';
 
 /// How often the app asks GitHub on its own. "Check now" always asks.
-const checkEvery = Duration(hours: 6);
+const checkEvery = Duration(hours: 1);
 
 final _apkName = RegExp(r'^catch-log-.*\.apk$');
 final _buildInTag = RegExp(r'-b(\d+)$');
@@ -205,6 +205,7 @@ class AppUpdater extends ChangeNotifier {
   AppRelease? update;
 
   int received = 0;
+  bool _starting = false;
   File? _apk;
 
   bool get busy =>
@@ -273,7 +274,8 @@ class AppUpdater extends ChangeNotifier {
   /// Downloads [update], checks it, and hands it to Android.
   Future<void> install() async {
     final r = update;
-    if (r == null || busy) return;
+    if (r == null || busy || _starting) return;
+    _starting = true;
     try {
       installed = await platform.info();
       if (!installed!.canInstall) {
@@ -285,6 +287,8 @@ class AppUpdater extends ChangeNotifier {
       await platform.install(apk.path);
     } catch (e) {
       _set(UpdatePhase.failed, err: _describe(e));
+    } finally {
+      _starting = false;
     }
   }
 
@@ -295,9 +299,9 @@ class AppUpdater extends ChangeNotifier {
   Future<void> openReleasesPage() => platform.openUrl(releasesPage);
 
   /// Called when the app comes back to the front: picks up a permission the
-  /// user has just granted.
+  /// user has just granted, or looks for an update.
   Future<void> resumed() async {
-    if (phase != UpdatePhase.needsPermission) return;
+    if (phase != UpdatePhase.needsPermission) return checkIfDue();
     installed = await platform.info();
     if (installed!.canInstall) await install();
   }

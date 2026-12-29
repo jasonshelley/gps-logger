@@ -126,12 +126,12 @@ void main() {
       expect(await repo.updateBeta(), isTrue);
     });
 
-    test('checks on start at most every 6 hours', () async {
+    test('checks on start at most every hour', () async {
       final u = make();
       await u.checkIfDue();
       await u.checkIfDue();
       expect(apiCalls, 1);
-      now = now.add(const Duration(hours: 7));
+      now = now.add(const Duration(minutes: 61));
       await make().checkIfDue();
       expect(apiCalls, 2);
     });

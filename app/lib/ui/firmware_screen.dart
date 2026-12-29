@@ -33,7 +33,7 @@ class _FirmwareScreenState extends State<FirmwareScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_c != null) return;
-    _c = FirmwareController(AppScope.of(context).repo, AppScope.of(context).sync.link)..addListener(_changed);
+    _c = AppScope.of(context).firmware..addListener(_changed);
     _load();
   }
 
@@ -56,7 +56,6 @@ class _FirmwareScreenState extends State<FirmwareScreen> {
   @override
   void dispose() {
     _c?.removeListener(_changed);
-    _c?.dispose();
     super.dispose();
   }
 

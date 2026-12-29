@@ -9,6 +9,8 @@ import 'package:path_provider/path_provider.dart';
 import 'core/place_time.dart';
 import 'data/database.dart';
 import 'data/repository.dart';
+import 'firmware/firmware.dart';
+import 'firmware/firmware_controller.dart';
 import 'sync/sync_controller.dart';
 import 'ui/home_screen.dart';
 import 'ui/theme.dart';
@@ -29,16 +31,23 @@ Future<void> main() async {
     platform: ChannelInstaller(),
     downloadDir: Directory(p.join((await getTemporaryDirectory()).path, 'updates')),
   );
-  runApp(CatchLogApp(services: AppServices(repo: repo, httpClient: client, updater: updater)));
+  runApp(CatchLogApp(services: AppServices(repo: repo, httpClient: client, updater: updater,
+      firmwareStore: FirmwareStore(Directory(p.join(docs.path, 'firmware'))))));
 }
 
 /// The app's long-lived objects, reachable from any widget with [AppScope.of].
 class AppServices {
-  AppServices({required this.repo, required this.httpClient, SyncController? sync, this.updater})
-      : sync = sync ?? SyncController(repo);
+  AppServices({required this.repo, required this.httpClient, SyncController? sync, this.updater, FirmwareStore? firmwareStore})
+      : sync = sync ?? SyncController(repo) {
+    firmware = FirmwareController(repo, this.sync.link, store: firmwareStore, onRead: this.sync.firmwareRead);
+    this.sync.onFirmwareRead = firmware.loggerSaid;
+  }
   final Repository repo;
   final http.Client httpClient;
   final SyncController sync;
+
+  /// Updates the logger. It carries on when you leave the screen it was started from.
+  late final FirmwareController firmware;
 
   /// App updates from GitHub. Null in tests.
   final AppUpdater? updater;
@@ -72,7 +81,11 @@ class _CatchLogAppState extends State<CatchLogApp> {
   void initState() {
     super.initState();
     _life = AppLifecycleListener(
-      onResume: _sync.link.resume,
+      onResume: () {
+        _sync.link.resume();
+        // Back from Android's "Install unknown apps" switch, or from a while away.
+        widget.services.updater?.resumed();
+      },
       onPause: () {
         // Nobody is there to pick a day, so don't hold the logger for it.
         if (_sync.phase == SyncPhase.choosing) _sync.cancel();

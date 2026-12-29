@@ -8,7 +8,6 @@ import '../ble/protocol.dart';
 import '../main.dart';
 import '../sync/permissions.dart';
 import '../sync/sync_controller.dart';
-import 'firmware_screen.dart';
 import 'format.dart';
 import 'logger_strip.dart';
 
@@ -544,12 +543,16 @@ class _Done extends StatelessWidget {
       if (s.undoneCatches > 0) '${s.undoneCatches} ${s.undoneCatches == 1 ? 'catch was' : 'catches were'} undone on the logger.',
       if (s.badRows > 0) '${s.badRows} damaged ${s.badRows == 1 ? 'row was' : 'rows were'} skipped (cut off by a power switch-off).',
       if (s.anythingNew && sync.link.records == false) _putBack,
-      if (sync.firmwareUpdateAvailable) 'New logger firmware (build ${sync.bundledBuild}) is ready to install.',
+      if (sync.firmwareUpdateAvailable) 'There\'s an update for the logger. Keep the phone near it.',
     ];
     final firmwareButton = sync.firmwareUpdateAvailable
         ? OutlinedButton(
-            onPressed: () => Navigator.of(context).pushReplacement(FirmwareScreen.route()),
-            child: const Text('Update logger firmware'))
+            onPressed: () {
+              // The home screen shows how it's going.
+              unawaited(AppScope.of(context).firmware.updateToBundled());
+              Navigator.of(context).pop();
+            },
+            child: const Text('Update the logger'))
         : null;
     final noteWidget = notes.isEmpty
         ? null
