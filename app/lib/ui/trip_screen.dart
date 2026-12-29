@@ -65,6 +65,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   int _nextCatch = 0;
   StoredCatch? _moment;
   Timer? _momentTimer;
+  late final AppLifecycleListener _life;
   // The trip's photos (Jason, 2026-12-28: "use all the photos during the time
   // of the track"): each shows for a few seconds as the replay reaches the time
   // it was taken, with the replay held.
@@ -88,6 +89,10 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    _life = AppLifecycleListener(onResume: () {
+      // back from the phone's Settings, perhaps with photo access
+      if (_photos != null && _photos!.access != PhotoAccess.granted) unawaited(_loadPhotos());
+    });
     _load();
   }
 
@@ -96,6 +101,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     _ticker.dispose();
     _replayTime.dispose();
     _momentTimer?.cancel();
+    _life.dispose();
     _sheet.dispose();
     super.dispose();
   }
@@ -379,10 +385,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
 
   Future<void> _askPhotos() async {
     final access = _photos?.access;
-    if (access == PhotoAccess.denied) {
-      await PhotoService.openSettings();
-    } else if (access == PhotoAccess.limited) {
-      await PhotoService.pickMore();
+    if (access == PhotoAccess.denied || access == PhotoAccess.limited) {
+      await PhotoService.openSettings(); // _life looks again on the way back
     } else {
       await PhotoService.request();
     }
@@ -758,8 +762,9 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final (title, body, button) = switch (access) {
       PhotoAccess.limited => (
         'Only some photos are shared',
-        'Catch Log can only see the photos you picked. Pick more to match them to catches.',
-        'Pick photos',
+        'To find the photos from this trip by itself, Catch Log needs to see them all. In Settings, tap Permissions, '
+            'then Photos and videos, then Always allow all.',
+        'Open Settings',
       ),
       PhotoAccess.denied => (
         'Photo access is off',

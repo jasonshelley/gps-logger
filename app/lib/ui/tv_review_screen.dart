@@ -11,9 +11,11 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../core/review_server.dart';
 import '../data/repository.dart';
+import '../data/session_photos.dart';
 import '../data/tv_review.dart';
 import '../main.dart';
 import 'format.dart';
+import 'session_photos_screen.dart';
 import 'theme.dart';
 import 'trip_extras.dart';
 import 'widgets.dart';
@@ -22,14 +24,6 @@ const _channel = MethodChannel('catch_log/review');
 
 Future<void> _keepAwake(bool on) =>
     _channel.invokeMethod<void>('keepAwake', {'on': on}).catchError((_) {});
-
-/// One photo for the review, from the gallery or added by hand.
-class _Shot {
-  const _Shot(this.takenMs, this.read, {this.file});
-  final int takenMs;
-  final Future<Uint8List?> Function() read;
-  final File? file; // added by hand: the app's own copy
-}
 
 /// The TV score review of a session, its day, its trip and its year
 /// (docs/tv-review.md): how to get it on the TV, then the review itself. The
@@ -68,7 +62,14 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
   List<TripData> _group = const [];
   List<Trip> _all = const [];
   HomeSetting? _home;
-  List<_Shot> _shots = const [];
+  List<Shot> _shots = const []; // every photo from the dates of these sessions
+  Map<String, bool> _choices = {};
+
+  /// Photos taken in a session are in the review unless unticked, others from
+  /// that day only if ticked. One added by hand was already chosen.
+  bool _isUsed(Shot s) =>
+      _choices[s.key] ?? (s.file != null || _group.any((d) => photoInSession(s.takenMs, d.trip)));
+  List<Shot> get _used => [for (final s in _shots) if (_isUsed(s)) s];
   PhotoAccess _access = PhotoAccess.granted;
 
   ReviewServer? _server;
@@ -119,16 +120,17 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
     if (mounted) setState(() => _loaded = true);
   }
 
-  /// Photos taken during these sessions: the gallery's, then any added by hand
+  /// Photos from the dates of these sessions: the gallery's, then any added by hand
   /// that the gallery doesn't have.
   Future<void> _findPhotos() async {
-    final shots = <_Shot>[];
+    final shots = <Shot>[];
     if (widget.findPhotos) {
       try {
         _access = await PhotoService.current();
-        for (final a in await PhotoService.during([for (final d in _group) d.trip])) {
-          shots.add(_Shot(a.createDateTime.millisecondsSinceEpoch,
-              () => a.thumbnailDataWithSize(const ThumbnailSize(1600, 1600), quality: 88)));
+        for (final a in await PhotoService.onDays([for (final d in _group) d.trip])) {
+          shots.add(Shot('gallery/${a.id}', a.createDateTime.millisecondsSinceEpoch,
+              () => a.thumbnailDataWithSize(const ThumbnailSize(1600, 1600), quality: 88),
+              small: () => a.thumbnailDataWithSize(const ThumbnailSize(300, 300))));
         }
       } catch (_) {
         _access = PhotoAccess.denied; // the review works without photos
@@ -139,12 +141,15 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
     if (await dir.exists()) {
       await for (final f in dir.list()) {
         final ms = int.tryParse(p.basename(f.path).split('-').first);
-        if (f is File && ms != null && have.add(ms ~/ 1000)) shots.add(_Shot(ms, f.readAsBytes, file: f));
+        if (f is File && ms != null && have.add(ms ~/ 1000)) {
+          shots.add(Shot('added/${p.basename(f.path)}', ms, f.readAsBytes, file: f));
+        }
       }
     }
-    shots.removeWhere((s) => !_group.any((d) => photoInSession(s.takenMs, d.trip)));
+    shots.removeWhere((s) => !_group.any((d) => photoOnDay(s.takenMs, d.trip)));
     shots.sort((a, b) => a.takenMs.compareTo(b.takenMs));
     _shots = shots;
+    _choices = await _repo.photoChoices();
   }
 
   Map<String, Object?>? get _data => _open == null
@@ -155,7 +160,10 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
           all: _all,
           names: AnglerStyle.shown,
           home: _home,
-          photos: [for (final (i, s) in _shots.indexed) ReviewPhoto(s.takenMs, 'p/$i')],
+          photos: [
+            for (final (i, s) in _shots.indexed)
+              if (_isUsed(s)) ReviewPhoto(s.takenMs, 'p/$i'),
+          ],
         );
 
   Future<ReviewServer> _serve() async => _server ??= await ReviewServer.start(
@@ -206,14 +214,32 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
   }
 
   Future<void> _allowPhotos() async {
-    if (_access == PhotoAccess.denied) {
+    if (_access == PhotoAccess.denied || _access == PhotoAccess.limited) {
       await PhotoService.openSettings();
-    } else if (_access == PhotoAccess.limited) {
-      await PhotoService.pickMore();
     } else {
       await PhotoService.request();
+      await _findPhotos();
     }
-    await _findPhotos();
+  }
+
+  Future<void> _toggle(Shot s) async {
+    _choices[s.key] = !_isUsed(s);
+    await _repo.setPhotoChoices(_choices);
+  }
+
+  Future<void> _choosePhotos() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => SessionPhotosScreen(
+        trips: [for (final d in _group) d.trip],
+        shots: () => _shots,
+        used: _isUsed,
+        access: () => _access,
+        onToggle: _toggle,
+        onAllow: _allowPhotos,
+        onAdd: _addPhotos,
+        refresh: _findPhotos,
+      ),
+    ));
     if (mounted) setState(() {});
   }
 
@@ -223,14 +249,13 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
       final files = await widget.pickPhotos();
       if (files.isEmpty) return;
       var undated = 0, elsewhere = 0;
-      final b = _open!.trip.stats.bounds;
-      final place = b == null ? null : (b.centerLat, b.centerLon);
+      final place = placeOf(_open!.trip);
       for (final f in files) {
         final bytes = await f.readAsBytes();
         final at = photoTaken(f.name, bytes, place: place);
         if (at == null) {
           undated++;
-        } else if (!_group.any((d) => photoInSession(at.millisecondsSinceEpoch, d.trip))) {
+        } else if (!_group.any((d) => photoOnDay(at.millisecondsSinceEpoch, d.trip))) {
           elsewhere++;
         } else {
           await _repo.reviewPhotoDir.create(recursive: true);
@@ -241,7 +266,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
       await _findPhotos();
       if (undated + elsewhere > 0) {
         _say([
-          if (elsewhere > 0) '${_photos(elsewhere)} not taken during these sessions.',
+          if (elsewhere > 0) '${_photos(elsewhere)} from another date.',
           if (undated > 0) '${_photos(undated)} with no date.',
           'Left out.',
         ].join(' '));
@@ -295,7 +320,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
         Text([
           Fmt.tripName(start),
           if (_group.length > 1) '${_group.length} sessions in the trip',
-          _shots.isEmpty ? 'no photos' : _photos(_shots.length),
+          _used.isEmpty ? 'no photos' : _photos(_used.length),
         ].join(' · ')),
         const SizedBox(height: 16),
         FilledButton.icon(
@@ -336,13 +361,11 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
           icon: Icons.photo_library_rounded,
           title: 'Photos',
           text: 'Each photo comes up when the boat reaches the time it was taken. '
-              "Add any that aren't on this phone any more, such as ones in OneDrive.",
+              'One from before or after the session comes at its start or end.',
           child: Wrap(
             spacing: 8,
             children: [
-              if (_access != PhotoAccess.granted)
-                OutlinedButton(onPressed: _allowPhotos, child: const Text('Allow photo access')),
-              OutlinedButton(onPressed: _addPhotos, child: const Text('Add photos')),
+              OutlinedButton(onPressed: _choosePhotos, child: const Text('Choose photos')),
               if (added > 0) TextButton(onPressed: _removeAdded, child: Text('Remove $added added')),
             ],
           ),

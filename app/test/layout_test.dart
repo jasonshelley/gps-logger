@@ -686,15 +686,36 @@ void main() {
       expect(find.textContaining('no photos'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'setup');
       final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
-      await tester.scrollUntilVisible(find.text('Add photos'), 100, scrollable: list);
-      await tester.ensureVisible(find.text('Add photos'));
+      await tester.scrollUntilVisible(find.text('Choose photos'), 100, scrollable: list);
+      await tester.ensureVisible(find.text('Choose photos'));
       await tester.pump();
-      await tester.tap(find.text('Add photos'));
+      await tester.tap(find.text('Choose photos'));
+      await settle();
+      await settle();
+      expect(find.textContaining('No photos on this phone'), findsOneWidget);
+      await tester.ensureVisible(find.text('Add from OneDrive or files'));
+      await tester.pump();
+      await tester.tap(find.text('Add from OneDrive or files'));
       for (var i = 0; i < 10 && !tester.any(find.textContaining('Left out')); i++) {
         await settle();
       }
-      expect(find.textContaining('1 photo not taken during these sessions'), findsOneWidget);
+      expect(find.textContaining('1 photo from another date'), findsOneWidget);
       expect(await tester.runAsync(() => repo.reviewPhotoDir.list().length), 1);
+      expect(_overflows(tester), isEmpty, reason: 'photo to choose');
+      // ticked to start with; a tap leaves it out, and that's kept
+      final tick = find.byIcon(Icons.check_circle_rounded);
+      expect(tick, findsOneWidget);
+      await tester.tap(tick);
+      await settle();
+      expect(tick, findsNothing);
+      expect((await tester.runAsync(repo.photoChoices))!.values, [false]);
+      await tester.tap(find.byIcon(Icons.circle_outlined));
+      await settle();
+      expect((await tester.runAsync(repo.photoChoices))!.values, [true]);
+      await tester.pageBack();
+      await settle();
+      await settle();
+      expect(find.textContaining('1 photo'), findsWidgets);
       await tester.scrollUntilVisible(find.text('Remove 1 added'), 50, scrollable: list);
       expect(_overflows(tester), isEmpty, reason: 'photo added');
       await tester.ensureVisible(find.text('Remove 1 added'));

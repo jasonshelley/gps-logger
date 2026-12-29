@@ -6,6 +6,7 @@ import 'package:photo_manager/photo_manager.dart';
 import '../core/conditions.dart';
 import '../core/photo_match.dart';
 import '../data/repository.dart';
+import '../data/session_photos.dart';
 import '../data/tv_review.dart';
 import '../main.dart';
 
@@ -42,9 +43,6 @@ class PhotoService {
 
   static Future<void> openSettings() => PhotoManager.openSetting();
 
-  /// Lets the person pick more photos when access is limited (Android 14+).
-  static Future<void> pickMore() => PhotoManager.presentLimited(type: RequestType.image);
-
   static Future<TripPhotos> forTrip(TripData d) async {
     final access = await current();
     if (access != PhotoAccess.granted && access != PhotoAccess.limited) {
@@ -67,25 +65,37 @@ class PhotoService {
     );
   }
 
-  /// Every photo taken during these sessions, for the TV review. None without photo access.
-  static Future<List<AssetEntity>> during(List<Trip> trips) async {
+  /// Every photo taken on the dates of these sessions, for the TV review. None without photo access.
+  static Future<List<AssetEntity>> onDays(List<Trip> trips) async {
     final access = await current();
     if (access != PhotoAccess.granted && access != PhotoAccess.limited) return const [];
-    return [for (final t in trips) ...await _taken(t)];
+    // two sessions on one day find the same photos
+    final byId = <String, AssetEntity>{};
+    for (final t in trips) {
+      for (final a in await _taken(t, wholeDay: true)) {
+        byId[a.id] ??= a;
+      }
+    }
+    return [...byId.values];
   }
 
-  /// Photos up to 30 minutes after the last record still belong to the trip.
-  static Future<List<AssetEntity>> _taken(Trip t) async {
-    final from = DateTime.fromMillisecondsSinceEpoch(t.stats.startMs).subtract(photosBefore);
-    final to = DateTime.fromMillisecondsSinceEpoch(t.stats.endMs).add(photosAfter);
-    final filter = FilterOptionGroup(
-      createTimeCond: DateTimeCond(min: from, max: to),
-      orders: [const OrderOption(type: OrderOptionType.createDate, asc: true)],
+  /// The gallery's photos from a little before the trip to half an hour after
+  /// it (photoInSession), or with [wholeDay] from its whole date, oldest first,
+  /// each with its time put right.
+  static Future<List<AssetEntity>> _taken(Trip t, {bool wholeDay = false}) async {
+    final filter = CustomFilter.sql(
+      where: galleryWhere(t, wholeDay: wholeDay),
+      orderBy: [OrderByItem.asc('datetaken')],
     );
     final count = await PhotoManager.getAssetCount(filterOption: filter, type: RequestType.image);
     if (count == 0) return const [];
-    return PhotoManager.getAssetListRange(
-        start: 0, end: count.clamp(1, 400), filterOption: filter, type: RequestType.image);
+    final found = await PhotoManager.getAssetListRange(
+        start: 0, end: count.clamp(1, 2000), filterOption: filter, type: RequestType.image);
+    final mine = [
+      for (final a in found)
+        a.copyWith(createDateSecond: galleryTakenMs(t, a.title, a.createDateTime.millisecondsSinceEpoch) ~/ 1000)
+    ]..removeWhere((a) => !(wholeDay ? photoOnDay : photoInSession)(a.createDateTime.millisecondsSinceEpoch, t));
+    return mine..sort((a, b) => a.createDateTime.compareTo(b.createDateTime));
   }
 }
 

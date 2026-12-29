@@ -89,6 +89,24 @@ const Duration photosAfter = Duration(minutes: 30);
 bool photoInSession(int takenMs, Trip t) =>
     takenMs >= t.stats.startMs - photosBefore.inMilliseconds && takenMs <= t.stats.endMs + photosAfter.inMilliseconds;
 
+/// Taken on the session's date, where it happened (or in the session, if that
+/// ran past midnight).
+bool photoOnDay(int takenMs, Trip t) {
+  final day = dayOf(t.stats.at(takenMs));
+  return photoInSession(takenMs, t) || day >= dayOf(t.stats.start) && day <= dayOf(t.stats.end);
+}
+
+/// The session a photo goes with: the one it was taken in, else the nearest in
+/// time on the same date. Null if none was that day.
+Trip? sessionFor(int takenMs, Iterable<Trip> trips) {
+  int off(Trip t) => math.max(0, math.max(t.stats.startMs - takenMs, takenMs - t.stats.endMs));
+  Trip? best;
+  for (final t in trips) {
+    if (photoOnDay(takenMs, t) && (best == null || off(t) < off(best))) best = t;
+  }
+  return best;
+}
+
 /// The page's data (assets/review/index.html, "the data"), or null when the
 /// opened session has no track to show:
 ///
@@ -120,12 +138,11 @@ Map<String, Object?>? reviewData({
   final (two, left) = reviewAnglers(names, fish);
   final year = open.trip.stats.start.year;
   final homeAt = home != null && home.set ? (home.lat, home.lon) : null;
-  final unplaced = [...photos]..sort((a, b) => a.takenMs.compareTo(b.takenMs));
+  final sorted = [...photos]..sort((a, b) => a.takenMs.compareTo(b.takenMs));
+  final trips = [for (final d in sessions) d.trip];
   final out = <Map<String, Object?>>[];
   for (final d in sessions) {
-    final mine = [for (final p in unplaced) if (photoInSession(p.takenMs, d.trip)) p];
-    unplaced.removeWhere(mine.contains);
-    out.add(_session(d, two, mine));
+    out.add(_session(d, two, [for (final p in sorted) if (identical(sessionFor(p.takenMs, trips), d.trip)) p]));
   }
   return {
     'anglers': two,
@@ -192,14 +209,18 @@ String reviewPage(String asset, {required String ground, required List<int> font
 /// When a photo file was taken: from a camera's file name (20230224_065417.jpg),
 /// else the date the camera wrote inside it (EXIF). Both are the clock where it
 /// was taken, so they're read as the time at [place], where the session was.
+/// A Pixel's names (PXL_...) are in UTC.
 /// Null if neither says. The photo's own location is never used.
 DateTime? photoTaken(String name, List<int> bytes, {(double, double)? place}) =>
-    _date(RegExp(r'(?:^|\D)(20\d\d)(\d\d)(\d\d)[_-](\d\d)(\d\d)(\d\d)').firstMatch(name), place) ?? _exifTaken(bytes, place);
+    _date(RegExp(r'(?:^|\D)(20\d\d)(\d\d)(\d\d)[_-](\d\d)(\d\d)(\d\d)').firstMatch(name), place, utc: name.startsWith('PXL_')) ??
+    _exifTaken(bytes, place);
 
-DateTime? _date(RegExpMatch? m, (double, double)? place) {
+DateTime? _date(RegExpMatch? m, (double, double)? place, {bool utc = false}) {
   if (m == null) return null;
   final v = [for (var i = 1; i <= 6; i++) int.parse(m.group(i)!)];
-  final d = fromPlaceClock(place?.$1, place?.$2, v[0], v[1], v[2], v[3], v[4], v[5]);
+  final d = utc
+      ? DateTime.utc(v[0], v[1], v[2], v[3], v[4], v[5])
+      : fromPlaceClock(place?.$1, place?.$2, v[0], v[1], v[2], v[3], v[4], v[5]);
   return d.month == v[1] && d.day == v[2] && v[3] < 24 && v[4] < 60 && v[5] < 60 ? d : null;
 }
 
