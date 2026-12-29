@@ -127,7 +127,12 @@ async function decode(hash){
  const start=uint(),off=sint(),A=[];for(let n=uint();n>0;n--){const l=uint();A.push(new TextDecoder().decode(d.subarray(i,i+l)));i+=l}
  const P=[];let t=start,la=0,lo=0;for(let n=uint();n>0;n--){t+=sint();la+=sint();lo+=sint();P.push({t:t-start,lat:la/1e5,lon:lo/1e5})}
  const C=[];let ct=start;for(let n=uint();n>0;n--){const w=uint();ct+=sint();C.push({w,t:ct-start})}
- return{start,off,A,P,C}}
+ // what's moving (Jason, 2026-12-29): the boat, a car or on foot, worked out by the app from the map's water. Older
+ // links end after the catches: all boat.
+ const V=[];if(i<d.length){let vt=0;for(let n=uint();n>0;n--){const k=uint();vt+=sint();V.push({k,t:vt})}}
+ return{start,off,A,P,C,V}}
+// 0 boat, 1 car, 2 on foot at t seconds into the session
+const byAt=(R,t)=>{let k=0;for(const v of R.V||[])if(v.t<=t)k=v.k;else break;return k};
 
 // ---- Working out the drifts ----
 // Drifts are the slow stretches between motoring, on the water: not launching, docking or waiting at the ramp (Jason,
@@ -168,6 +173,8 @@ function prepare(R){
  const s0=slow[0],s1=slow[slow.length-1];if(slow.length>1&&!fish(s0)&&!fish(s1)&&dist(P[s0[1]],P[s1[0]])<SAME_PLACE_M)slow=slow.slice(1,-1);
  // short slow motors to adjust position aren't drifting (Jason, 2026-12-29; same rule as the TV review)
  slow=slow.flatMap(s=>withoutMoves(P,s,dist,k=>P[k].t,fish));
+ // waiting in the car or walking isn't a drift: drop a stretch whose middle isn't in the boat
+ slow=slow.filter(([a,b])=>byAt(R,P[(a+b)>>1].t)===0);
  // how each one went: speed over the ground, two minutes at a time so GPS wobble doesn't add to it, and which way
  const pos=t=>{let i=0;while(i+1<n&&P[i+1].t<=t)i++;const a=P[i],b=P[Math.min(n-1,i+1)],u=b.t>a.t?Math.min(1,(t-a.t)/(b.t-a.t)):0;return{lat:a.lat+(b.lat-a.lat)*u,lon:a.lon+(b.lon-a.lon)*u}};
  const D=slow.map(([a,b],i)=>{for(let q=a;q<=b;q++)P[q].d=i;const s=P[b].t-P[a].t,k=Math.max(1,Math.round(s/120)),l=Array.from({length:k+1},(_,j)=>pos(P[a].t+s*j/k)),net=dist(l[0],l[k]);let far=0;for(let j=1;j<=k;j++)far+=dist(l[j-1],l[j]);
@@ -221,8 +228,18 @@ const LINES={
  draw:['Full time, and it\'s a draw, {s}.','Honours even at {s}. Nobody\'s buying the beer.'],
  none:['Full time. No fish today. Tough day at the office.']};
 
+// The boat, car and walkers, shared with the TV review (tv-review/vehicles/vehicles.js).
+// The outline (for the shadow) and drawing of each: 0 boat, 1 car, 2 on foot. From above, heading right, about 52 units long.
+const HULL='M26,0Q10,-12 -20,-9.5L-20,9.5Q10,12 26,0Z';
+const CAR='M-20,-11.5H16Q25,-11.5 25,-2.5V2.5Q25,11.5 16,11.5H-20Q-25,11.5 -25,6.5V-6.5Q-25,-11.5 -20,-11.5Z',walker=(y,c,s)=>`<g transform="translate(0,${y}) scale(1,${s})"><ellipse cx="8" cy="-5" rx="6" ry="3.5" fill="#14191D"/><ellipse cx="-8" cy="5" rx="6" ry="3.5" fill="#14191D"/><ellipse rx="8" ry="11.5" fill="${c}" stroke="#14191D" stroke-width="2.2"/><circle cx="1" r="4.8" fill="#F8F1D4" stroke="#14191D" stroke-width="1.6"/><circle cx="1" r="2" fill="#D9C48A"/></g>`;
+const BYS=[[`<path d="${HULL}"/>`,`<path d="${HULL}" fill="#fff" stroke="#14191D" stroke-width="3"/><circle cx="-8" r="5" fill="#7440B4"/><circle cx="7" r="5" fill="#2FA0D8"/>`],
+ [`<path d="${CAR}"/>`,[-19,8].map(x=>[-14,9.5].map(y=>`<rect x="${x}" y="${y}" width="10" height="4.5" rx="1.5" fill="#14191D"/>`).join('')).join('')+`<path d="${CAR}" fill="#FFC928" stroke="#14191D" stroke-width="3"/><path d="M12,-8.5Q16,0 12,8.5L5,7Q8,0 5,-7ZM-20,-7.5L-15,-6.5V6.5L-20,7.5Z" fill="#27434F"/><circle cx="-3.5" cy="-4.7" r="4" fill="#7440B4"/><circle cx="-3.5" cy="4.7" r="4" fill="#2FA0D8"/>`],
+ ['<ellipse cy="-13" rx="9" ry="12.5"/><ellipse cy="13" rx="9" ry="12.5"/>',walker(-13,'#7440B4',1)+walker(13,'#2FA0D8',-1)]];
 function boot(R){
  const A=R.A,N=A.length,col=w=>COLOURS[w%COLOURS.length];
+ // the marker for each of BYS as a picture, in the players' colours, with its shadow; it pops when it changes
+ const VEH_PX=40,VEH=BYS.map(([o,d])=>{const im=new Image(),svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-30 -30 60 60" width="${VEH_PX*3}" height="${VEH_PX*3}"><g transform="translate(2,3)" fill="rgba(0,0,0,.3)">${o}</g>${d.replace(/#7440B4/g,col(0)).replace(/#2FA0D8/g,col(1))}</svg>`;im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);return im});
+ let vk=0,vt0=0;
  const local=s=>new Date((R.start+s+R.off*60)*1000);
  const fmt=s=>{const d=local(s);let h=d.getUTCHours(),m=d.getUTCMinutes();const ap=h>=12?'pm':'am';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap};
  const day=local(0).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
@@ -335,9 +352,11 @@ function boot(R){
   // a solid marker on each glow, so a light player colour still shows on blue water
   C.forEach(c=>{if(c.t>now)return;const p=at(c.t,XY);g.beginPath();g.arc(p.x,p.y,5.5,0,7);g.fillStyle=col(c.w);g.fill();g.lineWidth=2;g.strokeStyle='#14191D';g.stroke()});
   C.forEach(c=>{const age=now-c.t,life=SPEED*1.5;if(age<0||age>life)return;const p=at(c.t,XY),k=age/life;g.strokeStyle=col(c.w);g.globalAlpha=1-k;g.lineWidth=3;for(const o of[0,.35]){g.beginPath();g.arc(p.x,p.y,8+k*60+o*40,0,7);g.stroke()}g.globalAlpha=1});
-  if(P.length){const b=at(now,XY);g.save();g.translate(b.x,b.y);g.rotate(steer(v,b));g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(2,3,17,7,0,0,7);g.fill();
+  if(P.length){const b=at(now,XY),k=byAt(R,now),im=VEH[k];g.save();g.translate(b.x,b.y);g.rotate(steer(v,b));
+   if(k!==vk){vk=k;vt0=performance.now()}const age=(performance.now()-vt0)/1000,pop=vt0&&age<.45?1+.35*Math.sin(Math.PI*age/.45):1;g.scale(pop,pop);
+   if(im&&im.complete&&im.naturalWidth)g.drawImage(im,-VEH_PX/2,-VEH_PX/2,VEH_PX,VEH_PX);else{g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(2,3,17,7,0,0,7);g.fill();
    g.fillStyle='#F8FAFC';g.strokeStyle='#14191D';g.lineWidth=2;g.beginPath();g.moveTo(18,0);g.quadraticCurveTo(7,-8,-14,-6.5);g.lineTo(-14,6.5);g.quadraticCurveTo(7,8,18,0);g.fill();g.stroke();
-   A.slice(0,3).forEach((a,w)=>{g.fillStyle=col(w);g.beginPath();g.arc(-2-w*6,w%2?2.5:-2.5,3,0,7);g.fill()});g.restore()}
+   A.slice(0,3).forEach((a,w)=>{g.fillStyle=col(w);g.beginPath();g.arc(-2-w*6,w%2?2.5:-2.5,3,0,7);g.fill()})}g.restore()}
   photo(g,W,H)}
  function draw(){if(!og)return;const W=ov.clientWidth,H=ov.clientHeight;aim(live,W,H);og.clearRect(0,0,W,H);scene(og,live,W,H);if(rg){rg.clearRect(0,0,rc.clientWidth,rc.clientHeight);race(rg,rc.clientWidth,rc.clientHeight)}}
  function race(g,W,H){const pad=12,max=Math.max(3,...A.map((_,w)=>C.filter(c=>c.w===w).length));

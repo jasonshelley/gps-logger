@@ -61,3 +61,10 @@ tiles as the TV review and the app, in place of the cartoon map. `MT_KEY` in `we
 code, so the cartoon map shows. The key is never committed: the "Publish site" workflow (`.github/workflows/pages.yml`) fills it in from the `MAPTILER_KEY` secret when the site is published (Pages source must be "GitHub Actions"). It is the app's key, already readable in the public APKs; Jason chose to share it (2026-12-29) since his plan allows one key.
 With a key, the map credit "© MapTiler © OpenStreetMap contributors" and the MapTiler logo show on the page and are
 drawn into every video, as MapTiler's free plan asks. Raster fades are off, so a zoom never shows tiles fading in.
+
+## Boat, car or on foot
+
+The marker is the boat, a car or two people walking (Jason, 2026-12-29), drawn from the same pictures as the TV
+review. The app works out which from the map's water and adds the changes to the link after the catches: a count,
+then for each a kind (0 boat, 1 car, 2 on foot) and its seconds since the change before. A link without them is all
+boat. The marker pops for 0.45 s when it changes. A slow stretch whose middle isn't in the boat is never a drift.
