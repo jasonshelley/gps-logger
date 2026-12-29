@@ -766,7 +766,7 @@ void main() {
       await tester.runAsync(() => repo.db.close());
     });
 
-    sweep('the TV review setup fits at font ×$scale, and takes added photos', (tester) async {
+    sweep('the TV review setup fits at font ×$scale, with nothing to choose', (tester) async {
       _useS21(tester);
       final tmp = Directory.systemTemp.createTempSync('catchlog');
       final repo = await tester.runAsync(() => _repoWithFixtures(tmp));
@@ -779,63 +779,20 @@ void main() {
         }
       }
 
-      final at = trip.stats.start;
-      String two(int n) => n.toString().padLeft(2, '0');
-      final name = '${at.year}${two(at.month)}${two(at.day)}_${two(at.hour)}${two(at.minute)}${two(at.second)}.jpg';
-      await tester.pumpWidget(_app(
-          services,
-          TvReviewScreen(tripId: trip.id, findPhotos: false, pickPhotos: () async => [
-                XFile.fromData(Uint8List(4), name: name, path: name),
-                XFile.fromData(Uint8List(4), name: '20010101_000000.jpg', path: '20010101_000000.jpg'),
-              ]),
-          scale));
+      // a photo added by hand, back when that was possible, still counts; one from another time doesn't
+      await tester.runAsync(() async {
+        await repo.reviewPhotoDir.create(recursive: true);
+        for (final ms in [trip.stats.startMs, DateTime(2001).millisecondsSinceEpoch]) {
+          await File('${repo.reviewPhotoDir.path}/$ms-4.jpg').writeAsBytes([1, 2, 3, 4]);
+        }
+      });
+      await tester.pumpWidget(_app(services, TvReviewScreen(tripId: trip.id, findPhotos: false), scale));
       for (var i = 0; i < 20 && !tester.any(find.text('Start on this phone')); i++) {
         await settle();
       }
-      expect(find.text('Start on this phone'), findsOneWidget);
-      expect(find.textContaining('no photos'), findsOneWidget);
+      expect(find.textContaining('1 photo'), findsOneWidget);
+      expect(find.textContaining('Choose'), findsNothing);
       expect(_overflows(tester), isEmpty, reason: 'setup');
-      final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
-      await tester.scrollUntilVisible(find.text('Choose photos'), 100, scrollable: list);
-      await tester.ensureVisible(find.text('Choose photos'));
-      await tester.pump();
-      await tester.tap(find.text('Choose photos'));
-      await settle();
-      await settle();
-      expect(find.textContaining('No photos on this phone'), findsOneWidget);
-      await tester.ensureVisible(find.text('Add from OneDrive or files'));
-      await tester.pump();
-      await tester.tap(find.text('Add from OneDrive or files'));
-      for (var i = 0; i < 10 && !tester.any(find.textContaining('Left out')); i++) {
-        await settle();
-      }
-      expect(find.textContaining('1 photo from another date'), findsOneWidget);
-      expect(await tester.runAsync(() => repo.reviewPhotoDir.list().length), 1);
-      expect(_overflows(tester), isEmpty, reason: 'photo to choose');
-      // ticked to start with; a tap leaves it out, and that's kept
-      final tick = find.byIcon(Icons.check_circle_rounded);
-      expect(tick, findsOneWidget);
-      await tester.tap(tick);
-      await settle();
-      expect(tick, findsNothing);
-      expect((await tester.runAsync(repo.photoChoices))!.values, [false]);
-      await tester.tap(find.byIcon(Icons.circle_outlined));
-      await settle();
-      expect((await tester.runAsync(repo.photoChoices))!.values, [true]);
-      await tester.pageBack();
-      await settle();
-      await settle();
-      expect(find.textContaining('1 photo'), findsWidgets);
-      await tester.scrollUntilVisible(find.text('Remove 1 added'), 50, scrollable: list);
-      expect(_overflows(tester), isEmpty, reason: 'photo added');
-      await tester.ensureVisible(find.text('Remove 1 added'));
-      await tester.pump();
-      // the message about the photo left out may still cover the button
-      tester.widget<TextButton>(find.widgetWithText(TextButton, 'Remove 1 added')).onPressed!();
-      for (var i = 0; i < 10 && tester.any(find.text('Remove 1 added')); i++) {
-        await settle();
-      }
-      expect(await tester.runAsync(() => repo.reviewPhotoDir.list().length), 0);
       await tester.runAsync(() => repo.db.close());
     });
 

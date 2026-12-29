@@ -81,8 +81,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final s = d.trip.stats;
     final l = <(int, AssetEntity)>[
       for (final a in [...ph.byCatch.values.expand((x) => x), ...ph.unmatched])
-        if (a.createDateTime.millisecondsSinceEpoch >= s.startMs && a.createDateTime.millisecondsSinceEpoch <= s.endMs)
-          (a.createDateTime.millisecondsSinceEpoch, a)
+        if (ph.atMs[a.id] case final at? when at >= s.startMs && at <= s.endMs) (at, a)
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     return l;
   }
@@ -139,7 +138,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final d = _data;
     if (d == null) return;
     try {
-      final ph = await PhotoService.forTrip(d);
+      final ph = await PhotoService.forTrip(d, await AppScope.of(context).repo.trips());
       if (mounted) {
         setState(() {
           _photos = ph;
@@ -824,7 +823,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       ),
       _ => (
         'Add your photos',
-        'Catch Log can find the photos you took on this trip and put each on the right catch, by time. '
+        'Catch Log can find the photos you took on this trip by itself, and put each on the right catch. '
             'Photos stay on your phone.',
         'Allow photo access',
       ),

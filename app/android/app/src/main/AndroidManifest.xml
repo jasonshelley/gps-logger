@@ -17,6 +17,8 @@
     <!-- Matching gallery photos to catches by time. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <!-- Where a photo was taken, for one from the same day but another time. -->
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
 
     <!-- Map tiles (OpenFreeMap) and weather (Open-Meteo). -->
     <uses-permission android:name="android.permission.INTERNET" />
