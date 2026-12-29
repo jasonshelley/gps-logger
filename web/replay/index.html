@@ -126,6 +126,21 @@ const stretches=(P,m)=>{const l=[];for(let k=0;k<P.length;k++)if(P[k].m===m){let
 // how well a drift paid: fish for the time, with half an hour added so one lucky fish on a short drift doesn't win
 const paid=(fish,s)=>fish/(s/3600+.5);
 const dist=(a,b)=>{const r=6371e3,f=Math.PI/180,dl=(b.lat-a.lat)*f,dn=(b.lon-a.lon)*f;const h=Math.sin(dl/2)**2+Math.cos(a.lat*f)*Math.cos(b.lat*f)*Math.sin(dn/2)**2;return 2*r*Math.asin(Math.sqrt(h))};
+// The parts of a slow stretch that are drifting. A slow motor to adjust position stands out against the drift's own
+// speed: it ends the drift, and the next starts after it. The slowing down and speeding up at the ends come off too. A
+// move with a fish in it stays, and a part under 3 minutes with no fish is motoring. The same rule as drifts.dart.
+// dist(a,b) is metres between points, sec(k) the seconds of point k, fish([a,b]) whether one was caught in there.
+const MOVE={kmh:2.5,times:2,endKmh:2,endTimes:1.5,m:15,winS:6};
+function withoutMoves(P,[a,b],dist,sec,fish){const v=[],out=[];
+ for(let k=a;k<=b;k++){let i=k,j=k;while(i>a&&sec(k)-sec(i)<MOVE.winS)i--;while(j<b&&sec(j)-sec(k)<MOVE.winS)j++;v.push(j>i?dist(P[i],P[j])/(sec(j)-sec(i))*3.6:0)}
+ // the middle speed by time, as a thinned track has fewer points where the boat goes slowly
+ const w=v.map((_,n)=>sec(Math.min(b,a+n+1))-sec(Math.max(a,a+n-1))),order=v.map((_,n)=>n).sort((x,y)=>v[x]-v[y]);
+ let left=w.reduce((x,y)=>x+y,0)/2,own=0;for(const n of order){own=v[n];if((left-=w[n])<=0)break}
+ const from=Math.max(MOVE.kmh,MOVE.times*own),until=Math.max(MOVE.endKmh,MOVE.endTimes*own);let start=a;
+ for(let i=a;i<=b;i++){if(v[i-a]<=until)continue;let j=i,top=v[i-a];while(j<b&&v[j+1-a]>until){j++;top=Math.max(top,v[j-a])}
+  if(top>from&&(i===a||j===b||dist(P[i],P[j])>=MOVE.m)&&!fish([i,j])){if(i>start)out.push([start,i]);start=j}i=j}
+ if(b>start)out.push([start,b]);
+ const l=out.filter(q=>sec(q[1])-sec(q[0])>=MIN_DRIFT_S||fish(q));return l.length?l:[[a,b]]}
 function prepare(R){
  const P=R.P,n=P.length;
  // km/h over a few points either side
@@ -139,6 +154,8 @@ function prepare(R){
  const fish=([a,b])=>R.C.some(c=>c.t>=P[a].t&&c.t<=P[b].t),near=(p,q)=>p.some(x=>q.some(y=>dist(P[x],P[y])<SAME_PLACE_M)),ends=all.filter(q=>!slow.includes(q));
  slow=slow.filter(p=>fish(p)||P.slice(p[0],p[1]+1).some(q=>dist(q,P[p[0]])>=30)&&!ends.some(q=>near(p,q)));
  const s0=slow[0],s1=slow[slow.length-1];if(slow.length>1&&!fish(s0)&&!fish(s1)&&dist(P[s0[1]],P[s1[0]])<SAME_PLACE_M)slow=slow.slice(1,-1);
+ // short slow motors to adjust position aren't drifting (Jason, 2026-12-29; same rule as the TV review)
+ slow=slow.flatMap(s=>withoutMoves(P,s,dist,k=>P[k].t,fish));
  // how each one went: speed over the ground, two minutes at a time so GPS wobble doesn't add to it, and which way
  const pos=t=>{let i=0;while(i+1<n&&P[i+1].t<=t)i++;const a=P[i],b=P[Math.min(n-1,i+1)],u=b.t>a.t?Math.min(1,(t-a.t)/(b.t-a.t)):0;return{lat:a.lat+(b.lat-a.lat)*u,lon:a.lon+(b.lon-a.lon)*u}};
  const D=slow.map(([a,b],i)=>{for(let q=a;q<=b;q++)P[q].d=i;const s=P[b].t-P[a].t,k=Math.max(1,Math.round(s/120)),l=Array.from({length:k+1},(_,j)=>pos(P[a].t+s*j/k)),net=dist(l[0],l[k]);let far=0;for(let j=1;j<=k;j++)far+=dist(l[j-1],l[j]);

@@ -26,7 +26,7 @@ One steady pace, drifting or motoring: 60× real time, so an hour on the water p
 
 ## Drifts
 
-A drift is a slow stretch (under 5 km/h, 3 minutes or more) between two motoring runs, on the water. Launching, docking and waiting at the ramp aren't drifts (Jason, 2026-12-26). It's the TV review's rule. This page doesn't know where the shoreline is, so it takes the place where the session starts and ends slowly as the ramp. On the five Bemm sessions the two find the same 41 drifts.
+A drift is a slow stretch (under 5 km/h, 3 minutes or more) between two motoring runs, on the water. Launching, docking and waiting at the ramp aren't drifts (Jason, 2026-12-26). It's the TV review's rule. A short slow motor to shift position inside one (a burst well above that drift's own middle speed) ends it, and the next starts after it (Jason, 2026-12-29). This page doesn't know where the shoreline is, so it takes the place where the session starts and ends slowly as the ramp. On the five Bemm sessions the two find the same 41 drifts.
 
 The Drifts only view (2026-12-28) was taken out the same day: the dots and lines show the drifts on the main map. The full-time card still lists each drift's score and marks the one that **paid best**. That drift has two fish or more, and the most fish for its time with half an hour added, so one lucky fish on a short drift doesn't win. The anglers' fish are never added together.
 
