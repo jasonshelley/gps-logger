@@ -188,7 +188,7 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(find.text('Catch Log'), findsWidgets);
+      expect(find.text('The Big League'), findsWidgets);
       expect(_overflows(tester), isEmpty);
       // Scroll through the whole list; the trip cards may start off screen.
       var sawTrips = tester.any(find.byType(TripCard));

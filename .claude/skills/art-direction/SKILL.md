@@ -1,6 +1,6 @@
 ---
 name: art-direction
-description: Run an art direction session for this project's look - the fishing game on the logger's screen (retro pixel-art lake, achievements, scores) and the Catch Log app. Jason isn't a designer and doesn't give technical direction, so this interviews him in plain language, shows rendered options to pick from, translates his reactions into concrete design changes, and records every decision in docs/art-direction.md. Load whenever he asks about the look, style, colours, fonts, icons, art, "making it look better", design ideas, or Gemini / Nano Banana prompts for art, or types /art-direction.
+description: Run an art direction session for this project's look - the fishing game on the logger's screen (retro pixel-art lake, achievements, scores) and The Big League app. Jason isn't a designer and doesn't give technical direction, so this interviews him in plain language, shows rendered options to pick from, translates his reactions into concrete design changes, and records every decision in docs/art-direction.md. Load whenever he asks about the look, style, colours, fonts, icons, art, "making it look better", design ideas, or Gemini / Nano Banana prompts for art, or types /art-direction.
 ---
 
 # Art direction
@@ -35,7 +35,7 @@ Jason has taste but not design vocabulary. Your job is to be the art director's 
 | **Logger pictures** | Backgrounds are 166 x 288 RGB565, about 95 KB of flash each, converted from `assets/backgrounds/` by `tools/convert_backgrounds.py`. The outlined digits and the fish are drawn by `tools/make_scenes.py` and `tools/make_fish.py`. Flash is 4 MB shared with two firmware slots, so every new picture needs its size counted |
 | **Logger animation** | Only while the screen is bright, and only small regions (the C6 has no FPU; redraws are strips) |
 | **Angler colours** | Each angler has one of the logger's six colours (`src/anglers.cpp`), used for their name pill and catch banner on the logger and their colour in the app. Changing that palette touches firmware and app together |
-| **Catch Log app** | Flutter, Material 3, Android. Main phone is a Galaxy S21: 360 x 800 dp. Light and dark themes both matter. Used on a boat: sun glare, wet hands. Code: `app/lib/ui/`. It still has its original teal Material look, not the logger's retro one |
+| **The Big League app** | Flutter, Material 3, Android. Main phone is a Galaxy S21: 360 x 800 dp. Light and dark themes both matter. Used on a boat: sun glare, wet hands. Code: `app/lib/ui/`. It still has its original teal Material look, not the logger's retro one |
 
 ## The interview
 

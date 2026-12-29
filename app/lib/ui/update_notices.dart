@@ -58,7 +58,7 @@ class AppUpdateNotice extends StatelessWidget {
       case UpdatePhase.available:
         return _Notice(
           title: 'App update available',
-          body: 'There\'s a new version of Catch Log.',
+          body: 'There\'s a new version of The Big League.',
           button: 'Update now',
           onPressed: updater.install,
         );

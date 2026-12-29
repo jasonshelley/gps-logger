@@ -232,7 +232,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _showAbout() {
     showAboutDialog(
       context: context,
-      applicationName: 'Catch Log',
+      applicationName: 'The Big League',
       applicationVersion: _updater?.installed?.versionName ?? '0.1.0',
       applicationIcon: const Icon(Icons.phishing_rounded, size: 40),
       children: const [

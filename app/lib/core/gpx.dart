@@ -34,7 +34,7 @@ String buildGpx({
 }) {
   final b = StringBuffer()
     ..writeln('<?xml version="1.0" encoding="UTF-8"?>')
-    ..writeln('<gpx version="1.1" creator="Catch Log" xmlns="http://www.topografix.com/GPX/1/1">')
+    ..writeln('<gpx version="1.1" creator="The Big League" xmlns="http://www.topografix.com/GPX/1/1">')
     ..writeln('  <metadata><name>${_esc(name)}</name></metadata>');
 
   for (final c in catches) {

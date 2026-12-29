@@ -1,6 +1,6 @@
 # ESP32-C6 fishing GPS logger
 
-A handheld GPS logger on a Waveshare ESP32-C6-LCD-1.47. It records the boat's track, catches and battery to an SD card and never deletes them; a button per angler marks each catch (hold it to undo). The Catch Log app syncs whatever it doesn't have yet over Bluetooth LE whenever it's opened nearby, while the logger goes on recording.
+A handheld GPS logger on a Waveshare ESP32-C6-LCD-1.47. It records the boat's track, catches and battery to an SD card and never deletes them; a button per angler marks each catch (hold it to undo). The Big League app syncs whatever it doesn't have yet over Bluetooth LE whenever it's opened nearby, while the logger goes on recording.
 
 - Requirements and decisions: [docs/requirements.md](docs/requirements.md)
 - Data on the card: [docs/data-format.md](docs/data-format.md)
@@ -179,7 +179,7 @@ The LED is on the back of the board, so from the front only its glow can be seen
 
 ### Trip meter
 
-The screen's trip depends on whether a **home** is set (Catch Log > Settings > Home: tap the map at the ramp or marina; the logger gets it at the next sync):
+The screen's trip depends on whether a **home** is set (The Big League > Settings > Home: tap the map at the ramp or marina; the logger gets it at the next sync):
 
 - **With a home**, a trip is the time away from it. It starts once 30 good fixes in a row (about 30 s) are more than 100 m past the home circle (100 m radius to start), and ends once 30 in a row are back inside. Poor fixes are skipped, and the 100 m margin keeps a logger indoors by a window from ever starting a trip. At home the card says **Last trip** and keeps showing it until the next one starts. See [docs/metrics.md](docs/metrics.md#trips).
 - **With no home**, the trip is the day: it starts from zero with the first track point or catch of a new local day.

@@ -1,6 +1,6 @@
 # TV score review
 
-A video game style look back at the fishing, made for the TV after a session. **TV review** in Catch Log opens it, from the trip screen or from the TV button at the top of the home screen (the latest session). Jason asked for it on 2026-12-26: like the replay, but with more data and stats, per session, per day and for the trip, with the map as the centrepiece everywhere.
+A video game style look back at the fishing, made for the TV after a session. **TV review** in The Big League opens it, from the trip screen or from the TV button at the top of the home screen (the latest session). Jason asked for it on 2026-12-26: like the replay, but with more data and stats, per session, per day and for the trip, with the map as the centrepiece everywhere.
 
 ## What it shows
 

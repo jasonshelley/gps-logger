@@ -810,18 +810,18 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final (title, body, button) = switch (access) {
       PhotoAccess.limited => (
         'Only some photos are shared',
-        'To find the photos from this trip by itself, Catch Log needs to see them all. In Settings, tap Permissions, '
+        'To find the photos from this trip by itself, The Big League needs to see them all. In Settings, tap Permissions, '
             'then Photos and videos, then Always allow all.',
         'Open Settings',
       ),
       PhotoAccess.denied => (
         'Photo access is off',
-        'To put your photos on the right catch, allow Photos for Catch Log in Settings.',
+        'To put your photos on the right catch, allow Photos for The Big League in Settings.',
         'Open Settings',
       ),
       _ => (
         'Add your photos',
-        'Catch Log can find the photos you took on this trip by itself, and put each on the right catch. '
+        'The Big League can find the photos you took on this trip by itself, and put each on the right catch. '
             'Photos stay on your phone.',
         'Allow photo access',
       ),

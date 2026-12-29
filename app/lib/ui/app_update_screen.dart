@@ -124,7 +124,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Android needs your OK, once, for Catch Log to install its own updates. '
+              const Text('Android needs your OK, once, for The Big League to install its own updates. '
                   'Turn on "Allow from this source", then come back here.'),
               const SizedBox(height: 12),
               FilledButton(onPressed: u.openInstallSettings, child: const Text('Open settings')),

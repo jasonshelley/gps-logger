@@ -1,6 +1,6 @@
 # Art direction
 
-The agreed look for the fishing game on the logger's screen and for the Catch Log app. Each section has two layers: what was decided in plain words, and the spec code follows. The game itself (rules, pages, achievements) is in [game.md](game.md).
+The agreed look for the fishing game on the logger's screen and for The Big League app. Each section has two layers: what was decided in plain words, and the spec code follows. The game itself (rules, pages, achievements) is in [game.md](game.md).
 
 It's kept up to date by the `art-direction` skill (`.claude/skills/art-direction/SKILL.md`): start a session with `/art-direction`. Mockups behind later decisions are in `design/explorations/`.
 
@@ -124,7 +124,7 @@ Decided (as built):
 - **Undo and "not saved" signs: quick and plain** (picked 2026-12-09 over driftwood grey, a pinned notice, and the same sign crossed out; `design/explorations/2026-12-09-undo-signs/`, D). **Undo**: a small wooden sign (same wood and edges as the catch sign, about 112 x 70 px, centred in the catcher's half) with just an undo arrow (26 px, cream) and the new count in 48 px outlined digits. No words, no fuss about awards: any coins the catch earned quietly disappear from his columns. **Not saved**: the full catch sign in red `#C62828` with a `#6B0000` border and `#4A0000` shadow, "NOT SAVED" (Fredoka 24, white with a 4 px `#6B0000` outline) and "That catch didn't count. / Check the SD card." (Fredoka 12, white). **Red is kept for this alone**: nothing else in the game uses it, so it can't be missed. Built 2026-12-09.
 - **Awards replaces Standings** (Jason, 2026-12-10, `design/explorations/2026-12-10-awards/`, C2). Two anglers: no boards and no title, each angler's half of the picture with their name tag (their colour, the name at 16 and "11 FISH" at 12 beside it) where the Catches tag sits, then a 40 px gold medal per kind of award earned this session (3 px ink edge, 2 px `#0A1220` shadow, the 26 px symbol), its name under it in a small white-on-dark pill (`#0A1220` at 70%), and a white "x2" badge on the medal when earned more than once. Medals are centred across the half; with three, long names go on two lines and the slots tighten. Same medals for both anglers: the colour is on the name tag only. "NO AWARDS YET" in the same pill when there are none. One, three or four anglers keep the ranked boards. At session end the WINNER medal appears and the page stays up until a press.
 
-## Catch Log app
+## The Big League app
 
 **Lake banner** (picked 2026-12-09 over leaving it as it is, game parts only, and cabin all through; `design/explorations/2026-12-09-app-home/`, D). The home screen opens with the lake picture for the time of day as a big banner, the app bar and trip meter over it in white, with the counts in the logger's outlined digits. Below it, plain warm cards: background `#FBF7EF`, white cards with a 1 px `#EADFCB` edge, trip names in Fredoka, day labels in `#8A5A34`, angler chips on `#F3E6C8`, each trip's points and award coins beside the angler. The Sync button is a cream `#FBECCB` button with a 2 px `#4A2C17` edge and hard shadow.
 

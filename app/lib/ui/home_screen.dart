@@ -211,7 +211,7 @@ class _HomeScreenState extends State<HomeScreen> {
           body: CustomScrollView(
             slivers: [
               // With trips, the lake banner is the app bar; before that, a plain one.
-              if (data == null || empty) SliverAppBar.large(title: const Text('Catch Log'), actions: [_settingsButton()]),
+              if (data == null || empty) SliverAppBar.large(title: const Text('The Big League'), actions: [_settingsButton()]),
               if (data == null || empty) _notices(),
               if (data == null || empty) _strip(),
               if (data == null)
@@ -253,7 +253,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           children: [
                             const SizedBox(width: 20),
                             Expanded(
-                              child: Text('Catch Log', style: onLake(fredoka(24, color: Colors.white))),
+                              child: Text('The Big League', style: onLake(fredoka(24, color: Colors.white))),
                             ),
                             IconButton(
                               tooltip: 'TV review',

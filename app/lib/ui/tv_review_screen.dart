@@ -297,7 +297,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
             title: 'Photos',
             text: _access == PhotoAccess.notAsked
                 ? 'Allow all photos, and the ones from these sessions come up in the review by themselves.'
-                : "Catch Log can't see all your photos. In Settings, tap Permissions, then Photos and videos, "
+                : "The Big League can't see all your photos. In Settings, tap Permissions, then Photos and videos, "
                     'then Always allow all. The ones from these sessions then come up by themselves.',
             child: OutlinedButton(
               onPressed: _allowPhotos,

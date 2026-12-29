@@ -109,12 +109,12 @@ class _HomePlaceScreenState extends State<HomePlaceScreen> {
       var perm = await Geolocator.checkPermission();
       if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
       if (perm == LocationPermission.deniedForever) {
-        _say('Catch Log isn\'t allowed your location. Allow it in Settings, then try again.');
+        _say('The Big League isn\'t allowed your location. Allow it in Settings, then try again.');
         await Geolocator.openAppSettings();
         return;
       }
       if (perm == LocationPermission.denied) {
-        _say('Catch Log needs your location to put home where you are.');
+        _say('The Big League needs your location to put home where you are.');
         return;
       }
       final pos = await Geolocator.getCurrentPosition(

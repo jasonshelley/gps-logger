@@ -1,6 +1,8 @@
-# Catch Log: the Android app
+# The Big League: the Android app
 
-Catch Log is the phone companion for the logger. It syncs the logger's data over Bluetooth LE, works out trips and catches from it, and shows each trip on a map with a replay, the catches per angler, matching gallery photos and the conditions at each catch. It's phase 1 of [premium-proposal.md](premium-proposal.md).
+The Big League is the phone companion for the logger. It syncs the logger's data over Bluetooth LE, works out trips and catches from it, and shows each trip on a map with a replay, the catches per angler, matching gallery photos and the conditions at each catch. It's phase 1 of [premium-proposal.md](premium-proposal.md).
+
+The app was called Catch Log until 2026-12-29. The old name stays where phones and links depend on it: the Android id `au.shelley.catch_log`, the database `catch_log.db`, the signing secrets, and the `catch-log-*.apk` file, which installed apps look for when they update.
 
 - Flutter, Android only for now. Nothing in the code rules out iOS later.
 - Local-first: SQLite on the phone, no account, no cloud.
@@ -11,7 +13,7 @@ The code is in [`app/`](../app).
 ## Using it
 
 1. Switch the logger on. (With firmware from before protocol version 6, also hold its **BOOT** button for 2 seconds, until its screen says "Transfer". The app says so.)
-2. Open Catch Log near it. It looks for the logger quietly whenever it's on screen, connects and syncs by itself, and shows how it's going at the top of the home screen. The first time, tap **Sync**, so Android can ask for **Nearby devices**. That permission is Bluetooth only: the scan is declared `neverForLocation`.
+2. Open The Big League near it. It looks for the logger quietly whenever it's on screen, connects and syncs by itself, and shows how it's going at the top of the home screen. The first time, tap **Sync**, so Android can ask for **Nearby devices**. That permission is Bluetooth only: the scan is declared `neverForLocation`.
 3. The sync brings across everything this phone doesn't have yet: GPS track, catches and other events, and battery readings ([data-format.md](data-format.md)). It comes in pieces of up to 64 KB. Each piece is checked (CRC-32), saved, and only then acknowledged, so the logger's upload log for this phone never runs ahead of what the phone has. A piece that fails or is interrupted comes again next time. Nothing on the logger is deleted, and the app never mentions files.
 4. The logger goes on recording all through, and the home screen says so. (Older firmware stops until BOOT is held again, and the home screen says that.)
 5. Trips appear on the home screen. Tap one for the map, replay, catches and conditions.

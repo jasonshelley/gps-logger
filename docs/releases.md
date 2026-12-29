@@ -1,6 +1,6 @@
 # Releases: building on GitHub, installing on the phone
 
-GitHub Actions ([build.yml](../.github/workflows/build.yml)) builds the logger firmware and the Catch Log app on every pull request and every push to `main`. The firmware is bundled inside the app, so one download carries both.
+GitHub Actions ([build.yml](../.github/workflows/build.yml)) builds the logger firmware and The Big League app on every pull request and every push to `main`. The firmware is bundled inside the app, so one download carries both.
 
 | Event | What happens |
 | --- | --- |
@@ -14,7 +14,7 @@ Version codes are `100 + the workflow run number`, so every build is newer than 
 
 ## One-off setup at home: the signing key
 
-Android only installs an update signed with the same key as the app already on the phone. The phone's Catch Log was built on the PC and signed with the PC's Android debug key, so the Actions builds use that same key. That way updates install over the top and keep every trip.
+Android only installs an update signed with the same key as the app already on the phone. The phone's copy of The Big League was built on the PC and signed with the PC's Android debug key, so the Actions builds use that same key. That way updates install over the top and keep every trip.
 
 On the PC, in PowerShell:
 
@@ -42,7 +42,7 @@ The app updates itself from this repo's GitHub Releases ([app_update.dart](../ap
 | Which release | The highest build number (the `-b<n>` at the end of the tag, which is also the APK's version code) newer than the installed app |
 | Stable or beta | **Stable** looks only at releases from `main`. **Beta too** includes pull request pre-releases. Android can't install an older build, so after a beta you stay on it until a newer build comes out on your channel. |
 | Download | The APK (arm64 only, about 52 MB). The app checks its size and its SHA-256 against the `digest` GitHub publishes for the asset. |
-| Install | Android's PackageInstaller. The first time, Android asks you to allow Catch Log to install apps (**Allow from this source**). After that, each update is one tap on Android's confirm screen. On Android 12 and later it may skip that screen once the app has installed itself. |
+| Install | Android's PackageInstaller. The first time, Android asks you to allow The Big League to install apps (**Allow from this source**). After that, each update is one tap on Android's confirm screen. On Android 12 and later it may skip that screen once the app has installed itself. |
 | Protection | Android refuses an APK signed with any key but the installed app's, so only builds signed with the key in the repo secrets install. |
 
 Trips, settings and the kept logger firmware all survive an update. The new app brings the logger's firmware with it, which may be the version the logger already has.

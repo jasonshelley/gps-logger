@@ -144,7 +144,7 @@ class _SyncScreenState extends State<SyncScreen> {
         return _Centered(
           visual: const _IconBubble(Icons.bluetooth_rounded),
           title: 'Allow Nearby devices',
-          body: 'Catch Log uses Bluetooth to download trips from your logger. '
+          body: 'The Big League uses Bluetooth to download trips from your logger. '
               'Android calls this "Nearby devices". It doesn\'t use your location.',
           actions: [FilledButton(onPressed: s.requestPermission, child: const Text('Allow'))],
         );
@@ -153,7 +153,7 @@ class _SyncScreenState extends State<SyncScreen> {
         return _Centered(
           visual: const _IconBubble(Icons.bluetooth_disabled_rounded, error: true),
           title: 'Bluetooth permission is off',
-          body: 'Open Settings, tap Permissions, and allow Nearby devices for Catch Log. Then come back here.',
+          body: 'Open Settings, tap Permissions, and allow Nearby devices for The Big League. Then come back here.',
           actions: [
             FilledButton(onPressed: BlePermissions.openSettings, child: const Text('Open Settings')),
             OutlinedButton(onPressed: s.start, child: const Text('I\'ve allowed it')),
@@ -183,7 +183,7 @@ class _SyncScreenState extends State<SyncScreen> {
           bodyWidget: _Tips([
             if (s.link.records == false) findOld else 'Check that the logger is switched on.',
             'Keep the phone within a few metres of it.',
-            'Only one phone can connect at a time. Close Catch Log on any other phone nearby.',
+            'Only one phone can connect at a time. Close The Big League on any other phone nearby.',
             if (s.link.records == null) 'If the logger hasn\'t been updated for a while: $findOld',
           ]),
           actions: [FilledButton(onPressed: s.start, child: const Text('Try again'))],

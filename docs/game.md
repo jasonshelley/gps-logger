@@ -1,6 +1,6 @@
 # The fishing game
 
-The logger and Catch Log are a little game for the anglers on the boat. The
+The logger and The Big League are a little game for the anglers on the boat. The
 catch count is the game: anglers rank by fish, and a few awards mark things
 worth bragging about. The full design (awards still to come, seasons) is in the
 design doc: https://claude.ai/artifact/V71r9JfMgN9A9dpdid9nWr

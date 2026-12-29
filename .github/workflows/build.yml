@@ -1,6 +1,6 @@
 name: Build and release
 
-# Builds the logger firmware and the Catch Log app on every pull request and
+# Builds the logger firmware and The Big League app on every pull request and
 # every push to main, with the firmware bundled inside the app.
 #
 #   pull request  -> tests, builds, then a beta (pre-)release for that PR

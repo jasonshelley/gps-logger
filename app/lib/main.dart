@@ -106,7 +106,7 @@ class _CatchLogAppState extends State<CatchLogApp> {
     return AppScope(
       services: widget.services,
       child: MaterialApp(
-        title: 'Catch Log',
+        title: 'The Big League',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),
