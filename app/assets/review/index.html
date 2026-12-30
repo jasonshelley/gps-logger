@@ -28,6 +28,7 @@ html,body{margin:0;height:100%;background:#0b1214;color:var(--ink);font:500 30px
 #land canvas,#land svg,#trail canvas{position:absolute;left:0;top:0;overflow:visible}
 .pic{overflow:visible;visibility:hidden}.pic.on{visibility:visible}
 #land .pic,#trail .pic{will-change:transform,opacity}
+#trail .hot{z-index:-1}
 #light>*{position:absolute;left:0;top:0;will-change:transform,opacity}
 #tint{left:-400px!important;top:-200px!important;width:2720px;height:1480px}
 #shine{width:2200px;height:2200px;margin:-1100px 0 0 -1100px}
@@ -36,8 +37,6 @@ html,body{margin:0;height:100%;background:#0b1214;color:var(--ink);font:500 30px
 #tail{width:480px;height:480px;margin:-240px 0 0 -240px}
 #boat.on,#shade.on,#tail.on{visibility:visible}
 #spots>*{position:absolute;left:0;top:0;width:0;height:0;will-change:transform}
-#spots .hs{position:absolute;left:-100px;top:-100px;width:200px;height:200px;transform:scale(0);opacity:0;transition:transform .9s cubic-bezier(.3,1.7,.5,1),opacity .5s}
-#spots canvas{position:absolute;left:0;top:0;width:200px;height:200px;transition:opacity .8s}
 #spots svg{position:absolute;left:-40px;top:-70px;width:80px;height:110px;transform-origin:40px 70px}
 /* 5% safe area all round: many TVs still crop the edges */
 #top{position:absolute;left:96px;right:96px;top:50px;height:72px;display:flex;align-items:center;justify-content:space-between}
@@ -144,7 +143,7 @@ svg text{font-family:Fredoka,sans-serif}
 #ends .e{width:1728px;height:10px;margin-top:-5px}#ends .ph{width:3px;background:#fff;opacity:.7}
 #ends .n{width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:50%;border:6px solid #E3B23C;color:#fff;font:700 40px/60px Fredoka,sans-serif;text-align:center}
 .spd{position:absolute;left:0;top:134px;background:rgba(20,25,29,.88);border-radius:26px;padding:14px 28px;font-size:28px}.spd b{display:block;font-size:44px;line-height:1.2}
-.spd .gw{display:block;margin-top:4px}.spd .gw i{width:34px;height:34px;border-radius:50%;margin:0 10px 0 0;vertical-align:middle;background:radial-gradient(circle closest-side,#FFF3A0,#FFC23A 30%,rgba(242,102,43,.7) 62%,rgba(224,52,43,0))}
+.spd .gw{display:block;margin-top:4px}
 .spd i{display:inline-block;width:200px;height:16px;border-radius:8px;margin:0 10px}
 .spd .dk{display:block;margin-top:4px}.spd .dk i{width:34px;margin:0 8px 0 6px;height:10px;vertical-align:middle}
 .clk{position:absolute;right:0;top:134px;background:rgba(20,25,29,.88);border-radius:26px;padding:16px 32px 20px;font:700 54px/1 Fredoka,sans-serif}
@@ -158,7 +157,7 @@ svg text{font-family:Fredoka,sans-serif}
 button:focus{outline:none}button:focus-visible{outline:6px solid #fff;outline-offset:3px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
-<div id="wrap"><div id="fit"><div id="gl"></div><div id="land"><div class="pic"><canvas></canvas><svg viewBox="0 0 1920 1080"><g></g></svg></div><div class="pic"><canvas></canvas><svg viewBox="0 0 1920 1080"><g></g></svg></div><div class="pic"><canvas></canvas><svg viewBox="0 0 1920 1080"><g></g></svg></div></div><div id="light"></div><div id="trail"><div class="pic"><canvas></canvas></div><div class="pic"><canvas></canvas></div></div><canvas id="tail"></canvas><div id="spots"></div><div id="shade"></div><div id="boat"></div><svg class="map" id="marks" viewBox="0 0 1920 1080"><g id="cam"><g id="lay"></g></g></svg><div id="sun"></div>
+<div id="wrap"><div id="fit"><div id="gl"></div><div id="land"><div class="pic"><canvas></canvas><svg viewBox="0 0 1920 1080"><g></g></svg></div><div class="pic"><canvas></canvas><svg viewBox="0 0 1920 1080"><g></g></svg></div><div class="pic"><canvas></canvas><svg viewBox="0 0 1920 1080"><g></g></svg></div></div><div id="light"></div><div id="trail"><div class="pic"><canvas></canvas><canvas class="hot"></canvas></div><div class="pic"><canvas></canvas><canvas class="hot"></canvas></div></div><canvas id="tail"></canvas><div id="spots"></div><div id="shade"></div><div id="boat"></div><svg class="map" id="marks" viewBox="0 0 1920 1080"><g id="cam"><g id="lay"></g></g></svg><div id="sun"></div>
 <div id="top"><div id="tabs"></div><div id="when"></div></div>
 <div id="scr"></div>
 <div id="bot"><div id="help"></div><div id="dots"></div><div id="cr"></div></div></div></div>
@@ -338,7 +337,7 @@ function drawnInstead(){if(!sat)return;arrive();sat=false;const w=world,v=view;w
 // The part of the stage that shows (longer phones show past its sides), and the sharpness of what's drawn on a canvas.
 const pane={x:0,y:0,w:1920,h:1080,q:1,up:''},land=[...document.querySelectorAll('#land .pic')],trails=[...document.querySelectorAll('#trail .pic')];
 function fitPane(k,w,h){arrive();const r=k*(window.devicePixelRatio||1),W=Math.min(2720,Math.ceil(w/k)),H=Math.min(1480,Math.ceil(h/k));Object.assign(pane,{w:W,h:H,x:-(W-1920)/2,y:-(H-1080)/2,q:Math.min(1,r),up:` scale(${1/k})`});
- [...land,...trails].forEach(c=>{const s=c.firstChild.style;s.left=pane.x*k+'px';s.top=pane.y*k+'px';s.width=W*k+'px';s.height=H*k+'px'});
+ [...land.map(c=>c.firstChild),...trails.flatMap(c=>[...c.children])].forEach(e=>{const s=e.style;s.left=pane.x*k+'px';s.top=pane.y*k+'px';s.width=W*k+'px';s.height=H*k+'px'});
  // Chrome draws a layer that moves at the screen's full sharpness whatever the page's own scale is, which here would be
  // several times too many pixels: so the big ones are laid out at their true size and scaled up to the stage.
  [$('marks'),...land.map(c=>c.lastChild)].forEach(e=>{e.style.width=1920*k+'px';e.style.height=1080*k+'px'});$('tail').width=$('tail').height=Math.ceil(480*pane.q);
@@ -560,15 +559,23 @@ function trace(P,i0,i1,d){const at=p=>p.x.toFixed(2)+','+p.y.toFixed(2);let all=
 // The dots after point i0 up to point i1 (and up to time t): the same, for dots.
 function dotTrace(P,i0,i1,step,t){const l=dots(P,step).filter(p=>p.i>i0&&p.i<=i1&&(t===undefined||p.t<=t)),by=new Map();l.forEach(p=>{const s=speedStep(p.v||0);if(!by.has(s))by.set(s,[]);by.get(s).push(p)});
  return{all:dotPath(l),runs:[...by].map(([s,l])=>[speedColour(s),dotPath(l)])}}
-// Hotspots: fish within 200 m of each other make one patch, which grows with each fish. How bright it glows goes by the
-// time fished there: q.T is [time, minutes fished within 200 m so far].
-function hotspots(C,P){const H=[],R=200/UNIT_M;C.forEach(c=>{let b=null,bd=R;H.forEach(q=>{const d=Math.hypot(q.x-c.x,q.y-c.y);if(d<bd){bd=d;b=q}});if(!b)H.push(b={x:c.x,y:c.y,n:0});b.x+=(c.x-b.x)/++b.n;b.y+=(c.y-b.y)/b.n;c.hot=b});
- H.forEach(q=>{q.now=q.k=0;q.T=[[-1,0]];let m=0;P.forEach((p,i)=>{if(i&&p.m==='d'&&Math.hypot(p.x-q.x,p.y-q.y)<R)q.T.push([p.t,m+=p.t-P[i-1].t])})});return H}
-const heatOf=(q,now)=>{while(q.k+1<q.T.length&&q.T[q.k+1][0]<=now)q.k++;return Math.pow(Math.max(0,Math.min(1,(paid(q.now,q.T[q.k][1])-.5)/3.5)),.7)};
+// Hotspots (Jason, 2026-12-30): every fish, whoever caught it, adds the same soft round amount to one sum, 1 at its middle
+// and nothing past R. The sum at each place picks the colour from a fixed scale: green for one fish, by even steps of hue
+// to red for HOT.top or more. R is a size on the water, but never too small to see. The app (lib/ui/hotspots.dart) and the
+// replay page have the same numbers. The picture is a quarter size, as it's all soft.
+const HOT={m:100,px:60,top:5,hue:120,q:4,grow:.7},HOT_AT=Array.from({length:HOT.top*32+1},(_,i)=>{const n=i/32,h=HOT.hue*(1-Math.max(0,Math.min(1,(n-1)/(HOT.top-1)))),c=k=>{const a=(k+h/30)%12;return Math.round(255*(.5-.45*Math.max(-1,Math.min(a-3,9-a,1))))};return[c(0),c(8),c(4),Math.round(204*Math.min(1,n))]});
+const hotCss=n=>`rgb(${HOT_AT[n*32].slice(0,3)})`;
+// a fresh sum for the picture c, seen from v
+function hotClear(c,v){const e=c.lastChild,W=Math.ceil(pane.w/HOT.q),H=Math.ceil(pane.h/HOT.q);if(e.width!==W||e.height!==H||!c.sum){e.width=W;e.height=H;c.sum=new Float32Array(W*H);c.hot=e.getContext('2d').createImageData(W,H)}else{c.sum.fill(0);c.hot.data.fill(0);e.getContext('2d').clearRect(0,0,W,H)}
+ c.hv={...v}}
+// w of a fish more at p, and only the part round it is drawn again
+function hotAdd(c,p,w){const v=c.hv,W=c.hot.width,H=c.hot.height,D=c.hot.data,R=Math.max(HOT.m/UNIT_M*v.k,HOT.px)/HOT.q,X=(p.x*v.k+v.x-pane.x)/HOT.q-.5,Y=(p.y*v.k+v.y-pane.y)/HOT.q-.5,x0=Math.max(0,Math.ceil(X-R)),x1=Math.min(W-1,Math.floor(X+R)),y0=Math.max(0,Math.ceil(Y-R)),y1=Math.min(H-1,Math.floor(Y+R));if(x1<x0||y1<y0||!w)return;
+ const low=Math.exp(-4.5);for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const d=((x-X)*(x-X)+(y-Y)*(y-Y))/R/R;if(d>=1)continue;const i=y*W+x,n=c.sum[i]+=w*(Math.exp(-4.5*d)-low)/(1-low),k=HOT_AT[Math.min(HOT_AT.length-1,Math.max(0,Math.round(n*32)))];D[i*4]=k[0];D[i*4+1]=k[1];D[i*4+2]=k[2];D[i*4+3]=n<1?Math.round(204*Math.max(0,n)):k[3]}
+ c.lastChild.getContext('2d').putImageData(c.hot,0,0,x0,y0,x1-x0+1,y1-y0+1)}
 function race(s){const L=64,R=130,B=52,mx=Math.max(...s.sc,3),span=Math.max(1,s.t1-s.t0),X=t=>L+(t-s.t0)/span*(RW-L-R),Y=n=>RH-B-n/mx*(RH-B-70);let g='';for(let n=0;n<=mx;n+=Math.ceil(mx/4))g+=`<line x1="${L}" x2="${RW-R}" y1="${Y(n)}" y2="${Y(n)}" stroke="#fff" opacity=".12" stroke-width="2"/><text x="${L-18}" y="${Y(n)+10}" text-anchor="end" font-size="28" fill="#B9C7CC">${n}</text>`;
  const hour=[],every=span>540?120:60;if(!s.heads)for(let t=Math.ceil(s.t0/every)*every;t<s.t1;t+=every)hour.push(t);
  return{X,Y,h:`<div class="low race"><svg class="board" viewBox="0 0 ${RW} ${RH}" width="${RW}" height="${RH}">${s.D.map((d,i)=>{const w=X(d.t1)-X(d.t0);return`<rect x="${X(d.t0)}" y="16" width="${w}" height="${RH-B-16}" fill="#3FB6E8" opacity=".14" rx="${Math.min(10,w/2)}"/>${w<(d.name?90:34)?'':`<text x="${(X(d.t0)+X(d.t1))/2}" y="46" text-anchor="middle" font-size="26" fill="#B9C7CC">${d.name||(w<110?i+1:'Drift '+(i+1))}</text>`}`}).join('')}${g}${hour.map(t=>`<text x="${X(t)}" y="${RH-16}" text-anchor="middle" font-size="28" fill="#B9C7CC">${clock(t).replace(':00','')}</text>`).join('')}
- <path id="r0" fill="none" stroke="#A97FE8" stroke-width="10" stroke-linejoin="round"/><path id="r1" fill="none" stroke="#4FB8EC" stroke-width="10" stroke-linejoin="round"/></svg><div id="ends"><i class="e" id="e0" style="background:#A97FE8"></i><i class="e" id="e1" style="background:#4FB8EC"></i><i class="ph" id="ph" style="top:16px;height:${RH-B-16}px"></i>${[0,1].map(w=>`<b class="n b${w}" id="b${w}">0</b>`).join('')}</div></div><div class="spd">${s.heads?`<b>${days.length>1?'The whole trip':'The whole day'}</b>`:''}<span>slow <i style="background:linear-gradient(90deg,${SPEEDS.map(e=>`${e[1]} ${e[0]/SPEEDS[SPEEDS.length-1][0]*100}%`).join()})"></i> fast</span><span class="dk">Drift <i style="background:${LINE[0]}"></i><i style="background:${LINE[1]}"></i>ahead <i style="background:${TIE}"></i>tie <i style="background:${NONE}"></i>no fish</span>${s.C.length?'<span class="gw"><i></i>Brighter: fish came quicker</span>':''}</div><div class="clk" id="clk"></div><div id="ban"></div><div id="pic"></div>`}}
+ <path id="r0" fill="none" stroke="#A97FE8" stroke-width="10" stroke-linejoin="round"/><path id="r1" fill="none" stroke="#4FB8EC" stroke-width="10" stroke-linejoin="round"/></svg><div id="ends"><i class="e" id="e0" style="background:#A97FE8"></i><i class="e" id="e1" style="background:#4FB8EC"></i><i class="ph" id="ph" style="top:16px;height:${RH-B-16}px"></i>${[0,1].map(w=>`<b class="n b${w}" id="b${w}">0</b>`).join('')}</div></div><div class="spd">${s.heads?`<b>${days.length>1?'The whole trip':'The whole day'}</b>`:''}<span>slow <i style="background:linear-gradient(90deg,${SPEEDS.map(e=>`${e[1]} ${e[0]/SPEEDS[SPEEDS.length-1][0]*100}%`).join()})"></i> fast</span><span class="dk">Drift <i style="background:${LINE[0]}"></i><i style="background:${LINE[1]}"></i>ahead <i style="background:${TIE}"></i>tie <i style="background:${NONE}"></i>no fish</span>${s.C.length?`<span class="gw">1 fish <i style="background:linear-gradient(90deg,${[1,2,3,4,5].map(n=>hotCss(n))})"></i> more</span>`:''}</div><div class="clk" id="clk"></div><div id="ban"></div><div id="pic"></div>`}}
 // ---------------------------------------------------------------- the sun over the map
 // The light at a moment on the water. The sun goes round the edge of the map the way it really lies (east on the right,
 // north at the top), low sun warms the map from its side, and dusk and night darken the map but nothing drawn on it.
@@ -606,16 +613,14 @@ const BYS=[[`<path d="${HULL}"/>`,`<path d="${HULL}" fill="#fff" stroke="#14191D
 const ride=by=>{const b=$('boat');if(b.by===by)return;const was=b.by;b.by=by;const v='<svg viewBox="-35.3 -35.3 70.6 70.6">';b.innerHTML=v+BYS[by][1]+'</svg>';$('shade').innerHTML=`${v}<g fill="#0A1A2A" opacity=".38">${BYS[by][0]}</g></svg>`;
  if(was!==undefined&&b.classList.contains('on'))b.firstChild.animate([{transform:'scale(.2)'},{transform:'scale(1.35)',offset:.6},{transform:'none'}],{duration:450,easing:'ease-out'})};
 ride(0);
-// a hotspot's glow, drawn once and then stamped at whatever size
-const glow=l=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d'),r=g.createRadialGradient(128,128,0,128,128,128);l.forEach(([o,c])=>r.addColorStop(o,`rgba(${c})`));g.fillStyle=r;g.fillRect(0,0,256,256);return c};
-const EMBER=[[0,'214,84,52,.8'],[.5,'196,58,50,.55'],[1,'180,44,44,0']],BLAZE=[[0,'255,243,160,1'],[.3,'255,194,58,.95'],[.62,'242,102,43,.7'],[1,'224,52,43,0']];
 const parked=()=>{runRace.me=runRace.redraw=null;$('spots').innerHTML='';trails.forEach(c=>show1(c,0));['tail','boat','shade'].forEach(i=>$(i).classList.remove('on'))};
 function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s.list||[s]).forEach(x=>x.D.forEach(d=>{if(d.now)d.now=[0,0]}));$('dots').classList.remove('wait');$('lay').innerHTML='';
  if(P.length)['boat','tail'].forEach(i=>$(i).classList.add('on'));$('ends').style.transform=`translate(${(1728-1684)/2}px,4px) scale(${308/RH})`;
  // The trace so far is a picture. The last bit of it, up to the boat, is a small picture of its own drawn each frame,
  // and joins the big one every few seconds. When the camera moves, the old picture slides and a new one fades in.
  // Lines (a drift) and dots (the rest) each have an edge and, over it, their colours: INK is [edge, colour] widths.
- let first=0,until=P.length-1,dark=false,fresh=true;$('tail').width=$('tail').width;const drawn=[0,0],INK=[[12,7],[8,5]];
+ // The hotspots lie under the trace in the same picture. A fresh fish's w1 grows from 0 to 1.
+ const caught=[];let first=0,until=P.length-1,dark=false,fresh=true;$('tail').width=$('tail').width;const drawn=[0,0],INK=[[12,7],[8,5]];
  const edge=()=>dark?'#F8FAFC':'#14191D';
  const bits=(i0,i1,d,st)=>[trace(P,i0,i1,d),dotTrace(P,i0,i1,st)];
  const pen=(c,v)=>{const g=screenOf(c.firstChild),q=pane.q;g.setTransform(q*v.k,0,0,q*v.k,q*(v.x-pane.x),q*(v.y-pane.y));g.lineCap=g.lineJoin='round';return g};
@@ -624,7 +629,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
  const whole1=(j,v,i)=>{const c=trails[j],k=v.k,d=.8/k,st=stepAt(k),g=pen(c,v);c.v={...v};drawn[j]=i;c.step=st;
   g.save();g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.firstChild.width,c.firstChild.height);g.restore();
   g.globalAlpha=sat?.4:dark?.3:.22;stroke(g,bits(first,until,d,st).map(T=>T.all).join(''),sat?'#fff':dark?'#CFE3EE':'#1B4F72',4/k);
-  if(first>0){g.globalAlpha=.35;ink(g,bits(0,first-1,d,st),k)}g.globalAlpha=1;ink(g,bits(first,i,d,st),k)};
+  if(first>0){g.globalAlpha=.35;ink(g,bits(0,first-1,d,st),k)}g.globalAlpha=1;ink(g,bits(first,i,d,st),k);hotClear(c,v);caught.forEach(c1=>hotAdd(c,c1,c1.w1))};
  // the points since the last time join the big picture. Its colours start a little further back, over the new edge's end.
  const join=i=>{const c=trails[0],i0=drawn[0],k=c.v.k;if(i<=i0)return;const g=pen(c,c.v),B=bits(i0,i,.8/k,c.step);ink(g,B,k);
   let j=i0;while(j>first&&P[j].on&&P[j].m!=='g'&&Math.hypot(P[j].x-P[i0].x,P[j].y-P[i0].y)*k<14)j--;trace(P,j,i0,.8/k).runs.forEach(([v,d])=>stroke(g,d,v,INK[0][1]/k));drawn[0]=i};
@@ -636,7 +641,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
   const c=$('tail'),g=c.getContext('2d'),q=pane.q,k=view.k,x=Math.round(X),y=Math.round(Y);g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);css(c,'transform',`translate(${x}px,${y}px)`);
   g.setTransform(q*k,0,0,q*k,q*(view.x-x+240),q*(view.y-y+240));g.lineJoin=g.lineCap='round';const i0=Math.max(first,drawn[0]),Q=P.slice(i0,b.i+1);if(b.on)Q.push({...b,m:'d',dr:P[b.i+1].dr});
   [trace(Q,0,Q.length-1,0),dotTrace(P,i0,b.i+1,trails[0].step,now)].forEach((T,n)=>{if(!T.all)return;g.lineWidth=INK[n][0]/k;g.strokeStyle=edge();g.stroke(new Path2D(T.all));g.lineWidth=INK[n][1]/k;T.runs.forEach(([v,r])=>{g.strokeStyle=v;g.stroke(new Path2D(r))})})};
- // Hotspots, fish and photo marks: each a small picture that keeps its size while the camera moves in and out.
+ // Fish and photo marks: each a small picture that keeps its size while the camera moves in and out.
  const pins=[];let pv=null;const pin=(x,y,e)=>{const d=document.createElement('div');d.append(e);$('spots').append(d);pins.push([d,x,y]);pv=null};
  const drawing=h=>{const d=document.createElement('div');d.innerHTML=`<svg class="pop" viewBox="-40 -70 80 110">${h}</svg>`;return d.firstChild};
  const place=()=>{if(pv===view)return;pv=view;pins.forEach(([d,x,y])=>{css(d,'transform',pinAt(x,y)(view))})};
@@ -644,9 +649,6 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
  // Everything marked on the map is smaller the wider the view (Jason, 2026-12-30: "as the icons don't scale with zoom, they
  // are much too big"), down to what can still be found from the couch: a boat 63 px long at the most, and 34 at the least.
  const sizeAt=v=>Math.max(.55,Math.min(1,.6*Math.sqrt(v.k/UNIT_M))),scaled=(v,z=1)=>` scale(${(sizeAt(v)*z).toFixed(3)})`,pinAt=(x,y)=>v=>spotAt(x,y)(v)+scaled(v),RIDE=.8;
- const H=hotspots(s.C,P);H.forEach(q=>{q.e=document.createElement('div');q.e.className='hs';q.e.append(glow(EMBER),q.b=glow(BLAZE));q.b.style.opacity=0;pin(q.x,q.y,q.e)});
- // a place cools while nothing bites, and heats up with each fish
- const glows=()=>H.forEach(q=>{if(q.now)css(q.b,'opacity',(Math.round(heatOf(q,now)*20)/20).toString())});
  if(P.length)pin(P[0].x,P[0].y,drawing('<circle r="11" fill="#fff" stroke="#14191D" stroke-width="5"/>'));
  // everything the drive stops for, in time order
  const E=[...(s.heads||[]).map(q=>({t:q.t,q})),...s.C.map(c=>({t:c.t,c})),...s.F.map(f=>({t:f.t,f}))];
@@ -655,13 +657,13 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
  const load=i=>{const e=E.slice(i).find(e=>e.f);if(e)e.f.l.forEach(p=>{if(!p.img){p.img=new Image();p.img.onerror=()=>{p.bad=1};p.img.src=p.url;if(p.img.decode)p.img.decode().catch(()=>{})}})};
  // the score lines change only with a fish; between fish their ends stretch along
  const steps=w=>{const o=w?4:-4;let p=`M${q.X(s.t0)},${q.Y(0)+o}`;got[w].forEach((e,n)=>{p+=`H${q.X(e)}V${q.Y(n+1)+o}`});$('r'+w).setAttribute('d',p+'h.1');$('b'+w).textContent=sc[w]};
- // a fresh fish makes its patch bigger and hotter; no number on it, as fish are never added up across the boat
- const heat=q=>{q.now++;q.e.style.transform=`scale(${Math.min(1.7,.35+.3*Math.sqrt(q.now))})`;q.e.style.opacity=1};
+ // a fresh fish soaks into the hotspots
+ const warm=dt=>caught.forEach(c=>{if(c.w1>=1)return;const w=Math.min(1,c.w1+dt/HOT.grow);hotAdd(trails[0],c,w-c.w1);c.w1=w});
  // the next session of the trip: its name and the score so far, while the last one's trace fades back
  const title=({t,s:n,o})=>{hd=null;from=t;to=t+n.t1-n.t0;at=x=>n.name.slice(0,3)+' '+clock(x-o);ms=x=>(DATA.sessions[n.i].start+(x-o-n.t0)*60)*1000;until=P.length-1;first=Math.max(0,P.findIndex(p=>p.cut&&p.t>=t-1e-9&&p.t<=to));while(until>first&&P[until].t>to)until--;fresh=true;
   if(!calm)$('ban').innerHTML=`<span class="vs">${n.name} ${n.part.toLowerCase()} <i class="b0">${sc[0]}</i><i class="b1">${sc[1]}</i></span>`};
  // and its drift takes the colour of whoever is ahead on it so far
- const hit=c=>{sc[c.w]++;if(c.d>=0){S[c.s].D[c.d].now[c.w]++;fresh=true}heat(c.hot);got[c.w].push(c.t);steps(c.w);pin(c.x,c.y,drawing(`<circle r="12" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="4"/>`));
+ const hit=c=>{sc[c.w]++;if(c.d>=0){S[c.s].D[c.d].now[c.w]++}fresh=true;caught.push({x:c.x,y:c.y,w1:calm?1:0});got[c.w].push(c.t);steps(c.w);pin(c.x,c.y,drawing(`<circle r="12" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="4"/>`));
   if(!calm){$('ban').innerHTML=`<span class="b${c.w} hi" ${fit(A[c.w],10,84)}>${esc(A[c.w])}! ${sc[0]}–${sc[1]}</span>`;whistle()}};
  const flag=f=>{const b=along(P,f.t);pin(b.x,b.y,drawing(`<g transform="translate(0,-34)"><rect x="-27" y="-24" width="54" height="46" rx="12" fill="#F8F1D4" stroke="#14191D" stroke-width="4"/>${CAMERA}</g>`))};
  // a photo, growing out of the boat
@@ -673,7 +675,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
  const draw=dt=>{const b=along(P,now);
   face(b,dt);ride((P[b.i]||{}).by||0);
   const L=light(ms(now),P[b.i]);if(L&&L.dark!==dark){dark=L.dark;fresh=true}
-  const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=`rotate(${hd.toFixed(3)}rad)`;if(P.length)trail(b,X,Y);place();glows();css($('boat'),'transform',spotAt(b.x,b.y)(view)+' '+turn+scaled(view,RIDE));
+  const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=`rotate(${hd.toFixed(3)}rad)`;if(P.length){trail(b,X,Y);warm(dt)}place();css($('boat'),'transform',spotAt(b.x,b.y)(view)+' '+turn+scaled(view,RIDE));
   const far1=L&&(L.shade[0]||L.shade[1]);$('shade').classList.toggle('on',!!far1&&P.length>0);if(far1)css($('shade'),'transform',shadeAt(b,L)(view)+' '+turn+scaled(view,RIDE));
   const c=at(now);if($('clk').textContent!==c)$('clk').textContent=c;
   const x=q.X(now);[0,1].forEach(k=>{const l=got[k],x0=q.X(l.length?l[l.length-1]:s.t0);css($('e'+k),'transform',`translate(${x0}px,${q.Y(l.length)+(k?4:-4)}px) scaleX(${Math.max(0,(x-x0)/1728).toFixed(5)})`)});css($('ph'),'transform',`translateX(${(x-1.5).toFixed(1)}px)`);

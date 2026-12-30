@@ -9,6 +9,7 @@ import '../core/replay_camera.dart';
 import '../core/trips.dart';
 import '../core/ways.dart';
 import '../data/repository.dart';
+import 'hotspots.dart';
 import 'theme.dart';
 import 'vehicles.dart';
 
@@ -176,6 +177,9 @@ class ReplayTrack {
   }
 }
 
+/// How long, in trip time, a fresh fish takes to reach its full colour.
+const int _soakMs = 30000;
+
 /// A look at the track, and how solid it is.
 typedef TrackLook = ({ReplayCamera camera, double dotLevel, double opacity});
 
@@ -215,6 +219,22 @@ class ReplayTrackPainter extends CustomPainter {
     const m = 12.0; // room for a line's width off the edge
     bool off(double ax, double ay, double bx, double by) =>
         (ax < -m && bx < -m) || (ay < -m && by < -m) || (ax > w + m && bx > w + m) || (ay > h + m && by > h + m);
+
+    // the hotspots, under everything
+    final pxPerM = k / (40075016 * math.cos(cam.lat * math.pi / 180));
+    paintHotspots(
+        canvas,
+        size,
+        [
+          for (final c in track.data.catches)
+            if (c.event.hasPosition && (c.event.t ?? 0) <= now)
+              (
+                Offset(sx(mercatorX(c.event.lon!)), sy(mercatorY(c.event.lat!))),
+                // soaks in over half a minute of the trip, about half a second at 60x
+                ((now - (c.event.t ?? 0)) / _soakMs).clamp(0.0, 1.0),
+              )
+        ],
+        pxPerM);
 
     // the drifts, as lines
     final ahead = ui.Path(), edge = ui.Path();
@@ -294,7 +314,6 @@ class ReplayTrackPainter extends CustomPainter {
     dots.forEach((c, l) => canvas.drawPoints(ui.PointMode.points, l, stroke(_speedColors[c], kDotPx)));
 
     // the ends, the catches so far and the boat
-    final pxPerM = k / (40075016 * math.cos(cam.lat * math.pi / 180));
     final z = markSize(pxPerM), zc = markSize(pxPerM, kLeastCatch);
     void disc(Offset o, double r, Color c) => canvas.drawCircle(o, r, Paint()..color = c);
     final pts = track.data.track;

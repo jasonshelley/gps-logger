@@ -13,6 +13,7 @@ import '../core/replay_camera.dart';
 import '../core/trips.dart';
 import '../core/ways.dart';
 import '../data/repository.dart';
+import 'hotspots.dart';
 import 'map_style.dart';
 import 'replay_track.dart';
 import 'theme.dart';
@@ -242,7 +243,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
 
   /// Every layer of the trip, which a playing replay draws itself instead.
   static const _layers = [
-    'route-ghost', 'route-casing', 'route-line', 'dots-ghost', 'dots', //
+    'hotspots', 'route-ghost', 'route-casing', 'route-line', 'dots-ghost', 'dots', //
     'ends', 'catch-halo', 'catch-pin', 'boat',
   ];
 
@@ -286,6 +287,16 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     ];
 
     final lat = widget.data.track.isEmpty ? 0.0 : widget.data.track.first.lat;
+    await m.addHeatmapLayer(
+        'catches',
+        'hotspots',
+        HeatmapLayerProperties(
+            heatmapRadius: hotRadius(lat),
+            heatmapWeight: 1,
+            heatmapIntensity: hotIntensity,
+            heatmapColor: hotRamp(),
+            heatmapOpacity: 1),
+        filter: _always);
     // The whole route, faded, shown under the revealed part during a replay.
     await m.addLineLayer(
         'route',
@@ -798,6 +809,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
           await m.setLayerFilter('dots', _dots);
           await m.setLayerFilter('catch-pin', _always);
           await m.setLayerFilter('catch-halo', _always);
+          await m.setLayerFilter('hotspots', _always);
           await m.setLayerProperties('route-ghost', _aheadLine(0));
           await m.setLayerProperties('dots-ghost', _aheadDots(0));
           await m.setGeoJsonSource('boat', _empty);
@@ -812,6 +824,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
           await m.setLayerFilter('dots', _and(_dots, shown));
           await m.setLayerFilter('catch-pin', shown);
           await m.setLayerFilter('catch-halo', shown);
+          await m.setLayerFilter('hotspots', shown);
           final pos = positionAt(widget.data.track, t);
           if (pos != null) {
             await m.setGeoJsonSource('boat', _point(pos.$1, pos.$2, wayAt(widget.ways, t), _track.heading(t)));
