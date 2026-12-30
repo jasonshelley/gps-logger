@@ -54,6 +54,12 @@ The long link is about 3,600 characters, which looks like gibberish in a message
 
 GitHub Pages serves the repo, and links go to `https://jasonshelley.github.io/gps-logger/web/replay/`. Jason turned Pages on on 2026-12-11, from a branch at `/` (root). `.nojekyll` makes Pages serve files as they are. Pages was first set to this PR's branch, and should move to `main` once the work merges. Links stay the same, because the page reads everything from the link. githack was tried first, but it now puts a warning page in front, and tapping through that lost the replay. `--dart-define=REPLAY_PAGE_URL=...` points a build at another copy.
 
+## Camera follows the speed
+
+Since 2026-12-30 the views come from the TV review's own `views()` (copied in unchanged): each drift close up, and between
+drifts close when stopped or walking, wider for slow motoring (to 14 km/h), widest when fast. Each view stays at least
+4 s on screen; the walk keeps its close view.
+
 ## Satellite map
 
 The page and its videos are ready to draw MapTiler's satellite pictures (`satellite-v2`, 512 px tiles), the same

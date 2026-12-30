@@ -282,17 +282,63 @@ function boot(R){
  const boxOf=(i0,i1,marg)=>{let x0=1,x1=0,y0=1,y1=0;for(let i=i0;i<=i1;i++){const[x,y]=MM[i];x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
   const m=marg/mPerU,mn=160/mPerU;let w=x1-x0+2*m,h=y1-y0+2*m;w=Math.max(w,mn);h=Math.max(h,mn);return{cx:(x0+x1)/2,cy:(y0+y1)/2,w,h}};
  const HOLD_S=4*SPEED,MOVE_MS=1200,last_i=P.length-1;
- const VIEWS=(()=>{if(P.length<2)return[];if(!D.length)return[{t:0,box:boxOf(0,last_i,60)}];const v=[];
-  v.push({t:0,run:1,box:boxOf(0,D[0].i1,60)});
-  D.forEach((d,k)=>{v.push({t:d.a,box:boxOf(d.i0,d.i1,100)});v.push({t:d.b,run:1,box:k+1<D.length?boxOf(d.i1,D[k+1].i1,60):boxOf(d.i0,last_i,60)})});
-  // drifts one after another in the same place share one view (as the TV review): the box round both is no more
-  // than 2.2 times the smaller one, so the camera doesn't stop for a move that hardly shows
-  const uni=(a,b)=>{const x0=Math.min(a.cx-a.w/2,b.cx-b.w/2),x1=Math.max(a.cx+a.w/2,b.cx+b.w/2),y0=Math.min(a.cy-a.h/2,b.cy-b.h/2),y1=Math.max(a.cy+a.h/2,b.cy+b.h/2);return{cx:(x0+x1)/2,cy:(y0+y1)/2,w:x1-x0,h:y1-y0}};
-  for(let i=3;i<v.length;i++){const d0=v[i-2],d1=v[i];if(v[i].run||d0.run)continue;const u=uni(d0.box,d1.box),sm=Math.min(d0.box.w*d0.box.h,d1.box.w*d1.box.h);
-   if(u.w*u.h<=2.2*sm){d0.box=u;v.splice(i-1,2);i--}}
-  // a run too short to see slides straight on; every view stays up at least HOLD_S
-  const out=[];v.forEach((x,i)=>{const end=i+1<v.length?v[i+1].t:T;if(x.run&&i>0&&end-x.t<HOLD_S)return;out.push({...x})});
-  for(let i=1;i<out.length;i++)out[i].t=Math.max(out[i].t,out[i-1].t+HOLD_S);return out})();
+ // Since 2026-12-30 the zoom follows the speed (Jason: "How about making the zoom relative to the speed?"): the TV
+ // review's own views() below, unchanged, fed this page's points. Drifts close up; between them, stopped or walking is
+ // close (the ramp is one view from parking to the boat leaving), slow motoring wider, fast wider still.
+ const tvViews=(()=>{const UNIT_M=4,DRIVE_X=SPEED,AREA={low:[0,0,1,1.1]};
+  const along=(P,t)=>{let i=0;while(i+1<P.length&&P[i+1].t<=t)i++;const a=P[i],b=P[Math.min(P.length-1,i+1)],u=b.t>a.t?Math.max(0,Math.min(1,(t-a.t)/(b.t-a.t))):0;return{i,t,x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u}};
+  // From app/assets/review/index.html (PR 26). P[k]: x, y in map units of UNIT_M (4) metres, t in MINUTES, m 'g' for a skipped gap,
+  // by 0 boat 1 car 2 foot, on: in a drift. s: {P, t0, t1 (minutes), x: pace}. The box is [x0,y0,x1,y1] in the same units.
+  
+  // A short walk, to the boat say, is over in a blink at that pace. So it gets at least WALK_S (Jason, 2026-12-30), and the
+  // clock slows for it. One that takes that long anyway, along a river bank say, keeps the pace. For each: its first point,
+  // the point after its last, the pace and the extra seconds.
+  const WALK_S=3;
+  function walks(s){if(s.walks)return s.walks;const P=s.P,x=s.x||DRIVE_X,W=s.walks=[];
+   for(let i=0;i<P.length;i++)if(P[i].by===2){let j=i+1,m=0;for(;j<P.length;j++){if(P[j].cut)break;if(P[j].m!=='g')m+=P[j].t-P[j-1].t;if(P[j].by!==2)break}
+    const at=m*60/x,want=s.walkS||WALK_S;if(m>0&&at<want)W.push([i,j,m*60/want,want-at]);i=j-1}
+   return W}
+  const paceAt=(s,i)=>{const w=walks(s).find(w=>i>=w[0]&&i<w[1]);return w?w[2]:s.x||DRIVE_X};
+  
+  function grow(b,w,h,edge=25){const dx=Math.max(edge,(w-b[2]+b[0])/2),dy=Math.max(edge,(h-b[3]+b[1])/2);return[b[0]-dx,b[1]-dy,b[2]+dx,b[3]+dy]}
+  // What the camera looks at, and from when. The slower they go, the closer it is (Jason, 2026-12-30: "How about making the
+  // zoom relative to the speed?"): each drift close up, and between drifts a view for each stretch at much the same speed.
+  // Stopped, walking or creeping is close too, so the ramp is one view from parking the car to the boat leaving. Motoring
+  // slowly is wider, and fast is wider still, with the next drift in it. A view stays at least VIEW_S on screen, so a shorter
+  // stretch joins the one next to it, but for a walk. The replay stops while the camera moves, so a view that wouldn't be
+  // about twice as close or as wide as the last one shares it, and so do drifts one after another in the same place.
+  const VIEW_S=4,CLOSE_KMH=6,SLOW_KMH=14,LOOK_S=15;
+  const tiers=(P,i0,i1)=>{const m=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)*UNIT_M,l=[];
+   for(let k=i0;k<i1;k++){let a=k,b=k+1;while(a>0&&P[a].m!=='g'&&(P[k].t-P[a-1].t)*60<=LOOK_S)a--;while(b+1<P.length&&P[b+1].m!=='g'&&(P[b+1].t-P[k].t)*60<=LOOK_S)b++;
+    const v=P[k+1].m==='g'?0:m(P[a],P[b])/1000/Math.max(1/3600,(P[b].t-P[a].t)/60);l.push(P[k].by===2||v<CLOSE_KMH?0:v<SLOW_KMH?1:2)}
+   return l};
+  // a stretch between drifts, cut by speed: {t, z, c: 0 close 1 wider 2 widest}
+  const HOP_M=100;
+  function cutUp(s,a,z){const P=s.P,i0=along(P,a).i,e=along(P,z).i,i1=e+1<P.length&&P[e].t<z?e+1:e,T=tiers(P,i0,i1),L=[];
+   const together=()=>{for(let k=1;k<L.length;k++)if(L[k].c===L[k-1].c){const q=L[k-1];q.sec+=L[k].sec;q.i1=L[k].i1;q.w=q.w||L[k].w;L.splice(k--,1)}};
+   T.forEach((c,n)=>{const k=i0+n;L.push({t:Math.max(a,P[k].t),c,i0:k,i1:k+1,w:P[k].by===2&&!s.list,sec:P[k+1].m==='g'?0:(Math.min(z,P[k+1].t)-Math.max(a,P[k].t))*60/paceAt(s,k)})});together();
+   // The shortest joins a neighbour until all are long enough. If it goes anywhere the view has to be as wide as it needs,
+   // so it keeps off the walk, and with nothing else to join it stays as it is.
+   const hop=q=>P.slice(q.i0,q.i1+1).every(p=>Math.hypot(p.x-P[q.i0].x,p.y-P[q.i0].y)*UNIT_M<HOP_M),cost=(q,o)=>!o||o.w&&!hop(q)?99:Math.abs(o.c-q.c);
+   for(;;){let n=-1;L.forEach((q,k)=>{if(q.sec<VIEW_S&&!q.w&&Math.min(cost(q,L[k-1]),cost(q,L[k+1]))<99&&(n<0||q.sec<L[n].sec))n=k});if(n<0)break;
+    const q=L[n],b=L[n-1],f=L[n+1],o=cost(q,b)<cost(q,f)?b:f;
+    o.sec+=q.sec;if(!hop(q))o.c=Math.max(o.c,q.c);if(o===f){f.t=q.t;f.i0=q.i0}else b.i1=q.i1;L.splice(n,1);together()}
+   return L.length?L.map((q,k)=>({...q,z:k+1<L.length?L[k+1].t:z})):[{t:a,z,c:2}]}
+  function views(s){const P=s.P;if(!P.length)return[];const x=s.x||DRIVE_X,min=VIEW_S*x/60,D=[];
+   for(let i=1;i<P.length;i++)if(P[i].on){let j=i;while(j+1<P.length&&P[j+1].on&&P[j+1].m!=='g')j++;D.push([P[i-1].t,P[j].t]);i=j}
+   const cut=[];let t=s.t0;const run=(a,z,to)=>cutUp(s,a,z).forEach(q=>cut.push([q.t,q.z,q.c&&q.z===z?to:q.z,q.c,q.w]));
+   D.forEach(([a,z])=>{if(z-a<min)return;if(a-t>=min||!cut.length&&a>t)run(t,a,z);cut.push([a,z]);t=z});
+   if(s.t1-t>=min||!cut.length)run(t,s.t1,s.t1);
+   const V=cut.map(([a,z,to,c,w])=>{const p=P.filter(p=>p.t>=a&&p.t<=(to||z)),q=p.length?p:[along(P,a)],lo=k=>q.reduce((m,v)=>Math.min(m,v[k]),1/0),hi=k=>q.reduce((m,v)=>Math.max(m,v[k]),-1/0),b=[lo('x'),lo('y'),hi('x'),hi('y')];
+    return{t:a,c,w,drift:to===undefined,b:!c?grow(b,40,40,13):c<2?grow(b,120,40):grow(b,300,80)}});
+   const size=b=>Math.max((b[2]-b[0])/(AREA.low[2]-AREA.low[0]),(b[3]-b[1])/(AREA.low[3]-AREA.low[1])),out=[];
+   V.forEach(v=>{const u=out[out.length-1];if(u&&(u.drift===v.drift||!u.c&&!v.c)){const b=[0,1].map(i=>Math.min(u.b[i],v.b[i])).concat([2,3].map(i=>Math.max(u.b[i],v.b[i]))),least=Math.min(u.least,size(v.b));if(size(b)<=least*(u.c!==v.c&&(u.w||v.w)?1.5:2.2)){u.b=b;u.least=least;u.w=u.w||v.w;u.drift=u.drift||v.drift;return}}out.push({...v,least:size(v.b)})});return out}
+  return views})();
+ const VIEWS=(()=>{if(P.length<2)return[];const k=mPerU/4,Q=P.map((p,i)=>({x:MM[i][0]*k,y:MM[i][1]*k,t:p.t/60,m:p.m,by:byAt(R,p.t),on:p.d!==undefined}));
+  const out=tvViews({P:Q,t0:0,t1:T/60,x:SPEED}).map(v=>({t:v.t*60,box:{cx:(v.b[0]+v.b[2])/2/k,cy:(v.b[1]+v.b[3])/2/k,w:(v.b[2]-v.b[0])/k,h:(v.b[3]-v.b[1])/k}}));
+  if(!out.length)return[{t:0,box:boxOf(0,last_i,60)}];out[0].t=0;
+  // views() already keeps each on screen 4 s, walks slowed included
+  return out.filter((v,i)=>!i||v.t>out[i-1].t)})();
  const WHOLE=P.length?boxOf(0,last_i,60):null;
  const camBox=()=>{if(ended||!VIEWS.length)return WHOLE;let b=VIEWS[0].box;for(const x of VIEWS)if(x.t<=now)b=x.box;return b};
  // a view's camera eases toward the box it should show; .XY is the route in that view's pixels
