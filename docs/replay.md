@@ -76,3 +76,7 @@ then for each a kind (0 boat, 1 car, 2 on foot) and its seconds since the change
 boat. The marker pops for 0.45 s when it changes. A slow stretch whose middle isn't in the boat is never a drift.
 A trip with no boat in it, only driving and walking (Jason, 2026-12-30), drops the water and ramp wording: the status
 reads Driving or On foot, the trip starts "Setting off" and ends "Home again", and the score card has no drift rows.
+
+Drift lines (2026-12-30): the colour of whoever caught most in the drift, grey #A9B2B8 for no fish, orange #FF9800 for
+a tie. Icons (boat, car, walkers, catch glows and dots) scale with the zoom by f = clamp(0.55, 0.7·√(px per metre), 1),
+the vehicle in a 36 px box, so 36 px close up and about 20 px on a wide view. Dots and lines keep their size.
