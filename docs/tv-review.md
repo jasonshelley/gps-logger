@@ -36,6 +36,12 @@ It plays through by itself. Arrows move between screens and levels, OK pauses th
 - The sky is always clear: the logger doesn't record cloud.
 - The later screens leave out drifts, and give the score after sunset instead.
 
+**Taking turns.** Jason, 2026-12-30: "The synchronization between the traveling and the photos and the zooming is still a problem", then "a distinct pause, please". So in every replay only one of them happens at a time:
+
+- The boat stops for 0.4 s before a photo or a zoom, and stays still for 0.7 s after each photo stop and each zoom.
+- If the next photo or view isn't loaded, the boat waits for it there, 2.5 s at most.
+- A photo within 1.5 s of screen time of a zoom shares its stop. If it was taken before the zoom it comes up first, if after, once the camera is there.
+
 **Photos** come up when the boat reaches the time they were taken. A photo taken during a session is placed by time, never by its own location, which can be far out. Photos within 90 s of each other are one stop, of four at most, and each stop leaves a camera on the map. Nobody chooses photos. Jason, 2026-12-29: "I don't want to have to select the photos manually. If they can't be matched by time or location we'll leave them out for now." They come from the phone's gallery (with access to all photos), and `photoMoment` (`session_photos.dart`) decides. One taken during a session (5 minutes before it to 30 minutes after) comes up at its time. One from another time on the same date comes up if it was taken within 300 m of the track, when the boat was there: photos at the ramp, say. Anything else is left out, including photos that are only online (Google Photos, OneDrive): apps can't see those, though Google Photos shows them like any other. With no photos at all, the setup screen and the trip page say why, with how many photos the phone has and how old the oldest is (`whyNoPhotos`). Copies added by hand in b264 and earlier still count, by time.
 
 **The rules** are the game's ([game.md](game.md)): no points, no shared totals, awards to each angler. The winner is whoever has the most fish. Only what the logger records is used. Durations are rounded to 5 minutes, because a press is often late. Two anglers play: those with the most fish, in button order. Anyone else is named with their fish at the bottom.
@@ -77,7 +83,7 @@ The phone draws the review and encodes it for the cast at the same time, so the 
 - Nothing the size of the screen is redrawn while the boat drives. The land, the light, the trace, each fish and the boat are pictures of their own (`will-change: transform`) that only slide, grow or fade.
 - When the camera moves, everything it will show is drawn before it starts. Then each picture gets its whole path at once as a Web Animation (`aim`), and the browser slides them without the page's script. b240 drew the new view while the camera was already moving and worked out every frame in script, and Jason found that "the zoom lags badly". Over OpenFreeMap's tiles the map has to be told each frame, so there the script still does it.
 - The land and the trace are canvases the size of the screen, two of each at most, never SVG. The b264 review stacked five huge SVG pictures, and Jason saw the TV flash in a zoom. With 24 MB of graphics memory, Chrome did the same: it dropped parts of the map part way. A zoom needs two pictures, because one view lies inside the other. Only a sideways move needs a third, wide one.
-- The next view's satellite pictures are fetched ahead (`ahead`). If they're late, the boat keeps going for up to 2.5 s before the zoom. Pictures never change during a move.
+- The next view's satellite pictures are fetched ahead (`ahead`). If they're late, the boat waits for them where it is, 2.5 s at most. Pictures never change during a move.
 - The trace's last stretch is a small canvas that goes along with the boat. It joins the big picture every few seconds.
 - Chrome draws a layer with `will-change: transform` at the screen's full sharpness, ignoring the scale of the page around it. The big layers are laid out at their true size (`fitPane`), or they'd have several times too many pixels.
 - Only write to the page when something changed (`css`).

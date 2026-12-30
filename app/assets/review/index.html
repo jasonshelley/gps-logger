@@ -489,6 +489,11 @@ const paidHead=(b,name,ds)=>b?head(name(b)+' paid best',[0,1].filter(k=>b.sc[k])
 const DRIVE_X=40;                                           // an hour on the water takes a minute and a half
 const WHOLE_X=120,WHOLE_MAX_S=600;                          // the whole trip: half a minute, or less so it's 10 minutes at most
 const FISH_S=2,PHOTO_S=4,INTRO_S=3,TITLE_S=2.5;                         // and the clock stops this long for each fish, each photo and the start
+// Travel, photos and zooms come one at a time, with the boat still in between (Jason, 2026-12-30: "The synchronization
+// between the traveling and the photos and the zooming is still a problem", then "a distinct pause, please"): SETTLE_S as
+// it stops, HOLD_S after each photo stop and each zoom. If what's next isn't loaded, it waits there, WAIT_S at most.
+// A photo taken within NEAR_S of a zoom shares its stop.
+const SETTLE_S=.4,HOLD_S=.7,WAIT_S=2.5,NEAR_S=1.5;
 const RW=1728,RH=316;
 const offMins=s=>s.P.reduce((a,p,i)=>p.m==='g'?a+p.t-s.P[i-1].t:a,0);// the logger was off: skipped
 // A short walk, to the boat say, is over in a blink at that pace. So it gets at least WALK_S (Jason, 2026-12-30), and the
@@ -500,7 +505,7 @@ function walks(s){if(s.walks)return s.walks;const P=s.P,x=s.x||DRIVE_X,W=s.walks
   const at=m*60/x,want=s.walkS||WALK_S;if(m>0&&at<want)W.push([i,j,m*60/want,want-at]);i=j-1}
  return W}
 const paceAt=(s,i)=>{const w=walks(s).find(w=>i>=w[0]&&i<w[1]);return w?w[2]:s.x||DRIVE_X};
-const driveSecs=s=>INTRO_S+walks(s).reduce((a,w)=>a+w[3],0)+views(s).length*ZOOM_MS/1000+(s.t1-s.t0-offMins(s))*60/(s.x||DRIVE_X)+s.C.length*(s.fishS||FISH_S)+(s.heads||[]).length*TITLE_S+s.F.reduce((a,f)=>a+f.l.length,0)*PHOTO_S;
+const driveSecs=s=>INTRO_S+walks(s).reduce((a,w)=>a+w[3],0)+views(s).length*(SETTLE_S+ZOOM_MS/1000+HOLD_S)+(s.t1-s.t0-offMins(s))*60/(s.x||DRIVE_X)+s.C.length*(s.fishS||FISH_S)+(s.heads||[]).length*TITLE_S+s.F.reduce((a,f)=>a+f.l.length*PHOTO_S+SETTLE_S+HOLD_S,0);
 // Every session one after another as if it were one, for the whole-trip replay: the same marks on one clock, with
 // the time between sessions left out. Each photo stop shows one photo.
 const wholes={};
@@ -644,8 +649,9 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
  const glows=()=>H.forEach(q=>{if(q.now)css(q.b,'opacity',(Math.round(heatOf(q,now)*20)/20).toString())});
  if(P.length)pin(P[0].x,P[0].y,drawing('<circle r="11" fill="#fff" stroke="#14191D" stroke-width="5"/>'));
  // everything the drive stops for, in time order
- const E=[...(s.heads||[]).map(q=>({t:q.t,q})),...s.C.map(c=>({t:c.t,c})),...s.F.map(f=>({t:f.t,f}))].sort((a,b)=>a.t-b.t);
- let late=0,ei=0,vi=0,hd=null,sc=[0,0],last=0,now=s.t0,stop=null,over=false,from=s.t0,to=s.heads?s.t0:s.t1,at=t=>clock(t),ms=t=>(DATA.sessions[(s.list?s.list[0]:s).i].start+(t-s.t0)*60)*1000;const got=[[],[]],queue=[];
+ const E=[...(s.heads||[]).map(q=>({t:q.t,q})),...s.C.map(c=>({t:c.t,c})),...s.F.map(f=>({t:f.t,f}))];
+ E.forEach(e=>{e.at=Math.min(e.t,s.t1);if(!e.f)return;const near=NEAR_S*paceAt(s,along(P,e.t).i)/60,v=V.slice(1).find(v=>Math.abs(v.t-e.t)<=near);if(v){e.at=v.t;e.after=e.t>=v.t}});E.sort((a,b)=>a.at-b.at||a.t-b.t);
+ let late=0,still=false,ei=0,vi=0,hd=null,sc=[0,0],last=0,now=s.t0,stop=null,over=false,from=s.t0,to=s.heads?s.t0:s.t1,at=t=>clock(t),ms=t=>(DATA.sessions[(s.list?s.list[0]:s).i].start+(t-s.t0)*60)*1000;const got=[[],[]],queue=[];
  const load=i=>{const e=E.slice(i).find(e=>e.f);if(e)e.f.l.forEach(p=>{if(!p.img){p.img=new Image();p.img.onerror=()=>{p.bad=1};p.img.src=p.url;if(p.img.decode)p.img.decode().catch(()=>{})}})};
  // the score lines change only with a fish; between fish their ends stretch along
  const steps=w=>{const o=w?4:-4;let p=`M${q.X(s.t0)},${q.Y(0)+o}`;got[w].forEach((e,n)=>{p+=`H${q.X(e)}V${q.Y(n+1)+o}`});$('r'+w).setAttribute('d',p+'h.1');$('b'+w).textContent=sc[w]};
@@ -661,7 +667,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
  // a photo, growing out of the boat
  const photo=p=>{const b=along(P,now),e=$('pic');if(p.bad||!p.img||!p.img.naturalWidth){e.innerHTML='';return false}const w=p.img.naturalWidth,h=p.img.naturalHeight,k=Math.min(1240/w,740/h),W=Math.round(w*k),H=Math.round(h*k),x=864-W/2,y=510-H/2;
   e.innerHTML=`<figure style="left:${x}px;top:${y}px;width:${W+20}px;height:${H+20}px;transform-origin:${b.x*view.k+view.x-96-x}px ${b.y*view.k+view.y-y}px"><figcaption>${clock(p.at)}</figcaption></figure>`;e.firstChild.prepend(p.img);tone(900,0,.03,.06,'square');tone(500,.05,.04,.06,'square');return true};
- const meet=e=>{if(e.q)queue.push({s:TITLE_S,on:()=>title(e.q)});else if(e.c)queue.push({s:s.fishS||FISH_S,on:()=>hit(e.c)});else{flag(e.f);e.f.l.forEach(p=>queue.push({s:PHOTO_S,on:()=>photo(p),off:()=>{$('pic').innerHTML=''}}));load(ei+1)}};
+ const meet=e=>{if(e.q)queue.push({s:TITLE_S,on:()=>title(e.q)});else if(e.c)queue.push({s:s.fishS||FISH_S,on:()=>hit(e.c)});else{flag(e.f);load(ei-1);if(!still)queue.push({s:SETTLE_S});queue.push({s:WAIT_S,until:()=>e.f.l.every(p=>p.bad||p.img&&p.img.complete)});e.f.l.forEach(p=>queue.push({s:PHOTO_S,on:()=>photo(p),off:()=>{$('pic').innerHTML=''}}));queue.push({s:HOLD_S,on:()=>{still=true;load(ei)}})}};
  // face where the boat is generally heading (minutes on a drift, seconds under way), so GPS wobble doesn't spin it
  const face=(b,dt)=>{const w=b.m==='d'?3:.35,p0=along(P,Math.max(from,now-w)),p1=along(P,Math.min(to,now+w)),far=Math.hypot(p1.x-p0.x,p1.y-p0.y);if(far>1.5||hd===null){const h=Math.atan2(p1.y-p0.y,p1.x-p0.x);if(hd===null)hd=h;else{const e=Math.atan2(Math.sin(h-hd),Math.cos(h-hd));hd+=e*Math.min(1,dt*4)}}};
  const draw=dt=>{const b=along(P,now);
@@ -680,13 +686,16 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
    return[i,[$('tail'),v=>there(v)+` scale(${v.k/k0})`,f=>1-ramp(f,.35,.65)],...(lit&&$('shade').classList.contains('on')?[[$('shade'),v=>shadeAt(at,sun)(v)+' '+turn+scaled(v,RIDE)]]:[]),...(both?[[trails[0],by(trails[0]),f=>1-ramp(f,.35,.65)]]:[]),[trails[1],by(trails[1]),f=>both?ramp(f,.35,.65):Math.max(.01,ramp(f,0,.3))],...pins.map(([d,x,y])=>[d,pinAt(x,y)])]},
    done:()=>{zooming=false;if(runRace.me!==me)return;if(!over)ahead(V[vi+1]?V[vi+1].b:box({list:s.list||[s]}),AREA.low);if(trails[1].v&&trails[1].v.k===view.k){trails.reverse();drawn.reverse();fresh=false}pv=null;last=0;draw(0);if(then)then()}})};
  runRace.redraw=()=>{fresh=true;pv=null;draw(0)};runRace.prog=()=>(now-s.t0)/(s.t1-s.t0);
- const next=()=>{stop=queue.shift()||null;if(stop&&stop.on()===false)next()};// a photo that won't load is passed over
+ const next=()=>{stop=queue.shift()||null;if(stop&&stop.on&&stop.on()===false)next()};// a photo that won't load is passed over
  const end=()=>{over=true;zoomTo(box({list:s.list||[s]}));horn([.45,1.6]);if(auto)timer=setTimeout(onward,6000)};
  const go=ts=>{if(runRace.me!==me)return;if(zooming||!due(ts)){raf=requestAnimationFrame(go);return}if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
-  if(!paused){if(stop){stop.s-=dt;if(stop.s<=0){if(stop.off)stop.off();next()}}
-   else if(!over&&vi+1<V.length&&V[vi+1].t<=now&&(ahead(V[vi+1].b,AREA.low)||(late+=dt)>2.5)){late=0;while(vi+1<V.length&&V[vi+1].t<=now)vi++;zoomTo(V[vi].b)}
-   else if(!over){const b=along(P,now);now+=dt*paceAt(s,b.i)/60;if(b.m==='g'&&b.i+1<P.length)now=Math.max(now,P[b.i+1].t);// the logger was off
-    if(ei<E.length&&E[ei].t<=now){now=E[ei].t;meet(E[ei++]);next()}else if(now>=s.t1){now=s.t1;end()}}
+  if(!paused){const e=E[ei],v=V[vi+1],turn=!over&&v&&v.t<=now&&v.t<s.t1;
+   if(stop){stop.s-=dt;if(stop.s<=0||stop.until&&stop.until()){if(stop.off)stop.off();next()}}
+   else if(!over&&e&&e.at<=now&&!(e.after&&turn)){now=e.at;ei++;meet(e);next()}
+   else if(turn){if(!still){still=true;queue.push({s:SETTLE_S});next()}
+    else if(ahead(v.b,AREA.low)||(late+=dt)>WAIT_S){late=0;while(vi+1<V.length&&V[vi+1].t<=now)vi++;zoomTo(V[vi].b,()=>{queue.push({s:HOLD_S});next()})}}
+   else if(!over){still=false;const b=along(P,now);now+=dt*paceAt(s,b.i)/60;if(b.m==='g'&&b.i+1<P.length)now=Math.max(now,P[b.i+1].t);// the logger was off
+    now=Math.min(now,s.t1,v?v.t:s.t1,e?e.at:s.t1);if(now>=s.t1&&!e&&!(v&&v.t<s.t1))end()}
    if(!zooming)draw(dt)}else if(pv!==view)draw(0);
   raf=requestAnimationFrame(go)};
  runRace.skip=t=>{now=t};
