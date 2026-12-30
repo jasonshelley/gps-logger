@@ -7,7 +7,7 @@ To remake a clip, delete its file. The free plan has 10,000 credits a month (a c
 before it eats into the rest. make_pack.py checks the clips and builds the pack from them.
 """
 import os, sys, json, hashlib, urllib.request, urllib.error
-KEY = os.environ['ELEVENLABS_KEY']; OUT = 'voice-samples/charlie'; BUDGET = int(os.environ.get('BUDGET', '6500'))
+KEY = os.environ['ELEVENLABS_KEY']; OUT = 'voice-samples/charlie'; BUDGET = int(os.environ.get('BUDGET', '1500'))
 os.makedirs(OUT, exist_ok=True); keys = json.load(open(sys.argv[1]))
 def call(method, path, body=None):
     req = urllib.request.Request('https://api.elevenlabs.io' + path, method=method, headers={'xi-api-key': KEY, 'Content-Type': 'application/json'},
@@ -20,7 +20,8 @@ used = made = 0; fails = {}
 for k, t in keys.items():
     f = f'{OUT}/{hashlib.md5(t.encode()).hexdigest()}.mp3'
     if os.path.exists(f): continue
-    text = '[excited] ' + t
+    # Charlie says "Jase" right as it's spelt; "Jace" (spelt so for the earlier voice) can come out as "Chase"
+    text = '[excited] ' + t.replace('Jace', 'Jase')
     if used + len(text) > BUDGET: print('budget reached'); break
     st, b = call('POST', f'/v1/text-to-speech/{vid}?output_format=mp3_44100_128', {'text': text, 'model_id': 'eleven_v3'})
     used += len(text)
