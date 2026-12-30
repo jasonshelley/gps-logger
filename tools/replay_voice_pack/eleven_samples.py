@@ -17,7 +17,7 @@ DESIGNS = {
  'radio':   "An excited Australian male radio sports caller in his thirties. Quick-fire delivery, warm broad Aussie accent, "
             "huge energy and enthusiasm, grins through every line. Clear, close microphone, no background noise.",
 }
-res = {}  # run 2
+res = {}  # run 3
 def call(method, path, body=None):
     req = urllib.request.Request('https://api.elevenlabs.io' + path, method=method, headers={'xi-api-key': KEY, 'Content-Type': 'application/json'},
                                  data=json.dumps(body).encode() if body is not None else None)
@@ -41,6 +41,7 @@ st, b = call('GET', '/v1/voices')
 mine = json.loads(b).get('voices', []) if st == 200 else []
 res['voices'] = {'status': st, 'all': [(v['name'], v.get('category'), (v.get('labels') or {}).get('accent')) for v in mine]}
 for v in mine:
+    if v['name'].startswith('Charlie') and os.path.exists(f'{OUT}/builtin-charlie.mp3'): continue
     if 'austral' in json.dumps(v.get('labels') or {}).lower() or 'austral' in (v.get('description') or '').lower():
         res['voices'][v['name']] = speak(v['voice_id'], 'builtin-' + v['name'].split()[0].lower())
 lib = []
@@ -50,11 +51,8 @@ for q in ('&search=sports', '&search=energetic', '&search=excited', ''):
 res['library'] = {'found': [{k: v.get(k) for k in ('name', 'voice_id', 'use_case', 'descriptive', 'description')} for v in lib[:12]]}
 def score(v):
     t = json.dumps(v).lower(); return sum(w in t for w in ('sport', 'commentat', 'energetic', 'excited', 'hype', 'announcer', 'radio', 'enthusias'))
-for n, v in enumerate(sorted(lib, key=score, reverse=True)[:2]):
-    st, b = call('POST', f"/v1/voices/add/{v['public_owner_id']}/{v['voice_id']}", {'new_name': v['name'][:40]})
-    r = {'name': v['name'], 'add': st}
-    if st == 200: r.update(speak(json.loads(b)['voice_id'], f'library-{n + 1}'))
-    else: r['error'] = b[:300].decode('utf8', 'replace')
-    res['library'][f'try{n + 1}'] = r
+# Run 2: the key can't add library voices (voices_write), so run 3 asks for them by id straight away.
+for n, v in enumerate(sorted(lib, key=score, reverse=True)[:3]):
+    res['library'][f'try{n + 1}'] = {'name': v['name'], **speak(v['voice_id'], f'library-{n + 1}')}
 st, b = call('GET', '/v1/user/subscription'); res['subscription'] = {k: json.loads(b).get(k) for k in ('tier', 'character_count', 'character_limit')} if st == 200 else st
 json.dump(res, open(f'{OUT}/results.json', 'w'), indent=1); print(json.dumps(res, indent=1))
