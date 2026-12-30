@@ -17,7 +17,7 @@ DESIGNS = {
  'radio':   "An excited Australian male radio sports caller in his thirties. Quick-fire delivery, warm broad Aussie accent, "
             "huge energy and enthusiasm, grins through every line. Clear, close microphone, no background noise.",
 }
-res = {}
+res = {}  # run 1
 def call(method, path, body=None):
     req = urllib.request.Request('https://api.elevenlabs.io' + path, method=method, headers={'xi-api-key': KEY, 'Content-Type': 'application/json'},
                                  data=json.dumps(body).encode() if body is not None else None)

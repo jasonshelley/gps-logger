@@ -1,8 +1,11 @@
 # Makes ElevenLabs commentator samples with the ELEVENLABS_KEY secret and commits them to this branch
-# (tools/replay_voice_pack/eleven_samples.py). Started by hand.
+# (tools/replay_voice_pack/eleven_samples.py). Runs when that script changes, or by hand.
 name: Voice samples
 on:
   workflow_dispatch:
+  push:
+    branches: [claude/project-thread-7i8kx3]
+    paths: [tools/replay_voice_pack/eleven_samples.py]
 permissions:
   contents: write
 jobs:
