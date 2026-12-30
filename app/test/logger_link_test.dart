@@ -296,7 +296,11 @@ void main() {
     });
     tearDown(() async {
       sync.dispose();
-      await Future<void>.delayed(const Duration(milliseconds: 100)); // its last look for changes
+      // Its last look for changes may still be reading, one setting after
+      // another. The database serves reads in order, so these come after them.
+      for (var i = 0; i < 20; i++) {
+        await repo.screenLevelsPending();
+      }
       await repo.db.close();
       await tmp.delete(recursive: true);
     });
