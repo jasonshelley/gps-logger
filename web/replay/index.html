@@ -261,6 +261,11 @@ function boot(R){
  <div class="vbox" id="vbox"></div>
  <p class="foot">The day plays at one steady pace, a minute for every hour ${boat?'on the water':'out'}, and each fish gets a moment. Where a fish shows is where ${boat?'the boat was':'you were'} when the button was pressed.</p>`;
  const P=R.P,C=R.C,D=R.D,T=R.T;
+ // a short walk (between the car and the boat) plays for at least 3 s on screen (Jason, 2026-12-30; same as the TV):
+ // the clock slows evenly over just that stretch, never faster than normal; skipped logger gaps don't count
+ const WALK_S=3,WALKS=(R.V||[]).flatMap((v,j)=>{if(v.k!==2)return[];const a=v.t,b=j+1<R.V.length?R.V[j+1].t:T;let skip=0;
+  for(let i=1;i<P.length;i++)if(P[i].m==='g')skip+=Math.max(0,Math.min(b,P[i].t)-Math.max(a,P[i-1].t));
+  const played=b-a-skip;return played>0?[{a,b,pace:Math.min(SPEED,played/WALK_S)}]:[]});
  const lats=P.map(p=>p.lat),lons=P.map(p=>p.lon);
  const bb=P.length?[[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]]:[[150,-34],[151,-33]];
  const merc=p=>[(p.lon+180)/360,(1-Math.log(Math.tan(Math.PI/4+p.lat*Math.PI/360))/Math.PI)/2];
@@ -453,7 +458,7 @@ function boot(R){
  function frame(ts){if(!playing)return;const dt=Math.min(.25,(ts-last)/1000);last=ts;
   // everything stops while the camera moves (Jason, 2026-12-28)
   {const vb=camBox();if(frame.vb&&vb!==frame.vb)hold=Math.max(hold,MOVE_MS/1000+.15);frame.vb=vb}
-  if(hold>0)hold-=dt;else{const b=at(now,live.XY);now+=dt*(b.m==='g'?GAP_SPEED:SPEED);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
+  if(hold>0)hold-=dt;else{const b=at(now,live.XY);const wk=WALKS.find(x=>now>=x.a&&now<x.b);now+=dt*(b.m==='g'?GAP_SPEED:wk?wk.pace:SPEED);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
   if(hold<=0&&!pshow&&pi<PH.length&&PH[pi].t<=now){pshow={...PH[pi],t0:performance.now(),tilt:(pi%2?1:-1)*.03};pi++;hold=PHOTO_S}
   if(now>=T){finish();return}
   live.fdt=dt;if(rec&&rec.v)rec.v.fdt=dt;draw();ui();requestAnimationFrame(frame)}
