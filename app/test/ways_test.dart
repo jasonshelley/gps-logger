@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:catch_log/core/drifts.dart';
 import 'package:catch_log/core/log_csv.dart';
 import 'package:catch_log/core/shore.dart';
 import 'package:catch_log/core/ways.dart';
@@ -104,6 +105,20 @@ void main() {
     expect(kinds(l), [By.car, By.foot, By.car]);
     expect((l[1].t - off).abs(), lessThan(15000));
     expect((l[2].t - back).abs(), lessThan(15000));
+  });
+
+  test("a walk along the water's edge, with no boat all day, has no boat and no drifts", () {
+    final w = _Walkthrough(-2000, 0)
+      ..go(-20, 0, 50)
+      ..wait(2)
+      ..go(1, 400, 4) // the wobble puts half of it in the water
+      ..wait(20)
+      ..go(1, 10, 4)
+      ..wait(4)
+      ..go(-2000, 0, 50);
+    final l = waysOf(w.points, const [], _shore);
+    expect(kinds(l), [By.car, By.foot, By.car]);
+    expect(findDrifts(w.points, const [], ways: l), isEmpty);
   });
 
   test('traffic lights and a bridge are still the car', () {
