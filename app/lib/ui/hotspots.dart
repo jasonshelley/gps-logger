@@ -10,10 +10,10 @@ import 'package:flutter/painting.dart';
 /// scale: green for one fish, by even steps of hue to red for [kHotTop] or
 /// more. The TV review (assets/review/index.html, HOT) and the replay page
 /// have the same numbers.
-const double kHotMetres = 100; // from the middle to the edge, on the water
-const double kHotLeastPx = 40; // but never smaller than this on screen
+const double kHotMetres = 75; // from the middle to the edge, on the water
+const double kHotLeastPx = 30; // but never smaller than this on screen
 const int kHotTop = 5;
-const double kHotOpacity = 0.8;
+const double kHotOpacity = 0.55;
 
 /// How much a fish adds [d] of the way from its middle to its edge. Nearly
 /// MapLibre's own heatmap curve, brought down to nothing at the edge.

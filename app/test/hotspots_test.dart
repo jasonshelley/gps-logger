@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 double _hue(Color c) => HSVColor.fromColor(c.withValues(alpha: 1)).hue;
 
-/// The colour in the middle of fish at [at], 100 px to the edge of each.
+/// The colours of fish at [at], [kHotMetres] px to the edge of each.
 Future<Color Function(int, int)> _paint(List<(Offset, double)> at) async {
   final rec = ui.PictureRecorder();
   paintHotspots(Canvas(rec), const Size(400, 400), at, 1);
@@ -38,14 +38,14 @@ void main() {
     const o = Offset(200, 200);
     var px = await _paint([(o, 1)]);
     expect(_hue(px(200, 200)), closeTo(120, 3));
-    expect(px(200, 200).a, closeTo(.8, .02));
-    expect(px(240, 200).a, inExclusiveRange(.2, .7));
-    expect(px(305, 200).a, 0);
+    expect(px(200, 200).a, closeTo(kHotOpacity, .02));
+    expect(px(230, 200).a, inExclusiveRange(kHotOpacity * .25, kHotOpacity * .85));
+    expect(px(281, 200).a, 0);
     px = await _paint([(o, 1), (o, 1), (o, 1)]);
     expect(_hue(px(200, 200)), closeTo(60, 3));
-    expect(_hue(px(270, 200)), closeTo(120, 3), reason: 'green at the rim');
+    expect(_hue(px(250, 200)), closeTo(120, 3), reason: 'green at the rim');
     // side by side: one blob, warmer between them than one fish alone
-    px = await _paint([(const Offset(170, 200), 1), (const Offset(230, 200), 1)]);
+    px = await _paint([(const Offset(178, 200), 1), (const Offset(222, 200), 1)]);
     expect(_hue(px(200, 200)), lessThan(112));
     expect((await _paint([(o, 0)]))(200, 200).a, 0);
   });
