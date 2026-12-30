@@ -158,6 +158,15 @@ function withoutMoves(P,[a,b],dist,sec,fish){const v=[],out=[];
   if(top>from&&(i===a||j===b||dist(P[i],P[j])>=MOVE.m)&&!fish([i,j])){if(i>start)out.push([start,i]);start=j}i=j}
  if(b>start)out.push([start,b]);
  const l=out.filter(q=>sec(q[1])-sec(q[0])>=MIN_DRIFT_S||fish(q));return l.length?l:[[a,b]]}
+// A drift ends where the boat turns or picks up for the next move, not once it's under way (Jason, 2026-12-30: "The end of
+// the track includes part of the next track"). From the end back, points come off while the boat goes half as fast again
+// as it drifted lately, or over 50 degrees off that way. The start keeps its hook. Same rule and numbers as the TV review.
+const END={from:150,to:40,known:30,cut:90,press:45,turn:50*Math.PI/180,lostS:60,lostM:30};
+function cleanEnd(P,[a,b],dist,sec,fish){while(b>a+1&&sec(b)-sec(b-1)>END.lostS&&dist(P[b-1],P[b])>=END.lostM&&!fish([b-1,b]))b--;
+ const end=sec(b),go=(i,j)=>[dist(P[i],P[j])/Math.max(1,sec(j)-sec(i))*3.6,Math.atan2(P[j].lat-P[i].lat,(P[j].lon-P[i].lon)*Math.cos(P[i].lat*Math.PI/180))],back=s=>{let k=b;while(k>a&&end-sec(k)<s)k--;return k},i=back(END.from),j=back(END.to);
+ if(sec(j)-sec(i)<END.known)return[a,b];const[own,way]=go(i,j),fast=Math.max(1.5*own,own+.6),known=Math.max(.5*own,.4);let k=b;
+ while(k>j&&end-sec(k)<END.cut){const[v,w]=go(k-1,Math.min(P.length-1,k+1)),off=Math.acos(Math.max(-1,Math.min(1,Math.cos(w-way))))>END.turn;if(!(v>fast||off&&v>=known)||end-sec(k-1)>END.press&&fish([k-1,b]))break;k--}
+ return[a,k]}
 function prepare(R){
  const P=R.P,n=P.length;
  // km/h over a few points either side
@@ -172,7 +181,7 @@ function prepare(R){
  slow=slow.filter(p=>fish(p)||P.slice(p[0],p[1]+1).some(q=>dist(q,P[p[0]])>=30)&&!ends.some(q=>near(p,q)));
  const s0=slow[0],s1=slow[slow.length-1];if(slow.length>1&&!fish(s0)&&!fish(s1)&&dist(P[s0[1]],P[s1[0]])<SAME_PLACE_M)slow=slow.slice(1,-1);
  // short slow motors to adjust position aren't drifting (Jason, 2026-12-29; same rule as the TV review)
- slow=slow.flatMap(s=>withoutMoves(P,s,dist,k=>P[k].t,fish));
+ slow=slow.flatMap(s=>withoutMoves(P,s,dist,k=>P[k].t,fish)).map(q=>cleanEnd(P,q,dist,k=>P[k].t,fish));
  // waiting in the car or walking isn't a drift: drop a stretch whose middle isn't in the boat
  slow=slow.filter(([a,b])=>byAt(R,P[(a+b)>>1].t)===0);
  // how each one went: speed over the ground, two minutes at a time so GPS wobble doesn't add to it, and which way
@@ -387,9 +396,18 @@ function boot(R){
  function at(t,XY){if(!P.length)return{x:0,y:0,m:'d',d:-1,h:0};const i=idx(t),j=Math.min(P.length-1,i+1),a=P[i],b=P[j],k=b.t>a.t?Math.min(1,Math.max(0,(t-a.t)/(b.t-a.t))):0;
   const A1=XY[i]||[0,0],B1=XY[j]||[0,0],mode=b.m;
   // heading from where the boat was to where it's going over a few minutes on a drift, seconds when motoring
-  const w=(b.d!==undefined&&mode==='d')?180:20,p0=XY[idx(Math.max(0,t-w))]||A1,p1=XY[idx(Math.min(T,t+w))]||B1;
-  return{x:A1[0]+(B1[0]-A1[0])*k,y:A1[1]+(B1[1]-A1[1])*k,m:mode,d:b.d===undefined?-1:b.d,h:Math.atan2(p1[1]-p0[1],p1[0]-p0[0]),still:Math.hypot(p1[0]-p0[0],p1[1]-p0[1])<3}}
- function steer(v,b){const dt=v.fdt;v.fdt=-1;if(v.hd===null||dt<0){v.hd=b.h;return v.hd}if(b.still)return v.hd;let d=b.h-v.hd;d=Math.atan2(Math.sin(d),Math.cos(d));v.hd+=d*Math.min(1,dt*3);return v.hd}
+  // on a drift, only from points inside the drift
+  const dr=b.d!==undefined&&mode==='d'?D[b.d]:null,w=dr?180:20,p0=XY[idx(Math.max(dr?dr.a:0,t-w))]||A1,p1=XY[idx(Math.min(dr?dr.b:T,t+w))]||B1;
+  return{x:A1[0]+(B1[0]-A1[0])*k,y:A1[1]+(B1[1]-A1[1])*k,m:mode,d:b.d===undefined?-1:b.d,lie:dr?b.d:-1,h:Math.atan2(p1[1]-p0[1],p1[0]-p0[0]),still:Math.hypot(p1[0]-p0[0],p1[1]-p0[1])<3}}
+ // Drifting, the boat lies side on: the drift's course plus or minus 90 degrees, whichever is less of a turn when the
+ // drift starts, kept for the whole drift, and it sways about 6 to 8 degrees on the replay's own clock, so it stops when
+ // that does (Jason, 2026-12-30: "We generally drift side on rather than front on, and the boat tends to wiggle around a
+ // little bit"). Same rule as the TV review.
+ function steer(v,b){const dt=v.fdt;v.fdt=-1;let h=b.h;
+  if(b.lie>=0){if(v.lieD!==b.lie){v.lieD=b.lie;v.side=v.hd===null||Math.sin(v.hd-h)>=0?1:-1}h+=v.side*Math.PI/2}else v.lieD=-1;
+  v.sway=(v.sway||0)+((b.lie>=0?1:0)-(v.sway||0))*Math.min(1,Math.max(0,dt)*2);
+  const a=now/SPEED*2*Math.PI,lean=v.sway*(.1*Math.sin(a/5)+.05*Math.sin(a/2.9+1));
+  if(v.hd===null||dt<0){if(v.hd===null)v.hd=h;return v.hd+lean}if(!b.still||b.lie>=0&&v.side){let d=h-v.hd;d=Math.atan2(Math.sin(d),Math.cos(d));v.hd+=d*Math.min(1,dt*(b.lie>=0?2:3))}return v.hd+lean}
  let now=0,playing=false,hold=0,score=A.map(()=>0),ci=0,lastD=-2,last=0,leadCh=0,leader=-1;
  // what's on screen, for the video to draw (the page uses the DOM for these)
  let ban=null,chap=null,cap=null,ended=false;

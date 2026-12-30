@@ -101,3 +101,8 @@ on zero for a pantsing). A moment's second time gets "And again!" or "Here we go
 line, then mockery; ordinary catches go bored from the fourth and mocking from the sixth, drift calls from drift 5.
 
 One thing at a time (agreed with the TV review, 2026-12-30): travel, a photo or a zoom, never two together. After each zoom (once the new view's map is in, 2.5 s at most) and each photo, a distinct 0.7 s pause (Jason: "Then a distinct pause, please"). A photo within 1.5 s of screen time of a zoom shares its stop: taken before, it comes up first; after, straight after the zoom.
+
+### Drifting side on, and where a drift ends (2026-12-30, same as the TV review)
+
+- Drifting, the boat lies side on: the drift's course plus or minus 90 degrees, whichever is less of a turn when the drift starts, kept for the whole drift. The course comes only from points inside the drift. It sways about 6 to 8 degrees on the replay's own clock, so it stops when the replay does.
+- A drift ends where the next move begins (`cleanEnd`, run on each result of `withoutMoves`, with the TV's `END` numbers). The start keeps its hook. On the sample trip the page gives the same drifts as the app's test fixture.
