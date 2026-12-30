@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -267,7 +268,10 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final map = _mapKey.currentState;
     if (map != null && map.moving) return;
     final from = _replayT ?? s.startMs, speed = _speeds[_speedIndex];
-    var t = from + dt.inMicroseconds * speed ~/ 1000;
+    // slower for a short walk, and never past its start or end in one step
+    final edge = _ways.where((w) => w.t > from).firstOrNull?.t;
+    int t = from + math.max<int>(1, (dt.inMicroseconds * replaySpeed(_ways, from, s.endMs, speed) / 1000).round());
+    if (edge != null && t > edge) t = edge;
     final view = map?.nextView(from, speed);
     if (view != null && t > view) t = view;
     if (t >= s.endMs) {

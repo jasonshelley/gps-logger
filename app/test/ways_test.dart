@@ -281,6 +281,18 @@ void main() {
     expect(waysOf(w.points, const [], (_, _) => null), isEmpty);
   });
 
+  test('the replay slows down for a short walk, and not for a long one', () {
+    const w = [Way(0, By.car), Way(600000, By.foot), Way(660000, By.boat), Way(9000000, By.foot)];
+    double at(int t, [int speed = 120]) => replaySpeed(w, t, 10800000, speed);
+    expect(at(599999), 120);
+    expect(at(600000), 20, reason: 'a minute in 3 s');
+    expect(at(659999), 20);
+    expect(at(660000), 120);
+    expect(at(9500000), 120, reason: 'half an hour on the bank');
+    expect(at(630000, 10), 10, reason: 'never faster');
+    expect(replaySpeed(const [], 5, 10, 60), 60);
+  });
+
   test('faces the way it goes, and stays put when parked', () {
     final w = _Walkthrough(0, 0)
       ..go(500, 0, 40)
