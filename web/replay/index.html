@@ -301,7 +301,7 @@ function boot(R){
  const MM=P.map(merc),mPerU=40075016*Math.cos((P.length?P[0].lat:0)*Math.PI/180);
  const boxOf=(i0,i1,marg)=>{let x0=1,x1=0,y0=1,y1=0;for(let i=i0;i<=i1;i++){const[x,y]=MM[i];x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
   const m=marg/mPerU,mn=160/mPerU;let w=x1-x0+2*m,h=y1-y0+2*m;w=Math.max(w,mn);h=Math.max(h,mn);return{cx:(x0+x1)/2,cy:(y0+y1)/2,w,h}};
- const HOLD_S=4*SPEED,MOVE_MS=1200,last_i=P.length-1;
+ const HOLD_S=4*SPEED,MOVE_MS=1200,PAUSE_S=.8,last_i=P.length-1;
  // Since 2026-12-30 the zoom follows the speed (Jason: "How about making the zoom relative to the speed?"): the TV
  // review's own views() below, unchanged, fed this page's points. Drifts close up; between them, stopped or walking is
  // close (the ramp is one view from parking to the boat leaving), slow motoring wider, fast wider still.
@@ -546,9 +546,10 @@ function boot(R){
   if(rec)rec.endAt=performance.now()+5500}
  function frame(ts){if(!playing)return;const dt=Math.min(.25,(ts-last)/1000);last=ts;
   // everything stops while the camera moves (Jason, 2026-12-28)
-  {const vb=camBox();if(frame.vb&&vb!==frame.vb)hold=Math.max(hold,MOVE_MS/1000+.15);frame.vb=vb}
+  // ...and then a distinct pause before it carries on (Jason, 2026-12-30), after a photo too
+  {const vb=camBox();if(frame.vb&&vb!==frame.vb)hold=Math.max(hold,MOVE_MS/1000+PAUSE_S);frame.vb=vb}
   if(hold>0)hold-=dt;else{const b=at(now,live.XY);const wk=WALKS.find(x=>now>=x.a&&now<x.b);now+=dt*(b.m==='g'?GAP_SPEED:wk?wk.pace:SPEED);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
-  if(hold<=0&&!pshow&&pi<PH.length&&PH[pi].t<=now){pshow={...PH[pi],t0:performance.now(),tilt:(pi%2?1:-1)*.03};pi++;hold=PHOTO_S}
+  if(hold<=0&&!pshow&&pi<PH.length&&PH[pi].t<=now){pshow={...PH[pi],t0:performance.now(),tilt:(pi%2?1:-1)*.03};pi++;hold=PHOTO_S+PAUSE_S}
   if(now>=T){finish();return}
   live.fdt=dt;if(rec&&rec.v)rec.v.fdt=dt;if(!rec)draw();ui();requestAnimationFrame(frame)}
  function reset(){for(const k in times)delete times[k];now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;quiet.said=undefined;pi=0;pshow=null;frame.vb=null;ban=chap=cap=null;ended=false;$('dl').innerHTML='';lookAt();

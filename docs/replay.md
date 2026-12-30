@@ -99,3 +99,5 @@ fish, level, lead). Values: both at once within 5 min, new spot 200 m from every
 thrashing, win. The big moments start with the angler's name ("Matt! ..."; the one behind for "three behind", the one
 on zero for a pantsing). A moment's second time gets "And again!" or "Here we go again." in front, its third a bored
 line, then mockery; ordinary catches go bored from the fourth and mocking from the sixth, drift calls from drift 5.
+
+After each camera move, and after each photo, everything stays still for a distinct 0.8 s pause before it carries on (Jason, 2026-12-30).
