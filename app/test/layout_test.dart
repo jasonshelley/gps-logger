@@ -57,6 +57,19 @@ class _NearLink extends LoggerLink {
   bool get inReach => true;
 }
 
+/// Takes the screen down and closes the database once nothing is still reading
+/// it. A read the screen had started can be waiting its turn, and on a slow
+/// machine closing under it fails the test after it has passed. The database
+/// serves reads in order, so once ours is back, the ones before it are done.
+Future<void> _close(WidgetTester tester, Repository repo) async {
+  await tester.pumpWidget(const SizedBox());
+  for (var i = 0; i < 3; i++) {
+    await tester.runAsync(repo.screenLevelsPending);
+    await tester.pump();
+  }
+  await tester.runAsync(() => repo.db.close());
+}
+
 /// With SHOTS set to a folder, saves what's on screen there, to look at.
 Future<void> _shot(WidgetTester tester, String name) async {
   final dir = Platform.environment['SHOTS'];
@@ -200,7 +213,7 @@ void main() {
         sawTrips |= tester.any(find.byType(TripCard));
       }
       expect(sawTrips, isTrue);
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('empty home fits at font ×$scale', (tester) async {
@@ -215,7 +228,7 @@ void main() {
       }
       expect(find.text('No trips yet'), findsOneWidget);
       expect(_overflows(tester), isEmpty);
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('home says what the logger is doing at font ×$scale', (tester) async {
@@ -258,7 +271,7 @@ void main() {
       expect(find.textContaining('BOOT'), findsNothing);
       await show(SyncPhase.failed);
       expect(find.text('The sync didn\'t finish'), findsOneWidget);
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('home offers the app and logger updates at font ×$scale', (tester) async {
@@ -326,7 +339,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Logger update available'), findsNothing);
       await settle(); // the trip cards scrolled past read their routes
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('every sync screen state fits at font ×$scale', (tester) async {
@@ -376,8 +389,7 @@ void main() {
         expect(_overflows(tester), isEmpty, reason: 'bringing back, ${p.name}');
       }
       expect(find.text('Nothing new from that day'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('trip meter and totals cards fit at font ×$scale', (tester) async {
@@ -443,7 +455,7 @@ void main() {
       }
       expect(find.text('Since the first trip'), findsNothing);
       expect(_overflows(tester), isEmpty, reason: 'after the reset');
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('trip stats and catch cards fit at font ×$scale', (tester) async {
@@ -507,7 +519,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         expect(_overflows(tester), isEmpty);
       }
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('the Batteries screen fits, with and without readings, at font ×$scale', (tester) async {
@@ -577,7 +589,7 @@ void main() {
       await tester.scrollUntilVisible(find.textContaining('Recharging starts'), 200,
           scrollable: find.byType(Scrollable).first);
       expect(_overflows(tester), isEmpty, reason: 'bottom');
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('the Dev screen fits, and its switches queue a change, at font ×$scale', (tester) async {
@@ -629,8 +641,7 @@ void main() {
       expect(pending, const GpsFeatures(sea: true, southPan: true)); // power save went off
       await show(find.text('Sync now'));
       expect(_overflows(tester), isEmpty, reason: 'after a change');
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('settings and start fresh work from home and the dialogs fit at font ×$scale', (tester) async {
@@ -691,8 +702,7 @@ void main() {
       expect(find.text('No trips yet'), findsOneWidget);
       expect(find.text('Try it with the demo session'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'empty home');
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('the Old trips screen finds a map, adds it and lists it at font ×$scale', (tester) async {
@@ -762,7 +772,7 @@ void main() {
         await settle();
       }
       expect(find.text('On this phone'), findsNothing);
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('the TV review setup fits at font ×$scale, with nothing to choose', (tester) async {
@@ -792,7 +802,7 @@ void main() {
       expect(find.textContaining('1 photo'), findsOneWidget);
       expect(find.textContaining('Choose'), findsNothing);
       expect(_overflows(tester), isEmpty, reason: 'setup');
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('the anglers screen fits at font ×$scale', (tester) async {
@@ -814,8 +824,7 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(0, -800));
       await tester.pump(const Duration(milliseconds: 300));
       expect(_overflows(tester), isEmpty, reason: 'anglers, scrolled');
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
   }
 
