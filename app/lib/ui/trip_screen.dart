@@ -147,8 +147,9 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
           _ahead = PhotosAhead(_replayPhotos.length, _readPhoto)..prepare(_nextPhoto);
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _photos = const TripPhotos(PhotoAccess.denied, {}, []));
+    } catch (e) {
+      final access = await PhotoService.current().catchError((_) => PhotoAccess.denied);
+      if (mounted) setState(() => _photos = TripPhotos(access, const {}, const [], const {}, PhotoService.failed(e)));
     }
   }
 
@@ -600,7 +601,10 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                         ),
                       ),
                     if ((_photos?.unmatched.length ?? 0) > 0)
-                      SliverToBoxAdapter(child: _otherPhotos(_photos!.unmatched.length)),
+                      SliverToBoxAdapter(child: _photoNote(
+                          '${_photos!.unmatched.length} other ${_photos!.unmatched.length == 1 ? 'photo' : 'photos'} from this trip, not near a catch')),
+                    if (_photos?.access == PhotoAccess.granted && _photos?.none != null)
+                      SliverToBoxAdapter(child: _photoNote('No photos. ${_photos!.none}')),
                     SliverToBoxAdapter(child: _footer(d)),
                   ],
                 ),
@@ -874,10 +878,10 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     ),
   );
 
-  Widget _otherPhotos(int n) => Padding(
+  Widget _photoNote(String text) => Padding(
     padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
     child: Text(
-      '$n other ${n == 1 ? 'photo' : 'photos'} from this trip, not near a catch',
+      text,
       style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
   );

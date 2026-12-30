@@ -72,4 +72,14 @@ void main() {
     expect(photoMoment(at(9, 0, day: 24), data, where: spot(0)), isNull, reason: 'another day');
     expect(photoMoment(at(16, 0, year: 2026), data, where: spot(0)), isNull, reason: 'the same place three years on');
   });
+
+  test('says why there are no photos', () {
+    String why(int thatDay, int total, {bool oneDay = true}) =>
+        whyNoPhotos(thatDay: thatDay, total: total, oldest: 'March 2025', oneDay: oneDay);
+    expect(why(0, 3412), startsWith('None of the 3,412 photos stored on this phone is from that day. The oldest is from March 2025. '));
+    expect(why(0, 1), startsWith("The 1 photo stored on this phone isn't from that day."));
+    expect(why(0, 0), 'No photos are stored on this phone.');
+    expect(why(1, 9), startsWith('1 photo stored on this phone is from that day, but'));
+    expect(why(6, 9, oneDay: false), startsWith('6 photos stored on this phone are from those days, but'));
+  });
 }
