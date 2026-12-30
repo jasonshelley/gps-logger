@@ -597,16 +597,20 @@ function boot(R){
   if(!step&&hold<=0&&!pshow&&pi<PH.length){const ph=PH[pi],nb=nextB();
    const due=ph.t<=now&&!(nb!==null&&nb-ph.t<=near&&nb>now),soon=ph.t>now&&frame.lastB!=null&&now-frame.lastB<1&&ph.t-frame.lastB<=near;
    if(due||soon){pshow={...ph,t0:performance.now(),tilt:(pi%2?1:-1)*.03};pi++;step='photo';hold=PHOTO_S}}
-  if(!step&&hold<=0){const b=at(now,live.XY);const wk=WALKS.find(x=>now>=x.a&&now<x.b);now+=dt*(b.m==='g'?GAP_SPEED:wk?wk.pace:SPEED);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
+  if(!step&&hold<=0){const b=at(now,live.XY);const wk=WALKS.find(x=>now>=x.a&&now<x.b);now+=dt*(b.m==='g'?GAP_SPEED:wk?wk.pace:SPEED);if(!opened&&OPEN_AT&&now>=OPEN_AT){now=OPEN_AT;opening()}else if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
   if(now>=T){finish();return}
   live.fdt=dt;if(rec&&rec.v)rec.v.fdt=dt;if(!rec)draw();ui();requestAnimationFrame(frame)}
- function reset(){for(const k in times)delete times[k];now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;quiet.said=undefined;pi=0;pshow=null;frame.vb=null;step=null;camLock=null;frame.lastB=null;ban=chap=cap=null;ended=false;$('dl').innerHTML='';lookAt();
+ function reset(){for(const k in times)delete times[k];now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;quiet.said=undefined;pi=0;pshow=null;frame.vb=null;step=null;camLock=null;frame.lastB=null;ban=chap=cap=null;ended=false;opened=false;$('dl').innerHTML='';lookAt();
   A.forEach((_,w)=>$('n'+w).textContent='0');$('lead').textContent='All square';$('drift').textContent=START;$('end').classList.remove('on');$('cap').textContent='';if(canSpeak)speechSynthesis.cancel()}
+ // The opening comments wait until they're out of the car, to get in the boat or walk to the spot (Jason, 2026-12-30:
+ // "they should only be read when we get out of the car"). With no car at the start, straight away.
+ const OPEN_AT=byAt(R,0)===1?((R.V||[]).find(v=>v.t>0&&v.k!==1)||{t:0}).t:0;let opened=false;
+ function opening(){opened=true;const tpl=N===2?nextLine('start'):pick(LINES.solostart),v={vs:A.join(N===2?' versus ':', ')};hold=Math.max(hold,say(fill(tpl,v),null,voiceKeys(tpl,v,score)))}
  function start(){audio();if(ac&&ac.state==='suspended')ac.resume();
   // the first time, wait (4 s at most) for the voice pack so the opening line is in Jason's voice too
   if(packData&&!pack&&!start.waited){start.waited=1;Promise.race([loadPack(),new Promise(r=>setTimeout(r,4000))]).then(start);return}
   playing=true;$('play').textContent='Pause';
-  if(now===0){horn([1.4]);{const tpl=N===2?nextLine('start'):pick(LINES.solostart),v={vs:A.join(N===2?' versus ':', ')};hold=Math.max(hold,say(fill(tpl,v),null,voiceKeys(tpl,v,score)))}}
+  if(now===0){horn([1.4]);if(!OPEN_AT)opening()}
   last=performance.now();requestAnimationFrame(frame)}
  $('play').onclick=()=>{if(rec)return;if(playing){playing=false;$('play').textContent='Play';if(canSpeak)speechSynthesis.cancel();return}if(now>=T)reset();start()};
  $('snd').onclick=()=>{soundOn=!soundOn;$('snd').textContent=soundOn?'Sound on':'Sound off';$('snd').setAttribute('aria-pressed',soundOn);if(spk)spk.gain.value=soundOn?1:0;if(!soundOn&&canSpeak)speechSynthesis.cancel()};

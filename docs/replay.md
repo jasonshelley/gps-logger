@@ -105,4 +105,5 @@ One thing at a time (agreed with the TV review, 2026-12-30): travel, a photo or 
 ### Drifting side on, and where a drift ends (2026-12-30, same as the TV review)
 
 - Drifting, the boat lies side on: the drift's course plus or minus 90 degrees, whichever is less of a turn when the drift starts, kept for the whole drift. The course comes only from points inside the drift. It sways about 6 to 8 degrees on the replay's own clock, so it stops when the replay does.
+- The opening comments wait until they get out of the car, to get in the boat or walk to the spot (Jason, 2026-12-30). With no car at the start, straight away.
 - A drift ends where the next move begins (`cleanEnd`, run on each result of `withoutMoves`, with the TV's `END` numbers). The start keeps its hook. On the sample trip the page gives the same drifts as the app's test fixture.
