@@ -64,6 +64,9 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   set _replayT(int? t) => _replayTime.value = t;
   bool _playing = false;
   List<Way> _ways = const []; // car, on foot or boat
+  /// Only driving and walking (Jason, 2026-12-30: "There will be trips where
+  /// there is no boat").
+  bool get _ashore => _ways.isNotEmpty && !_ways.any((w) => w.by == By.boat);
   int _speedIndex = 2;
   static const _speeds = [30, 60, 120, 300, 600, 1200];
   int _nextCatch = 0;
@@ -368,7 +371,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       final png = await renderScoreCard(
         session,
         day: Fmt.dayLong(local),
-        sub: '${Fmt.time(local)} to ${Fmt.time(d.trip.stats.end)} · ${Fmt.distance(d.trip.stats.distanceM)} on the water',
+        sub: '${Fmt.time(local)} to ${Fmt.time(d.trip.stats.end)} · ${Fmt.distance(d.trip.stats.distanceM)}${_ashore ? '' : ' on the water'}',
       );
       final dir = await getTemporaryDirectory();
       final f = File(p.join(dir.path, 'fishing-score-${d.trip.stats.startMs}.png'));
@@ -754,7 +757,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final tiles = [
       StatTile(label: 'Duration', value: Fmt.duration(s.duration), icon: Icons.schedule_rounded),
       StatTile(label: 'Distance', value: Fmt.distance(s.distanceM), icon: Icons.route_rounded),
-      StatTile(label: 'On the water', value: Fmt.duration(s.onWater), icon: Icons.directions_boat_rounded),
+      if (!_ashore) StatTile(label: 'On the water', value: Fmt.duration(s.onWater), icon: Icons.directions_boat_rounded),
       StatTile(label: 'Max speed', value: Fmt.speed(s.maxSpeedKmh), icon: Icons.speed_rounded),
       if (sun?.sunrise != null && sun?.sunset != null)
         StatTile(

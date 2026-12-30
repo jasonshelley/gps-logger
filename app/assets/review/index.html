@@ -469,8 +469,10 @@ const names=`<div class="nms"><div class="tag b0" ${fit(A[0],9,44)}>${esc(A[0])}
 function tape(rows){const h=Math.floor(664/rows.length);return`<div class="board right">${names}${rows.map(([lb,v,f,low],i)=>{const t=top(v),win=t<0?-1:low?1-t:t,fmt=f||(x=>x),tot=v[0]+v[1],p=tot?v[0]/tot*100:50;
  return`<div class="tr" style="height:${h}px"><div class="t1"><b class="${win===1?'':'win'}">${fmt(v[0])}</b><span>${lb}</span><b class="${win===0?'':'win'}">${fmt(v[1])}</b></div><div class="split" style="animation-delay:${.2+i*.15}s"><i class="b0 ${win===1?'dim':''}" style="width:${p}%"></i><i class="b1 ${win===0?'dim':''}" style="width:${100-p}%"></i></div></div>`}).join('')}</div>`}
 const rate=r=>[0,1].map(k=>r.sc[k]/(r.mins/60)),f1=x=>x.toFixed(1);
-const rowsS=r=>[['Fish',r.sc],['Fish an hour',rate(r),f1],['Drifts won',r.drifts],['Most on one drift',r.best],['Most in a row',r.run],['Time in front',r.front,hm],['Longest wait for a fish',r.wait,hm,1]];
-const rowsM=r=>[['Fish',r.sc],['Sessions won',r.won],['Drifts won',r.drifts],['Most on one drift',r.best],['Most in a row',r.run],['First fish of the session',r.first],['Time in front, by session',r.front,hm],['Longest wait for a fish',r.wait,hm,1]];
+// with no drifts, off the rocks or on a drive, nothing about them shows
+const some1=(r,l)=>r.ds.length?l:l.filter(x=>!/drift/i.test(x[0]));
+const rowsS=r=>some1(r,[['Fish',r.sc],['Fish an hour',rate(r),f1],['Drifts won',r.drifts],['Most on one drift',r.best],['Most in a row',r.run],['Time in front',r.front,hm],['Longest wait for a fish',r.wait,hm,1]]);
+const rowsM=r=>some1(r,[['Fish',r.sc],['Sessions won',r.won],['Drifts won',r.drifts],['Most on one drift',r.best],['Most in a row',r.run],['First fish of the session',r.first],['Time in front, by session',r.front,hm],['Longest wait for a fish',r.wait,hm,1]]);
 const score2=sc=>{const w=top(sc);return[0,1].map(k=>`<span class="s ${w===k?'b'+k:'z'}">${sc[k]}</span>`).join('')};
 // Which drift paid: how long each was, how the boat drifted, and what each angler caught and at what rate. The anglers'
 // fish are never added up across the boat (Matt's veto). A rate is left out for a drift that rounds to five minutes.
@@ -716,7 +718,7 @@ function screens(){const s=S[cur];const which=d=>S[d.s].when+', drift '+(d.n+1),
  // the drive comes before the score, so nobody knows the result until full time
  if(level===0){const r=sum([s]),q=race(s),b=box(r),K=s.rocks,ds=K?[]:some(s.D),dark=K&&K.ev?[0,1].map(w=>s.C.filter(c=>c.w===w&&c.t>K.ev.t).length):null;return[
   {hold:driveSecs(s)+6,pause:1,h:()=>q.h,m:()=>runStay(s,q)},
-  {hold:10,horn:1,h:()=>duel(r,dark&&lateWin(s,dark)?A[top(s.sc)]+' wins it after '+K.ev.name.toLowerCase():headline(r,'it'),[`${clock(s.t0)} to ${clock(s.t1)}`,...(dark?[`After ${K.ev.name.toLowerCase()} ${dark[0]}–${dark[1]}`]:K?[]:[plural(s.D.length,'drift'),s.km.toFixed(1)+' km'])]),m:()=>{aim(b,AREA.hero);marks(r,{route:5,dots:1,dur:4})}},
+  {hold:10,horn:1,h:()=>duel(r,dark&&lateWin(s,dark)?A[top(s.sc)]+' wins it after '+K.ev.name.toLowerCase():headline(r,'it'),[`${clock(s.t0)} to ${clock(s.t1)}`,...(dark?[`After ${K.ev.name.toLowerCase()} ${dark[0]}–${dark[1]}`]:K?[]:[...(s.D.length?[plural(s.D.length,'drift')]:[]),s.km.toFixed(1)+' km'])]),m:()=>{aim(b,AREA.hero);marks(r,{route:5,dots:1,dur:4})}},
   ...(ds.length?[{hold:14,h:()=>paidHead(bestDrift(ds),d=>'Drift '+(d.n+1),ds)+paidList(fits(ds,14),bestDrift(ds),d=>'Drift '+(d.n+1)),m:()=>{aim(boxD(ds),AREA.paid);drifts(ds,{})}}]:[]),
   {hold:11,h:()=>head('Head to head')+tape(K?rowsS(r).filter(x=>!/drift/i.test(x[0])):rowsS(r)),m:()=>{aim(b,AREA.right);marks(r,{route:5,dots:1,dur:0})}}]}
  // the replay of everything comes first on the trip, or on the day when that's all there was

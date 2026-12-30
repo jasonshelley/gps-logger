@@ -8,16 +8,22 @@
 /// of it, and a change goes back to the standing still before the leg that gave
 /// it away ("We may need to wait to be sure, but then backtrack for a better
 /// starting point"):
-/// - a leg mostly on the water, or a slow one that ends or starts on it
-///   (launching, coming in), is the boat;
-/// - another leg over 9 km/h is the car, and any over 75 km/h;
-/// - another slow leg that gets 60 m or more away is on foot, and so is a
-///   string of short ones that does, or one with a fish;
-/// - anything else is standing about, and stays with the leg before or after:
-///   the car first, then the boat. On land before the first launch, or after
-///   the boat comes out, it's the car, with the boat on its trailer.
-/// The boat has to get 25 m out from the shore: closer in is fishing from the
-/// rocks or a jetty. Where the water isn't known, nothing is said.
+/// - a leg over 9 km/h, or over 100 m in 40 seconds, is the boat if it's mostly
+///   on the water and the car if it isn't. Any over 75 km/h is the car;
+/// - a slow leg on land, 20 m or more at walking speed, is on foot, however
+///   brief ("There's almost always a small walk from the car to the boat.
+///   Walking speed on land is walking"), and so is the way out along the jetty;
+/// - anything else is standing about, and stays with what's before or after.
+///   Beside the car it's the car, and at the jetty it's the boat.
+/// Three checks keep that honest:
+/// - it's only the boat if it got under way at some point, or paddled 200 m
+///   well out from the shore. Standing on the rocks, the GPS wanders on and off
+///   the water but never goes anywhere;
+/// - anybody who walks from the car and drives off again walked back to it. If
+///   the car moved, it was the car creeping in a queue;
+/// - a walk gets 45 m clear of the car, or ends at the boat. Parked, the GPS
+///   wanders at walking speed.
+/// Where the water isn't known, nothing is said.
 library;
 
 import 'dart:math' as math;
@@ -49,17 +55,25 @@ By wayAt(List<Way> ways, int t) {
 }
 
 const _stillMs = 20 * 1000, _stillM = 8.0; // stood still: this long inside this far
+const _stepsMs = 8 * 1000;
 const _gapMs = 5 * 60 * 1000;
 const _carKmh = 9.0, _surelyCarKmh = 75.0;
-const _walkM = 60.0;
-const _afloatM = 5.0, _boatOutM = 25.0;
+const _walkKmh = 2.5, _walkM = 20.0;
+const _ashoreM = -5.0, _jettyM = 35.0; // from the water's edge
+const _landingM = -15.0; // out of the boat and back in it: clearly on land
+const _backM = 40.0; // back at the car
+const _clearM = 45.0, _clearMs = 20 * 1000; // clear of the car
+const _awayM = 60.0;
+const _runM = 100.0, _runMs = 40 * 1000, _paddleM = 200.0, _paddleOutM = 25.0;
 const _shortMs = 60 * 1000;
 
 class _Leg {
-  _Leg(this.a, this.b, this.by, {required this.still});
+  _Leg(this.a, this.b, {required this.still});
   int a, b; // points
   By? by; // null: standing about
   final bool still;
+  bool proof = false; // certainly the boat: it went somewhere, afloat
+  bool slow = true;
 }
 
 List<Way> waysOf(List<TrackPoint> p, List<int> catchMs, Shore? shore) {
@@ -68,6 +82,7 @@ List<Way> waysOf(List<TrackPoint> p, List<int> catchMs, Shore? shore) {
   final depth = [for (final q in p) shore(q.lat, q.lon)];
   if (depth.every((d) => d == null)) return const [];
   double d(int a, int b) => haversineM(p[a].lat, p[a].lon, p[b].lat, p[b].lon);
+  double at(int k) => depth[k.clamp(0, n - 1)] ?? 0;
 
   // where it stood still
   final still = List.filled(n, false);
@@ -85,86 +100,154 @@ List<Way> waysOf(List<TrackPoint> p, List<int> catchMs, Shore? shore) {
     while (b + 1 < n && still[b + 1] == still[a] && p[b + 1].t - p[b].t <= _gapMs) {
       b++;
     }
-    legs.add(_Leg(a, b, still[a] ? null : _leg(p, depth, math.max(0, a - 1), math.min(n - 1, b + 1), d), still: still[a]));
+    final l = _Leg(a, b, still: still[a]);
+    if (!l.still) _judge(l, p, depth, d);
+    legs.add(l);
     a = b + 1;
   }
 
-  // Standing about and short legs that together went somewhere, or had a fish.
-  void walks() {
+  // A walk with a stop at the water's edge goes on along the jetty.
+  void onwards(int i, int step) {
+    for (var k = i + step; k >= 0 && k < legs.length; k += step) {
+      final l = legs[k];
+      if (l.still && at((l.a + l.b) ~/ 2) < _jettyM) continue;
+      if (l.still || l.proof || !l.slow || l.by == By.car) return;
+      final near = step > 0 ? at(l.a - 1) : at(l.b + 1), far = step > 0 ? at(l.b + 1) : at(l.a - 1);
+      if (near < 3 && far < _jettyM) l.by = By.foot;
+      return;
+    }
+  }
+
+  for (var i = 0; i < legs.length; i++) {
+    if (legs[i].by == By.foot) onwards(i, 1);
+  }
+  for (var i = legs.length - 1; i >= 0; i--) {
+    if (legs[i].by == By.foot) onwards(i, -1);
+  }
+
+  // Runs of legs that pass [ok], as the first and last of each.
+  Iterable<(int, int)> runs(bool Function(_Leg) ok) sync* {
     for (var i = 0; i < legs.length; i++) {
-      if (legs[i].by != null) continue;
+      if (!ok(legs[i])) continue;
       var j = i;
-      while (j + 1 < legs.length && legs[j + 1].by == null) {
+      while (j + 1 < legs.length && ok(legs[j + 1])) {
         j++;
       }
-      final a = legs[i].a, b = legs[j].b;
-      final afloat = (i > 0 && legs[i - 1].by == By.boat) || (j + 1 < legs.length && legs[j + 1].by == By.boat);
-      final fish = !afloat && catchMs.any((t) => t >= p[a].t && t <= p[b].t);
-      var away = 0;
-      for (var k = a + 1; k <= b; k++) {
-        if (d(a, k) >= _walkM && p[k].t - p[k - 1].t <= _gapMs) away += p[k].t - p[k - 1].t;
-      }
-      if (fish || (!afloat && away >= _shortMs)) {
-        // from the first step to the last
-        var x = i, y = j;
-        while (x < y && legs[x].still) {
-          x++;
-        }
-        while (y > x && legs[y].still) {
-          y--;
-        }
-        final all = x == y; // it hardly moved
-        for (var k = all ? i : x; k <= (all ? j : y); k++) {
-          legs[k].by = By.foot;
-        }
-      }
+      yield (i, j);
       i = j;
     }
   }
 
-  // On land before the first launch, or after the last landing.
-  double mid(_Leg l) => ([for (var k = l.a; k <= l.b; k++) depth[k] ?? 0]..sort())[(l.b - l.a) ~/ 2];
-  void trailer(_Leg l) {
-    if (l.by == null && mid(l) < -3 && p[l.b].t - p[l.a].t >= _shortMs) l.by = By.car;
+  void mark(int i, int j, By? by) {
+    for (var k = i; k <= j; k++) {
+      legs[k].by = by;
+    }
   }
 
-  // The boat gets away from the shore at some point before the next change.
-  for (var i = 0; i < legs.length; i++) {
-    bool afloat(_Leg l) => l.by == null || l.by == By.boat;
-    if (!afloat(legs[i])) continue;
-    var j = i;
-    while (j + 1 < legs.length && afloat(legs[j + 1])) {
-      j++;
-    }
-    if (![for (var k = legs[i].a; k <= legs[j].b; k++) depth[k] ?? 0].any((v) => v >= _boatOutM)) {
-      for (var k = i; k <= j; k++) {
-        legs[k].by = null;
+  By? before(int i) => i > 0 ? legs[i - 1].by : null;
+  By? after(int j) => j + 1 < legs.length ? legs[j + 1].by : null;
+
+  // only the boat if it went somewhere
+  for (final (i, j) in runs((l) => l.by == null || l.by == By.boat).toList()) {
+    if (!legs.sublist(i, j + 1).any((l) => l.proof)) mark(i, j, null);
+  }
+  // From the boat back to the boat, at the water's edge: it never got out.
+  for (final (i, j) in runs((l) => l.by == null || l.by == By.foot).toList()) {
+    if (before(i) != By.boat || after(j) != By.boat) continue;
+    if (![for (var k = legs[i].a; k <= legs[j].b; k++) at(k)].any((v) => v <= _landingM)) mark(i, j, By.boat);
+  }
+  // From the car back to a car somewhere else: it was the car all along.
+  for (final (i, j) in runs((l) => l.by == null || l.by == By.foot).toList()) {
+    if (before(i) == By.car && after(j) == By.car && d(legs[i].a, legs[j].b) > _backM) mark(i, j, By.car);
+  }
+  // Parked, the GPS wanders at walking speed too. A walk gets clear of the car.
+  for (final (i, j) in runs((l) => l.by == null || l.by == By.foot).toList()) {
+    final x = before(i), y = after(j);
+    if (x == By.boat || y == By.boat || (x != By.car && y != By.car)) continue;
+    final a = legs[i].a, b = legs[j].b, by = legs[x == By.car ? i : j];
+    final car = by.still ? (by.a + by.b) ~/ 2 : (x == By.car ? a : b);
+    var clear = false;
+    for (int? k = a, from; k! <= b && !clear; k++) {
+      if (d(car, k) < _clearM) {
+        from = null;
+      } else {
+        from ??= k;
+        clear = p[k].t - p[from].t >= _clearMs;
       }
     }
-    i = j;
+    if (!clear) mark(i, j, null);
   }
-  walks();
+  // Standing about and short legs that together went somewhere, or had a fish.
+  for (final (i, j) in runs((l) => l.by == null).toList()) {
+    if (before(i) == By.boat || after(j) == By.boat) continue;
+    final a = legs[i].a, b = legs[j].b;
+    var away = 0;
+    for (var k = a + 1; k <= b; k++) {
+      if (d(a, k) >= _awayM && p[k].t - p[k - 1].t <= _gapMs) away += p[k].t - p[k - 1].t;
+    }
+    if (away < _shortMs && !catchMs.any((t) => t >= p[a].t && t <= p[b].t)) continue;
+    // from the first step to the last
+    var x = i, y = j;
+    while (x < y && legs[x].still) {
+      x++;
+    }
+    while (y > x && legs[y].still) {
+      y--;
+    }
+    x == y ? mark(i, j, By.foot) : mark(x, y, By.foot);
+  }
   if (legs.every((l) => l.by == null)) return [Way(p.first.t, By.foot)];
-  final first = legs.indexWhere((l) => l.by != null), last = legs.lastIndexWhere((l) => l.by != null);
-  if (first > 0 && legs[first].by == By.boat) trailer(legs.first);
-  if (last >= 0 && last < legs.length - 1 && legs[last].by == By.boat) trailer(legs.last);
-  _fill(legs);
-  _join(legs);
 
-  // nothing lasts under a minute
+  // What's left is standing about.
+  double mid(int i, int j) {
+    final v = [for (var k = legs[i].a; k <= legs[j].b; k++) at(k)]..sort();
+    return v[v.length ~/ 2];
+  }
+
+  final parked = [
+    for (final l in legs)
+      if (l.by == By.car) ...[math.max(0, l.a - 1), math.min(n - 1, l.b + 1)]
+  ];
+  void fill() {
+    for (final (i, j) in runs((l) => l.by == null).toList()) {
+      final x = before(i), y = after(j), long = p[legs[j].b].t - p[legs[i].a].t >= _shortMs;
+      final By by;
+      if (x == By.car || y == By.car) {
+        by = By.car;
+      } else if (x == null || y == null) {
+        // Before anything else, or after it all. On land beside the boat it's the
+        // car, with or without a trailer. So is waiting where the car was.
+        final other = x ?? y!, k = (legs[i].a + legs[j].b) ~/ 2;
+        final beside = x == null && parked.any((q) => d(q, k) <= _backM);
+        by = long && mid(i, j) < -3 && (other == By.boat || beside) ? By.car : other;
+      } else if (x == y) {
+        by = x;
+      } else {
+        by = mid(i, j) < 0 ? By.foot : By.boat; // at the jetty, they're aboard
+      }
+      mark(i, j, by);
+    }
+  }
+
+  fill();
+  _join(legs);
+  // Nothing lasts under a minute but a walk.
   if (legs.length > 1) {
     for (final l in legs) {
-      if (p[l.b].t - p[l.a].t < _shortMs && legs.any((o) => o != l && o.by != null)) l.by = null;
+      final ms = p[math.min(n - 1, l.b + 1)].t - p[l.a].t;
+      if (l.by != By.foot && ms < _shortMs && legs.any((o) => o != l && o.by != null)) l.by = null;
     }
-    _fill(legs);
+    fill();
     _join(legs);
   }
   return [for (final l in legs) Way(p[l.a].t, l.by!)];
 }
 
-By? _leg(List<TrackPoint> p, List<double?> depth, int a, int b, double Function(int, int) d) {
+void _judge(_Leg l, List<TrackPoint> p, List<double?> depth, double Function(int, int) d) {
+  final a = math.max(0, l.a - 1), b = math.min(p.length - 1, l.b + 1);
   var all = 0.0, wet = 0.0, known = 0.0, far = 0.0, top = 0.0;
-  for (var k = a + 1, i = a; k <= b; k++) {
+  var ran = false;
+  for (var k = a + 1, i = a, r = a; k <= b; k++) {
     final m = d(k - 1, k);
     all += m;
     if (depth[k] != null) {
@@ -177,32 +260,41 @@ By? _leg(List<TrackPoint> p, List<double?> depth, int a, int b, double Function(
       i++;
     }
     if (p[k].t - p[i].t >= 10000 && p[k].t - p[i].t < _gapMs) top = math.max(top, d(i, k) / (p[k].t - p[i].t) * 3600);
+    while (p[k].t - p[r].t > _runMs) {
+      r++;
+    }
+    ran = ran || d(r, k) >= _runM;
   }
-  if (all == 0) return null;
-  if (top > _surelyCarKmh) return By.car;
-  if (known == 0) return null;
-  final from = depth[a] ?? 0, to = depth[b] ?? 0;
-  if (wet * 2 > known) return far >= _stillM ? By.boat : null;
-  if (top > _carKmh) return By.car;
-  if (from > _afloatM || to > _afloatM) return By.boat;
-  return far >= _walkM ? By.foot : null;
-}
-
-/// Standing about goes with the leg on one side: the car's first (it's parked,
-/// or has the boat on its trailer), then the boat's.
-void _fill(List<_Leg> legs) {
-  for (var i = 0; i < legs.length; i++) {
-    if (legs[i].by != null) continue;
-    var j = i;
-    while (j + 1 < legs.length && legs[j + 1].by == null) {
-      j++;
-    }
-    final before = i > 0 ? legs[i - 1].by : null, after = j + 1 < legs.length ? legs[j + 1].by : null;
-    final by = [By.car, By.boat, By.foot].where((w) => w == before || w == after).firstOrNull;
-    for (var k = i; k <= j; k++) {
-      legs[k].by = by;
-    }
-    i = j;
+  l.slow = top <= _carKmh && !ran;
+  if (all == 0) return;
+  if (top > _surelyCarKmh) {
+    l.by = By.car;
+    return;
+  }
+  if (known == 0) return;
+  List<double> depths(int a, int b) => [for (var k = a; k <= b; k++) depth[k] ?? 0.0]..sort();
+  // The last steps before stopping, and the first after it, look still. On a
+  // short walk they're most of it.
+  var x = a, y = b;
+  while (x > 0 && p[a].t - p[x - 1].t <= _stepsMs) {
+    x--;
+  }
+  while (y + 1 < p.length && p[y + 1].t - p[b].t <= _stepsMs) {
+    y++;
+  }
+  if (l.slow &&
+      math.max(top, d(x, y) / (p[y].t - p[x].t) * 3600) >= _walkKmh &&
+      math.max(far, d(x, y)) >= math.max(_walkM, all / 2) && // to somewhere, not round and round
+      depths(x, y).first <= _ashoreM &&
+      (depth[x] ?? 0) < _jettyM &&
+      (depth[y] ?? 0) < _jettyM) {
+    l.by = By.foot;
+  } else if (wet * 2 > known) {
+    final v = depths(a, b);
+    l.proof = ran || (far >= _paddleM && v[v.length ~/ 2] >= _paddleOutM);
+    if (far >= _stillM) l.by = By.boat;
+  } else if (!l.slow) {
+    l.by = By.car;
   }
 }
 
