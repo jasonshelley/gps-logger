@@ -488,27 +488,56 @@ const WHOLE_X=120,WHOLE_MAX_S=600;                          // the whole trip: h
 const FISH_S=2,PHOTO_S=4,INTRO_S=3,TITLE_S=2.5;                         // and the clock stops this long for each fish, each photo and the start
 const RW=1728,RH=316;
 const offMins=s=>s.P.reduce((a,p,i)=>p.m==='g'?a+p.t-s.P[i-1].t:a,0);// the logger was off: skipped
-const driveSecs=s=>INTRO_S+views(s).length*ZOOM_MS/1000+(s.t1-s.t0-offMins(s))*60/(s.x||DRIVE_X)+s.C.length*(s.fishS||FISH_S)+(s.heads||[]).length*TITLE_S+s.F.reduce((a,f)=>a+f.l.length,0)*PHOTO_S;
+// A short walk, to the boat say, is over in a blink at that pace. So it gets at least WALK_S (Jason, 2026-12-30), and the
+// clock slows for it. One that takes that long anyway, along a river bank say, keeps the pace. For each: its first point,
+// the point after its last, the pace and the extra seconds.
+const WALK_S=3;
+function walks(s){if(s.walks)return s.walks;const P=s.P,x=s.x||DRIVE_X,W=s.walks=[];
+ for(let i=0;i<P.length;i++)if(P[i].by===2){let j=i+1,m=0;for(;j<P.length;j++){if(P[j].cut)break;if(P[j].m!=='g')m+=P[j].t-P[j-1].t;if(P[j].by!==2)break}
+  const at=m*60/x,want=s.walkS||WALK_S;if(m>0&&at<want)W.push([i,j,m*60/want,want-at]);i=j-1}
+ return W}
+const paceAt=(s,i)=>{const w=walks(s).find(w=>i>=w[0]&&i<w[1]);return w?w[2]:s.x||DRIVE_X};
+const driveSecs=s=>INTRO_S+walks(s).reduce((a,w)=>a+w[3],0)+views(s).length*ZOOM_MS/1000+(s.t1-s.t0-offMins(s))*60/(s.x||DRIVE_X)+s.C.length*(s.fishS||FISH_S)+(s.heads||[]).length*TITLE_S+s.F.reduce((a,f)=>a+f.l.length,0)*PHOTO_S;
 // Every session one after another as if it were one, for the whole-trip replay: the same marks on one clock, with
 // the time between sessions left out. Each photo stop shows one photo.
 const wholes={};
-function whole(list){const id=list.map(s=>s.i).join();if(wholes[id])return wholes[id];const w={P:[],C:[],F:[],D:[],heads:[],t0:0,t1:0,sc:[0,0],list,fishS:1};
+function whole(list){const id=list.map(s=>s.i).join();if(wholes[id])return wholes[id];const w={P:[],C:[],F:[],D:[],heads:[],t0:0,t1:0,sc:[0,0],list,fishS:1,walkS:1.5};
  list.forEach(s=>{const o=w.t1-s.t0,c=spot(s),still=c&&put(WORLD,c.lon,c.lat);// off the rocks, one place rather than the GPS's wobble
   s.P.filter(p=>p.t<=s.t1).forEach((p,k)=>w.P.push({...p,...(still&&Math.hypot(p.x-still[0],p.y-still[1])*UNIT_M<60?{x:still[0],y:still[1],v:0}:{}),t:p.t+o,m:k||!w.P.length?p.m:'g',cut:!k}));
   s.C.forEach(c=>w.C.push({...c,t:c.t+o}));s.F.forEach(f=>w.F.push({...f,t:f.t+o,l:f.l.slice(0,1)}));w.heads.push({t:w.t1,s,o});w.t1+=s.t1-s.t0;w.D.push({t0:s.t0+o,t1:w.t1,name:s.when});w.sc=add(w.sc,s.sc)});
  w.x=Math.max(WHOLE_X,(w.t1-offMins(w))*60/WHOLE_MAX_S);return wholes[id]=w}
-// What the camera looks at, and from when: close in on each drift, and out for the motoring, to see the run and the next
-// drift whole. A view stays at least VIEW_S on screen, so a hop between two drifts slides straight across instead. The replay stops while the
-// camera moves, so drifts one after another in the same place share a view, as long as it's nearly as close.
-const VIEW_S=4;
+// What the camera looks at, and from when. The slower they go, the closer it is (Jason, 2026-12-30: "How about making the
+// zoom relative to the speed?"): each drift close up, and between drifts a view for each stretch at much the same speed.
+// Stopped, walking or creeping is close too, so the ramp is one view from parking the car to the boat leaving. Motoring
+// slowly is wider, and fast is wider still, with the next drift in it. A view stays at least VIEW_S on screen, so a shorter
+// stretch joins the one next to it, but for a walk. The replay stops while the camera moves, so a view that wouldn't be
+// about twice as close or as wide as the last one shares it, and so do drifts one after another in the same place.
+const VIEW_S=4,CLOSE_KMH=6,SLOW_KMH=14,LOOK_S=15;
+const tiers=(P,i0,i1)=>{const m=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)*UNIT_M,l=[];
+ for(let k=i0;k<i1;k++){let a=k,b=k+1;while(a>0&&P[a].m!=='g'&&(P[k].t-P[a-1].t)*60<=LOOK_S)a--;while(b+1<P.length&&P[b+1].m!=='g'&&(P[b+1].t-P[k].t)*60<=LOOK_S)b++;
+  const v=P[k+1].m==='g'?0:m(P[a],P[b])/1000/Math.max(1/3600,(P[b].t-P[a].t)/60);l.push(P[k].by===2||v<CLOSE_KMH?0:v<SLOW_KMH?1:2)}
+ return l};
+// a stretch between drifts, cut by speed: {t, z, c: 0 close 1 wider 2 widest}
+const HOP_M=100;
+function cutUp(s,a,z){const P=s.P,i0=along(P,a).i,e=along(P,z).i,i1=e+1<P.length&&P[e].t<z?e+1:e,T=tiers(P,i0,i1),L=[];
+ const together=()=>{for(let k=1;k<L.length;k++)if(L[k].c===L[k-1].c){const q=L[k-1];q.sec+=L[k].sec;q.i1=L[k].i1;q.w=q.w||L[k].w;L.splice(k--,1)}};
+ T.forEach((c,n)=>{const k=i0+n;L.push({t:Math.max(a,P[k].t),c,i0:k,i1:k+1,w:P[k].by===2&&!s.list,sec:P[k+1].m==='g'?0:(Math.min(z,P[k+1].t)-Math.max(a,P[k].t))*60/paceAt(s,k)})});together();
+ // The shortest joins a neighbour until all are long enough. If it goes anywhere the view has to be as wide as it needs,
+ // so it keeps off the walk, and with nothing else to join it stays as it is.
+ const hop=q=>P.slice(q.i0,q.i1+1).every(p=>Math.hypot(p.x-P[q.i0].x,p.y-P[q.i0].y)*UNIT_M<HOP_M),cost=(q,o)=>!o||o.w&&!hop(q)?99:Math.abs(o.c-q.c);
+ for(;;){let n=-1;L.forEach((q,k)=>{if(q.sec<VIEW_S&&!q.w&&Math.min(cost(q,L[k-1]),cost(q,L[k+1]))<99&&(n<0||q.sec<L[n].sec))n=k});if(n<0)break;
+  const q=L[n],b=L[n-1],f=L[n+1],o=cost(q,b)<cost(q,f)?b:f;
+  o.sec+=q.sec;if(!hop(q))o.c=Math.max(o.c,q.c);if(o===f){f.t=q.t;f.i0=q.i0}else b.i1=q.i1;L.splice(n,1);together()}
+ return L.length?L.map((q,k)=>({...q,z:k+1<L.length?L[k+1].t:z})):[{t:a,z,c:2}]}
 function views(s){const P=s.P;if(!P.length)return[];const x=s.x||DRIVE_X,min=VIEW_S*x/60,D=[];
  for(let i=1;i<P.length;i++)if(P[i].on){let j=i;while(j+1<P.length&&P[j+1].on&&P[j+1].m!=='g')j++;D.push([P[i-1].t,P[j].t]);i=j}
- const cut=[];let t=s.t0;D.forEach(([a,z])=>{if(z-a<min)return;if(a-t>=min||!cut.length&&a>t)cut.push([t,a,z]);cut.push([a,z]);t=z});
- if(s.t1-t>=min||!cut.length)cut.push([t,s.t1,s.t1]);
- const V=cut.map(([a,z,to])=>{const p=P.filter(p=>p.t>=a&&p.t<=(to||z)),q=p.length?p:[along(P,a)],lo=k=>q.reduce((m,v)=>Math.min(m,v[k]),1/0),hi=k=>q.reduce((m,v)=>Math.max(m,v[k]),-1/0),b=[lo('x'),lo('y'),hi('x'),hi('y')];
-  return{t:a,near:to===undefined,b:to===undefined?grow(b,40,40,13):grow(b,300,80)}});
+ const cut=[];let t=s.t0;const run=(a,z,to)=>cutUp(s,a,z).forEach(q=>cut.push([q.t,q.z,q.c&&q.z===z?to:q.z,q.c,q.w]));
+ D.forEach(([a,z])=>{if(z-a<min)return;if(a-t>=min||!cut.length&&a>t)run(t,a,z);cut.push([a,z]);t=z});
+ if(s.t1-t>=min||!cut.length)run(t,s.t1,s.t1);
+ const V=cut.map(([a,z,to,c,w])=>{const p=P.filter(p=>p.t>=a&&p.t<=(to||z)),q=p.length?p:[along(P,a)],lo=k=>q.reduce((m,v)=>Math.min(m,v[k]),1/0),hi=k=>q.reduce((m,v)=>Math.max(m,v[k]),-1/0),b=[lo('x'),lo('y'),hi('x'),hi('y')];
+  return{t:a,c,w,drift:to===undefined,b:!c?grow(b,40,40,13):c<2?grow(b,120,40):grow(b,300,80)}});
  const size=b=>Math.max((b[2]-b[0])/(AREA.low[2]-AREA.low[0]),(b[3]-b[1])/(AREA.low[3]-AREA.low[1])),out=[];
- V.forEach(v=>{const u=out[out.length-1];if(u&&u.near&&v.near){const b=[0,1].map(i=>Math.min(u.b[i],v.b[i])).concat([2,3].map(i=>Math.max(u.b[i],v.b[i]))),least=Math.min(u.least,size(v.b));if(size(b)<=least*2.2){u.b=b;u.least=least;return}}out.push({...v,least:size(v.b)})});return out}
+ V.forEach(v=>{const u=out[out.length-1];if(u&&(u.drift===v.drift||!u.c&&!v.c)){const b=[0,1].map(i=>Math.min(u.b[i],v.b[i])).concat([2,3].map(i=>Math.max(u.b[i],v.b[i]))),least=Math.min(u.least,size(v.b));if(size(b)<=least*(u.c!==v.c&&(u.w||v.w)?1.5:2.2)){u.b=b;u.least=least;u.w=u.w||v.w;u.drift=u.drift||v.drift;return}}out.push({...v,least:size(v.b)})});return out}
 // The trace is coloured by the boat's speed, with the app's own colours (speedRamp in app/lib/ui/theme.dart), in steps.
 const SPEEDS=[[0,"#6366F1"],[5,"#0EA5E9"],[14,"#22D3EE"],[24,"#A3E635"],[35,"#FDE047"]];
 const speedStep=v=>Math.round(Math.min(SPEEDS[SPEEDS.length-1][0],v)/2)*2;
@@ -649,7 +678,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  const go=ts=>{if(runRace.me!==me)return;if(zooming||!due(ts)){raf=requestAnimationFrame(go);return}if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
   if(!paused){if(stop){stop.s-=dt;if(stop.s<=0){if(stop.off)stop.off();next()}}
    else if(!over&&vi+1<V.length&&V[vi+1].t<=now&&(ahead(V[vi+1].b,AREA.low)||(late+=dt)>2.5)){late=0;while(vi+1<V.length&&V[vi+1].t<=now)vi++;zoomTo(V[vi].b)}
-   else if(!over){const b=along(P,now);now+=dt*(s.x||DRIVE_X)/60;if(b.m==='g'&&b.i+1<P.length)now=Math.max(now,P[b.i+1].t);// the logger was off
+   else if(!over){const b=along(P,now);now+=dt*paceAt(s,b.i)/60;if(b.m==='g'&&b.i+1<P.length)now=Math.max(now,P[b.i+1].t);// the logger was off
     if(ei<E.length&&E[ei].t<=now){now=E[ei].t;meet(E[ei++]);next()}else if(now>=s.t1){now=s.t1;end()}}
    if(!zooming)draw(dt)}else if(pv!==view)draw(0);
   raf=requestAnimationFrame(go)};

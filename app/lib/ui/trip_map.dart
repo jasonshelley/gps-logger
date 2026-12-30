@@ -468,10 +468,12 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
 
   List<ReplayView>? _views;
   int _viewSpeed = 60;
+  List<Way>? _viewWays;
   List<ReplayView> _viewsAt(int speed) {
-    if (_views == null || _viewSpeed != speed) {
-      _views = replayViews(widget.data.track, _drifts, speed);
+    if (_views == null || _viewSpeed != speed || !identical(_viewWays, widget.ways)) {
+      _views = replayViews(widget.data.track, _drifts, speed, ways: widget.ways);
       _viewSpeed = speed;
+      _viewWays = widget.ways;
     }
     return _views!;
   }
