@@ -68,3 +68,5 @@ The marker is the boat, a car or two people walking (Jason, 2026-12-29), drawn f
 review. The app works out which from the map's water and adds the changes to the link after the catches: a count,
 then for each a kind (0 boat, 1 car, 2 on foot) and its seconds since the change before. A link without them is all
 boat. The marker pops for 0.45 s when it changes. A slow stretch whose middle isn't in the boat is never a drift.
+A trip with no boat in it, only driving and walking (Jason, 2026-12-30), drops the water and ramp wording: the status
+reads Driving or On foot, the trip starts "Setting off" and ends "Home again", and the score card has no drift rows.

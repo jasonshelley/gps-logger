@@ -243,7 +243,10 @@ function boot(R){
  const local=s=>new Date((R.start+s+R.off*60)*1000);
  const fmt=s=>{const d=local(s);let h=d.getUTCHours(),m=d.getUTCMinutes();const ap=h>=12?'pm':'am';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap};
  const day=local(0).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
- const subline=`${fmt(0)} to ${fmt(R.T)} · ${R.km.toFixed(1)} km on the water`;
+ // a trip with no boat at all, only driving and walking (Jason, 2026-12-30): no water, ramp or boat wording
+ const boat=!(R.V&&R.V.length)||R.V.some(v=>v.k===0),START=boat?'Leaving the ramp':'Setting off',HOME=boat?'Back at the ramp':'Home again';
+ const mode=(b,ended)=>{if(ended)return'Finished';const k=byAt(R,now);return k===1?'Driving':k===2?'On foot':b.d>=0?'Drifting':b.m==='d'?'At the ramp':'Motoring ▸▸'};
+ const subline=`${fmt(0)} to ${fmt(R.T)} · ${R.km.toFixed(1)} km${boat?' on the water':''}`;
  const canSpeak='speechSynthesis' in window,canRecord=typeof MediaRecorder!=='undefined'&&!!HTMLCanvasElement.prototype.captureStream;
  $('app').innerHTML=`<h1>${esc(day)}</h1><p class="sub">${subline}</p>
  <div class="board">${A.map((a,w)=>`<div class="pl"><span class="tag" style="background:${col(w)}">${esc(a)}</span><span class="n" id="n${w}">0</span></div>${w===0&&N===2?'<div class="mid"><b id="lead">All square</b><span id="drift"></span></div>':''}`).join('')}</div>
@@ -256,7 +259,7 @@ function boot(R){
  <div class="ctl"><button class="go" id="play">Play replay</button><button id="snd" aria-pressed="true">Sound on</button></div>
  <div class="ctl"><button id="vid"${canRecord?'':' disabled'}>Make a video</button><button id="skip">Skip to end</button></div>
  <div class="vbox" id="vbox"></div>
- <p class="foot">The day plays at one steady pace, a minute for every hour on the water, and each fish gets a moment. Where a fish shows is where the boat was when the button was pressed.</p>`;
+ <p class="foot">The day plays at one steady pace, a minute for every hour ${boat?'on the water':'out'}, and each fish gets a moment. Where a fish shows is where ${boat?'the boat was':'you were'} when the button was pressed.</p>`;
  const P=R.P,C=R.C,D=R.D,T=R.T;
  const lats=P.map(p=>p.lat),lons=P.map(p=>p.lon);
  const bb=P.length?[[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]]:[[150,-34],[151,-33]];
@@ -427,11 +430,11 @@ function boot(R){
   const [tpl,v,lvl]=lineFor(c,i);if(L!==-1)lineFor.lastLeader=L;
   const b=$('ban');b.style.background=col(c.w);b.textContent=`${A[c.w]} +1  ·  ${sc(score)}`;b.classList.add('on');setTimeout(()=>b.classList.remove('on'),1100);ban={w:c.w,text:b.textContent,t0:performance.now()};
   $('lead').textContent=leadText();whistle(1);hold=Math.max(2,say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)}),voiceKeys(tpl,v,score)));if(navigator.vibrate)navigator.vibrate(30)}
- function ui(){const b=at(now,live.XY);$('clock').textContent=fmt(now);$('spd').textContent=now>=T?'Finished':b.d>=0?'Drifting':b.m==='d'?'At the ramp':'Motoring ▸▸';
+ function ui(){const b=at(now,live.XY);$('clock').textContent=fmt(now);$('spd').textContent=mode(b,now>=T);
   if(b.d!==lastD&&b.d>=0){lastD=b.d;$('drift').textContent=`Drift ${b.d+1} of ${D.length}`;const ch=$('chap');ch.textContent=`Drift ${b.d+1}`;ch.style.opacity=1;clearTimeout(ui.t);ui.t=setTimeout(()=>ch.style.opacity=0,1800);chap={text:ch.textContent,t0:performance.now()};
    // a word at the start of a drift, only when nothing else is being said
    if(!cap||performance.now()-cap.t0>2500){const tpl=pick(newSpot(b.d)?LINES.newspot:LINES.drift),v={d:b.d+1};say(fill(tpl,v),null,voiceKeys(tpl,v,score))}}
-  quiet();if(now>=T)$('drift').textContent='Back at the ramp'}
+  quiet();if(now>=T)$('drift').textContent=HOME}
  function result(){const L=leadOf(),mx=Math.max(...score),tied=score.filter(s=>s===mx).length>1&&mx>0;
   const per=D.map((_,i)=>A.map((_,w)=>C.filter(c=>c.d===i&&c.w===w).length));
   const tot=per.map(p=>p.reduce((a,b)=>a+b,0)),hot=tot.reduce((b,n,i)=>n>1&&(b<0||paid(n,D[i].s)>paid(tot[b],D[b].s))?i:b,-1);// the drift that paid best: two fish or more
@@ -440,7 +443,7 @@ function boot(R){
   return{L,mx,tied,per,tot,hot,aw,loose,title:mx===0?'No fish today':tied?'A draw':A[L]+' takes it'}}
  function endCard(){const r=result();
   $('end').innerHTML=`<h2>${esc(r.title)}</h2><div class="sc">${score.map((s,w)=>`<span style="color:${col(w)}">${s}</span>`).join(' – ')}</div>
-  <div class="rows">${r.per.map((p,i)=>`<div><span>Drift ${i+1}${i===r.hot&&r.tot[i]>0?'<b class="hot">paid best</b>':''}</span><span>${p.join(' – ')}</span></div>`).join('')}${r.loose.some(x=>x)?`<div><span>Between drifts</span><span>${r.loose.join(' – ')}</span></div>`:''}<div><span>Lead changes</span><span>${leadCh}</span></div></div>
+  <div class="rows">${r.per.map((p,i)=>`<div><span>Drift ${i+1}${i===r.hot&&r.tot[i]>0?'<b class="hot">paid best</b>':''}</span><span>${p.join(' – ')}</span></div>`).join('')}${r.per.length&&r.loose.some(x=>x)?`<div><span>Between drifts</span><span>${r.loose.join(' – ')}</span></div>`:''}<div><span>Lead changes</span><span>${leadCh}</span></div></div>
   <div class="aw">${r.aw.map(a=>`<span>${esc(a)}</span>`).join('')}</div><div class="ctl"><button class="go" id="again">Watch again</button></div>`;
   $('end').classList.add('on');$('again').onclick=()=>{reset();start()}}
  function finish(){now=T;playing=false;ended=true;draw();ui();endCard();$('lead').textContent=leadText();$('play').textContent='Watch again';
@@ -455,7 +458,7 @@ function boot(R){
   if(now>=T){finish();return}
   live.fdt=dt;if(rec&&rec.v)rec.v.fdt=dt;draw();ui();requestAnimationFrame(frame)}
  function reset(){now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;quiet.said=undefined;pi=0;pshow=null;frame.vb=null;ban=chap=cap=null;ended=false;$('dl').innerHTML='';lookAt();
-  A.forEach((_,w)=>$('n'+w).textContent='0');$('lead').textContent='All square';$('drift').textContent='Leaving the ramp';$('end').classList.remove('on');$('cap').textContent='';if(canSpeak)speechSynthesis.cancel()}
+  A.forEach((_,w)=>$('n'+w).textContent='0');$('lead').textContent='All square';$('drift').textContent=START;$('end').classList.remove('on');$('cap').textContent='';if(canSpeak)speechSynthesis.cancel()}
  function start(){audio();if(ac&&ac.state==='suspended')ac.resume();
   // the first time, wait (4 s at most) for the voice pack so the opening line is in Jason's voice too
   if(packData&&!pack&&!start.waited){start.waited=1;Promise.race([loadPack(),new Promise(r=>setTimeout(r,4000))]).then(start);return}
@@ -501,7 +504,7 @@ function boot(R){
   // map
   g.save();rr(g,MX,MY,MW,MH,14);g.clip();g.translate(MX,MY);aim(v,MW,MH);if(v.m)g.drawImage(v.m.getCanvas(),0,0,MW,MH);scene(g,v,MW,MH);
   const b=at(now,v.XY);g.font='600 13px Fredoka,sans-serif';g.textAlign='right';rr(g,MW-70,8,62,22,8);g.fillStyle='rgba(30,38,43,.88)';g.fill();g.fillStyle='#F8FAFC';g.fillText(fmt(now),MW-14,24);
-  g.textAlign='left';const mode=ended?'Finished':b.d>=0?'Drifting':b.m==='d'?'At the ramp':'Motoring ▸▸';g.font='12px Inter,sans-serif';const mw=g.measureText(mode).width+16;rr(g,8,8,mw,22,8);g.fillStyle='rgba(30,38,43,.88)';g.fill();g.fillStyle='#9fb0b8';g.fillText(mode,16,23);
+  g.textAlign='left';const md=mode(b,ended);g.font='12px Inter,sans-serif';const mw=g.measureText(md).width+16;rr(g,8,8,mw,22,8);g.fillStyle='rgba(30,38,43,.88)';g.fill();g.fillStyle='#9fb0b8';g.fillText(md,16,23);
   g.textAlign='center';
   if(chap&&tnow-chap.t0<1800){g.globalAlpha=Math.min(1,(1800-(tnow-chap.t0))/300);g.font='600 15px Fredoka,sans-serif';const w=g.measureText(chap.text).width+28;rr(g,MW/2-w/2,38,w,26,13);g.fillStyle='rgba(30,38,43,.9)';g.fill();g.strokeStyle='#D4AF37';g.lineWidth=1;g.stroke();g.fillStyle='#F8FAFC';g.fillText(chap.text,MW/2,56);g.globalAlpha=1}
   if(ban&&tnow-ban.t0<1100){const k=Math.min(1,(tnow-ban.t0)/250),s=.6+.4*(1-Math.pow(1-k,3))+.06*Math.sin(k*Math.PI);g.save();g.translate(MW/2,MH*.82);g.scale(s,s);g.font='700 26px Fredoka,sans-serif';const w=g.measureText(ban.text).width+40;
@@ -518,7 +521,7 @@ function boot(R){
   g.fillStyle='#F8FAFC';g.font='700 28px Fredoka,sans-serif';g.fillText(r.title,MW/2,50);
   const parts=score.map(String),sep=' – ';g.font='700 40px Fredoka,sans-serif';const tw=g.measureText(parts.join(sep)).width;let x=MW/2-tw/2;g.textAlign='left';
   parts.forEach((p,w)=>{outlined(g,p,x,98,40,col(w));x+=g.measureText(p).width;if(w<parts.length-1){g.fillStyle='#F8FAFC';g.fillText(sep,x,98);x+=g.measureText(sep).width}});
-  const rows=r.per.map((p,i)=>[`Drift ${i+1}${i===r.hot&&r.tot[i]>0?'  · paid best':''}`,p.join(' – ')]);if(r.loose.some(x=>x))rows.push(['Between drifts',r.loose.join(' – ')]);rows.push(['Lead changes',String(leadCh)]);
+  const rows=r.per.map((p,i)=>[`Drift ${i+1}${i===r.hot&&r.tot[i]>0?'  · paid best':''}`,p.join(' – ')]);if(r.per.length&&r.loose.some(x=>x))rows.push(['Between drifts',r.loose.join(' – ')]);rows.push(['Lead changes',String(leadCh)]);
   const shown=rows.length>8?[...rows.slice(0,7),rows[rows.length-1]]:rows;g.font='13px Inter,sans-serif';
   shown.forEach((row,i)=>{const y=128+i*20;g.textAlign='left';g.fillStyle=/paid best/.test(row[0])?'#D4AF37':'#9fb0b8';g.fillText(row[0],50,y);g.textAlign='right';g.fillStyle='#F8FAFC';g.fillText(row[1],MW-50,y);g.fillStyle='#2c363c';g.fillRect(50,y+6,MW-100,1)});
   g.textAlign='center';g.font='13px Inter,sans-serif';g.fillStyle='#D4AF37';g.fillText(r.aw.slice(0,2).join('   ·   '),MW/2,Math.min(MH-16,140+shown.length*20+14))}
