@@ -422,15 +422,30 @@ function boot(R){
   for(const l of lines){const q=new Path2D();l.pts.forEach((pt,j)=>j?q.lineTo(pt[0],pt[1]):q.moveTo(pt[0],pt[1]));g.strokeStyle='#14191D';g.lineWidth=7.5;g.stroke(q);g.strokeStyle=done?driftCol(l.k):'#F8FAFC';g.lineWidth=4.5;g.stroke(q)}
   g.fillStyle='#F8FAFC';g.strokeStyle='#14191D';g.lineWidth=1;for(const[x,y]of dots){g.beginPath();g.arc(x,y,2.5,0,7);g.fill();g.stroke()}
   g.globalAlpha=1}
- // the map, route, glows, ripples and boat of one view, in that view's pixels
+ // Hotspots (Jason, 2026-12-30): every fish, whoever caught it, adds the same soft round amount to one sum, 1 at its
+ // middle and nothing past R. The sum at each place picks the colour from a fixed scale: green for one fish, by even
+ // steps of hue to red for HOT.top or more. R is a size on the water, but never too small to see. The TV review and the
+ // app have the same numbers. Worked out on a small picture (HOT.q px to a dot), as it's all soft, and only when the view or the fish change.
+ const HOT={m:100,px:40,top:5,hue:120,q:3,grow:.7},HOT_AT=Array.from({length:HOT.top*32+1},(_,i)=>{const n=i/32,h=HOT.hue*(1-Math.max(0,Math.min(1,(n-1)/(HOT.top-1)))),c=k=>{const a=(k+h/30)%12;return Math.round(255*(.5-.45*Math.max(-1,Math.min(a-3,9-a,1))))};return[c(0),c(8),c(4)]});
+ function hotspots(g,v,W,H){const F=[],t=performance.now();C.forEach(c=>{if(c.t>now){c.lit=0;return}if(!c.lit)c.lit=now-c.t>SPEED?-1e9:t;// a fresh fish soaks in
+   const p=at(c.t,v.XY);F.push([p.x,p.y,Math.min(1,(t-c.lit)/1000/HOT.grow)])});if(!F.length)return;
+  const w=Math.ceil(W/HOT.q),h=Math.ceil(H/HOT.q),key=[w,h,v.ppu,...F.flat()].join();
+  if(v.hotKey!==key){v.hotKey=key;const e=v.hot=v.hot||document.createElement('canvas');if(e.width!==w||e.height!==h||!v.sum){e.width=w;e.height=h;v.sum=new Float32Array(w*h)}else v.sum.fill(0);
+   const o=e.getContext('2d'),I=o.createImageData(w,h),D=I.data,S=v.sum,R=Math.max(HOT.m*(v.ppu||0)/mPerU,HOT.px)/HOT.q,low=Math.exp(-4.5);
+   for(const[X0,Y0,n]of F){const X=X0/HOT.q-.5,Y=Y0/HOT.q-.5,x1=Math.min(w-1,Math.floor(X+R)),y1=Math.min(h-1,Math.floor(Y+R));
+    for(let y=Math.max(0,Math.ceil(Y-R));y<=y1;y++)for(let x=Math.max(0,Math.ceil(X-R));x<=x1;x++){const d=((x-X)*(x-X)+(y-Y)*(y-Y))/R/R;if(d<1)S[y*w+x]+=n*(Math.exp(-4.5*d)-low)/(1-low)}}
+   for(let i=0;i<S.length;i++)if(S[i]>0){const k=HOT_AT[Math.min(HOT_AT.length-1,Math.round(S[i]*32))];D[i*4]=k[0];D[i*4+1]=k[1];D[i*4+2]=k[2];D[i*4+3]=204*Math.min(1,S[i])}
+   o.putImageData(I,0,0)}
+  g.drawImage(v.hot,0,0,w*HOT.q,h*HOT.q)}
+ // the map, route, hotspots, ripples and boat of one view, in that view's pixels
  // Icons scale with the zoom (Jason, 2026-12-30: "much too big"; shared with the TV): f = clamp(0.55, 0.7 x sqrt(px per
  // metre), 1) in CSS pixels (the video is laid out in 360-point phone units too, so the same rule). Dots and lines keep their size.
  function scene(g,v,W,H){const XY=v.XY;if(!v.map){g.fillStyle='#24424d';g.fillRect(0,0,W,H)}
   const F=Math.max(.55,Math.min(1,.7*Math.sqrt((v.ppu||0)/mPerU)));
-  C.forEach(c=>{if(c.t>now)return;const p=at(c.t,XY);const r=g.createRadialGradient(p.x,p.y,0,p.x,p.y,34*F);r.addColorStop(0,col(c.w)+'aa');r.addColorStop(1,col(c.w)+'00');g.fillStyle=r;g.beginPath();g.arc(p.x,p.y,34*F,0,7);g.fill()});
+  hotspots(g,v,W,H);
   g.lineCap=g.lineJoin='round';
   track(g,v,false);track(g,v,true);
-  // a solid marker on each glow, so a light player colour still shows on blue water
+  // whose each fish was: the hotspots under them are everyone's
   C.forEach(c=>{if(c.t>now)return;const p=at(c.t,XY);g.beginPath();g.arc(p.x,p.y,5.5*F,0,7);g.fillStyle=col(c.w);g.fill();g.lineWidth=2*F;g.strokeStyle='#14191D';g.stroke()});
   C.forEach(c=>{const age=now-c.t,life=SPEED*1.5;if(age<0||age>life)return;const p=at(c.t,XY),k=age/life;g.strokeStyle=col(c.w);g.globalAlpha=1-k;g.lineWidth=3*F;for(const o of[0,.35]){g.beginPath();g.arc(p.x,p.y,(8+k*60+o*40)*F,0,7);g.stroke()}g.globalAlpha=1});
   if(P.length){const b=at(now,XY),k=byAt(R,now),im=VEH[k];g.save();g.translate(b.x,b.y);g.rotate(steer(v,b));

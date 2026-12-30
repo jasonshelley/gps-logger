@@ -8,7 +8,7 @@ The trip screen's **Send replay** button shares a link that plays the session in
 
 - **Scoreboard:** each angler's name ribbon in their player colour (light purple, then light blue) and a big count. It also shows who leads and which drift the boat is on.
 - **Map:** MapLibre on OpenFreeMap's vector tiles, with the page's own cartoon style (`MAP_STYLE`, chosen 2026-12-21): flat green land, bright blue water with a dark shoreline and a pale surf line, sand and woods, and no roads or buildings. The route draws itself in over a faint copy of the whole route. Each drift is a solid line, in the colour of whoever caught the most fish on it (white for none, grey for a tie), and everything else (motoring, the ramp) is dots (Jason, 2026-12-28). The dots, 5 px across, sit 10 to 20 px apart on screen, placed by distance from the last dot in power-of-two steps, so they stay put through a zoom. The camera closes in on each drift (about 100 m round it, 160 m across at least) and backs out while motoring to show the run and the next drift. A view stays up at least 4 s, so a short run slides straight on to the next drift, and moves take 1.2 s with the replay held. The TV review uses the same look and camera. The boat's heading looks a few minutes ahead and behind on a drift (20 s when motoring) and eases toward that direction, so GPS wobble doesn't spin it.
-- **Catches:** a banner in the angler's colour, the count pops, and a ripple spreads on the water. Afterwards a soft glow stays where the boat was when the button was pressed. That's drift-level, not a pin, since the press isn't where the fish was hooked.
+- **Catches:** a banner in the angler's colour, the count pops, and a ripple spreads on the water. Afterwards a hotspot stays where the boat was when the button was pressed: a soft green dot whoever caught it, and where fish overlap they add up, through yellow to red for 5 or more (Jason, 2026-12-30; `HOT` in the page, the same in the TV review and the app). That's drift-level, not a pin, since the press isn't where the fish was hooked.
 - **Race chart:** a step line for each angler's count over the session, with the drifts shaded.
 - **Full-time card:** who won, the score on each drift, the drift that paid best, lead changes, and the Session Winner and Hot Spot awards ([game.md](game.md)).
 
@@ -78,7 +78,7 @@ A trip with no boat in it, only driving and walking (Jason, 2026-12-30), drops t
 reads Driving or On foot, the trip starts "Setting off" and ends "Home again", and the score card has no drift rows.
 
 Drift lines (2026-12-30): the colour of whoever caught most in the drift, grey #A9B2B8 for no fish, orange #FF9800 for
-a tie. Icons (boat, car, walkers, catch glows and dots) scale with the zoom by f = clamp(0.55, 0.7·√(px per metre), 1),
+a tie. Icons (boat, car, walkers and catch dots) scale with the zoom by f = clamp(0.55, 0.7·√(px per metre), 1),
 the vehicle in a 36 px box, so 36 px close up and about 20 px on a wide view. Dots and lines keep their size.
 
 ## Commentary voice: Charlie
