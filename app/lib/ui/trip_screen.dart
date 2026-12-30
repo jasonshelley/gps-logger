@@ -15,6 +15,7 @@ import '../core/astro.dart';
 import '../core/gpx.dart';
 import '../core/replay_link.dart';
 import '../core/replay_share.dart';
+import '../core/replay_turns.dart';
 import '../core/ways.dart';
 import '../data/repository.dart';
 import '../data/trip_ways.dart';
@@ -77,11 +78,11 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   // The trip's photos (Jason, 2026-12-28: "use all the photos during the time
   // of the track"): each shows for a few seconds as the replay reaches the time
   // it was taken, with the replay held.
-  static const _photoHold = Duration(milliseconds: 3200);
-  int _nextPhoto = 0;
   (AssetEntity, ImageProvider)? _photo;
   PhotosAhead? _ahead;
-  Duration? _photoUntil;
+  ReplayTurns _turns = ReplayTurns(const []);
+  int? _planSpeed; // what _turns was planned for
+  List<Way>? _planWays;
   List<(int, AssetEntity)> _replayPhotos = const [];
   static List<(int, AssetEntity)> _photosDuring(TripData d, TripPhotos ph) {
     final s = d.trip.stats;
@@ -154,8 +155,10 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
         setState(() {
           _photos = ph;
           _replayPhotos = _photosDuring(d, ph);
-          _nextPhoto = _photoAfter(_replayT ?? d.trip.stats.startMs - 1);
-          _ahead = PhotosAhead(_replayPhotos.length, _readPhoto)..prepare(_nextPhoto);
+          _photo = null;
+          _plan(_speeds[_speedIndex]);
+          _turns = ReplayTurns(_turns.stops)..seek(_replayT);
+          _ahead = PhotosAhead(_replayPhotos.length, _readPhoto)..prepare(_turns.next);
         });
       }
     } catch (_) {
@@ -163,9 +166,15 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     }
   }
 
-  int _photoAfter(int t) {
-    final i = _replayPhotos.indexWhere((x) => x.$1 > t);
-    return i < 0 ? _replayPhotos.length : i;
+  /// Works out where the replay stops for photos, again if the speed or the
+  /// ways have changed, as those move the camera's stops.
+  void _plan(int speed) {
+    final d = _data!, map = _mapKey.currentState;
+    if (map == null || _planSpeed == speed && identical(_planWays, _ways) && _turns.stops.length == _replayPhotos.length) return;
+    _planSpeed = speed;
+    _planWays = _ways;
+    _turns = _turns.replan(ReplayTurns.plan([for (final p in _replayPhotos) p.$1], map.zoomTimes(speed),
+        (t) => replaySpeed(_ways, t, d.trip.stats.endMs, speed)));
   }
 
   Future<ImageProvider?> _readPhoto(int i) async {
@@ -232,7 +241,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       _replayT = null;
       _moment = null;
       _photo = null;
-      _photoUntil = null;
+      _turns.seek(null);
     });
     _mapKey.currentState?.setReplayTime(null);
   }
@@ -242,10 +251,10 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     _replayT = t;
     _nextCatch = d.catches.indexWhere((c) => (c.event.t ?? 0) > t);
     if (_nextCatch < 0) _nextCatch = d.catches.length;
-    _nextPhoto = _photoAfter(t);
-    _ahead?.prepare(_nextPhoto);
+    _plan(_speeds[_speedIndex]);
+    _turns.seek(t);
+    _ahead?.prepare(_turns.next);
     _photo = null;
-    _photoUntil = null;
     _mapKey.currentState?.setReplayTime(t, speed: _speeds[_speedIndex], playing: playing);
   }
 
@@ -254,55 +263,46 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final s = d.trip.stats;
     final dt = _lastTick == null ? Duration.zero : elapsed - _lastTick!;
     _lastTick = elapsed;
-    // a photo on screen holds the replay
-    if (_photoUntil != null) {
-      if (elapsed < _photoUntil!) return;
-      // photos taken within moments of each other follow straight on
-      if (_showPhoto((_replayT ?? s.startMs) + 1000 * _speeds[_speedIndex], elapsed)) return;
-      setState(() {
-        _photo = null;
-        _photoUntil = null;
-      });
-      return;
-    }
-    // the camera on its way to the next view holds it too
     final map = _mapKey.currentState;
-    if (map != null && map.moving) return;
     final from = _replayT ?? s.startMs, speed = _speeds[_speedIndex];
+    _plan(speed);
+    if (!_turns.step(elapsed, from, _Show(this, speed))) return;
     // slower for a short walk, and never past its start or end in one step
     final edge = _ways.where((w) => w.t > from).firstOrNull?.t;
     int t = from + math.max<int>(1, (dt.inMicroseconds * replaySpeed(_ways, from, s.endMs, speed) / 1000).round());
     if (edge != null && t > edge) t = edge;
     final view = map?.nextView(from, speed);
     if (view != null && t > view) t = view;
+    final stop = _turns.stopAt;
+    if (stop != null && t > stop) t = stop;
     if (t >= s.endMs) {
       t = s.endMs;
-      _ticker.stop();
-      setState(() => _playing = false);
+      if (_turns.stopAt == null) { // a photo from the very end still comes up
+        _ticker.stop();
+        setState(() => _playing = false);
+      }
     }
     // Catch moments.
     while (_nextCatch < d.catches.length && (d.catches[_nextCatch].event.t ?? 0) <= t) {
       final c = d.catches[_nextCatch++];
       if (c.event.t != null) _showMoment(c);
     }
-    _showPhoto(t, elapsed);
-    _replayT = t;
+    _replayT = _turns.at = t;
     map?.setReplayTime(t, speed: speed, playing: _playing);
   }
 
-  /// Shows the next photo if it was taken by [t]. One that isn't loaded yet
-  /// comes up when it is, and the boat goes on meanwhile.
-  bool _showPhoto(int t, Duration elapsed) {
-    final ph = _replayPhotos, ahead = _ahead;
-    while (ahead != null && _nextPhoto < ph.length && ph[_nextPhoto].$1 <= t && ahead.settled(_nextPhoto)) {
-      final image = ahead.image(_nextPhoto), asset = ph[_nextPhoto++].$2;
-      ahead.prepare(_nextPhoto);
-      if (image == null) continue; // it can't be read
-      setState(() => _photo = (asset, image));
-      _photoUntil = elapsed + _photoHold;
-      return true;
+  bool? _showPhoto(int? i) {
+    if (i == null) {
+      setState(() => _photo = null);
+      return null;
     }
-    return false;
+    final ahead = _ahead;
+    if (ahead == null || !ahead.settled(i)) return null;
+    final image = ahead.image(i);
+    ahead.prepare(i + 1);
+    if (image == null) return false;
+    setState(() => _photo = (_replayPhotos[i].$2, image));
+    return true;
   }
 
   void _showMoment(StoredCatch c) {
@@ -1057,4 +1057,19 @@ class _SpeedLegend extends StatelessWidget {
       ],
     );
   }
+}
+
+class _Show implements ReplayShow {
+  _Show(this.screen, this.speed);
+  final _TripScreenState screen;
+  final int speed;
+  TripMapState? get _map => screen._mapKey.currentState;
+  @override
+  bool get zooming => _map?.moving ?? false;
+  @override
+  bool get zoomDue => _map?.zoomDue(speed) ?? false;
+  @override
+  void zoom() => _map?.zoom(speed);
+  @override
+  bool? photo(int? i) => screen._showPhoto(i);
 }

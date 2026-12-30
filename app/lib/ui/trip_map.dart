@@ -445,11 +445,10 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         unawaited(_play(speed));
       } else if (_stage) {
         _time.value = t;
-        if (!_moving) _follow(speed);
+        if (!_moving) _ready(speed);
       } else if (_styleReady && !_moving) {
         // no second map (still loading, or no signal): the map's own layers
         if (!_updating) unawaited(_apply());
-        _followLive(speed);
       }
       return;
     }
@@ -476,6 +475,33 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   bool get moving => _moving;
   bool _moving = false;
   int _move = 0; // counts the moves, so an old one ending doesn't end a new one
+
+  /// Whether a playing replay should be in another view by now. It stays in
+  /// this one until [zoom], so the trip screen can show a photo first
+  /// (ReplayTurns).
+  bool zoomDue(int speed) {
+    if (!_playing || _moving || _size.isEmpty) return false;
+    final vs = _viewsAt(speed);
+    if (vs.isEmpty) return false;
+    final v = vs[_viewAt(vs, _want)];
+    if (_stage) return !_cams[_front]!.sameAs(_fit(v), _size.height);
+    return _styleReady && v != _shown;
+  }
+
+  /// Starts the move to the view for now, once that has loaded (2.5 s at most).
+  void zoom(int speed) {
+    if (!zoomDue(speed)) return;
+    if (!_stage) {
+      _followLive(speed);
+      return;
+    }
+    final vs = _viewsAt(speed), c = _fit(vs[_viewAt(vs, _want)]);
+    unawaited(_load(1 - _front, c));
+    if (_loaded[1 - _front]) unawaited(_go(c, speed));
+  }
+
+  /// When the camera changes view.
+  List<int> zoomTimes(int speed) => [for (final v in _viewsAt(speed).skip(1)) v.t];
 
   /// When the camera next changes view after [t], or null.
   int? nextView(int t, int speed) {
@@ -580,7 +606,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
       await m.setLayersVisibility(_layers, false);
       if (move != _move) return;
       _moving = false;
-      _follow(speed);
+      _ready(speed);
     } catch (_) {
       // No second map yet: the map's own layers show it this time.
     } finally {
@@ -588,17 +614,14 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     }
   }
 
-  void _follow(int speed) {
+  /// Loads the view for now, or the next one ahead of time.
+  void _ready(int speed) {
     final vs = _viewsAt(speed);
     if (vs.isEmpty || _size.isEmpty) return;
     final i = _viewAt(vs, _want), c = _fit(vs[i]);
     if (!_cams[_front]!.sameAs(c, _size.height)) {
-      // The boat keeps going until the view is ready (2.5 s at most), then
-      // stands still for the zoom itself. Waiting for it here looked like lag.
       unawaited(_load(1 - _front, c));
-      if (_loaded[1 - _front]) unawaited(_go(c, speed));
     } else if (i + 1 < vs.length) {
-      // the next view, ahead of time
       unawaited(_load(1 - _front, _fit(vs[i + 1])));
     }
   }
@@ -622,7 +645,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     if (move == _move) {
       _arrive();
       _moving = false;
-      _follow(speed);
+      _ready(speed);
     }
   }
 

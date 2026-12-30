@@ -275,6 +275,11 @@ void main() {
         t += 16 * speed;
         if (next != null && t > next) t = next;
         map.setReplayTime(math.min(t, s.endMs), speed: speed, playing: true);
+        while (map.zoomDue(speed)) {
+          map.zoom(speed);
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(held++, lessThan(300), reason: 'stuck');
+        }
         if (moves > 1) expect([first, second][front].calls, isEmpty, reason: 'the map on screen was touched');
       }
       was = map.moving;
@@ -298,7 +303,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('both maps are satellite pictures, and a slow view never stops the boat', (tester) async {
+  testWidgets('both maps are satellite pictures, and a slow view holds the boat only until it has loaded', (tester) async {
     tester.view
       ..physicalSize = const Size(720, 1560)
       ..devicePixelRatio = 2;
@@ -326,9 +331,10 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(first.props['dots-ghost'], containsPair('circle-color', '#ffffff'));
 
-    // Playing with a slow signal: the boat only stands still for the zoom itself.
+    // Playing with a slow signal: a view that's late holds the boat, 2.5 s at
+    // most and then the zoom, and it never goes on without its view.
     first.idleAfter = second.idleAfter = const Duration(milliseconds: 2000);
-    var t = s.startMs + 600000, held = 0, most = 0;
+    var t = s.startMs + 600000, held = 0, most = 0, waits = 0;
     for (var f = 0; f < 60 * 40; f++) {
       await tester.pump(const Duration(milliseconds: 16));
       if (map.moving) {
@@ -336,6 +342,12 @@ void main() {
         continue;
       }
       held = 0;
+      if (map.zoomDue(120)) {
+        expect(++waits * 16, lessThan(2600));
+        map.zoom(120);
+        continue;
+      }
+      waits = 0;
       t += 16 * 120;
       map.setReplayTime(math.min(t, s.endMs), speed: 120, playing: true);
     }
