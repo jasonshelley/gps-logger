@@ -89,3 +89,13 @@ for a credit, so "elevenlabs.io" shows under the replay and in the video's foote
 made by the "Voice samples" workflow (`tools/replay_voice_pack/eleven_pack.py`, key in the `ELEVENLABS_KEY` secret,
 about 5,200 of the free plan's 10,000 monthly characters), checked with `check_clips.py` and packed with
 `make_pack.py keys.json charlie`. Changing the page's lines means making the new clips the same way.
+
+## Commentary lines (2026-12-30)
+
+Jason's spec ("Replay commentary" in his compiled spec): 15 moments, two lines each, words as written, sarcastic at
+worst; when a catch fits several, only the rarest is called (drought, both at once, three behind, three in a row, first
+fish, level, lead). Values: both at once within 5 min, new spot 200 m from every point of every earlier drift, drought
+45 min (from the last fish, or the first drift), thrashing 4 clear. Endings: none, draw, pantsed (one on zero),
+thrashing, win. The big moments start with the angler's name ("Matt! ..."; the one behind for "three behind", the one
+on zero for a pantsing). A moment's second time gets "And again!" or "Here we go again." in front, its third a bored
+line, then mockery; ordinary catches go bored from the fourth and mocking from the sixth, drift calls from drift 5.

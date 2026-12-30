@@ -7,7 +7,7 @@ To remake a clip, delete its file. The free plan has 10,000 credits a month (a c
 before it eats into the rest. make_pack.py checks the clips and builds the pack from them.
 """
 import os, sys, json, hashlib, urllib.request, urllib.error
-KEY = os.environ['ELEVENLABS_KEY']; OUT = 'voice-samples/charlie'; BUDGET = int(os.environ.get('BUDGET', '1500'))
+KEY = os.environ['ELEVENLABS_KEY']; OUT = 'voice-samples/charlie'; BUDGET = int(os.environ.get('BUDGET', '3500'))
 os.makedirs(OUT, exist_ok=True); keys = json.load(open(sys.argv[1]))
 def call(method, path, body=None):
     req = urllib.request.Request('https://api.elevenlabs.io' + path, method=method, headers={'xi-api-key': KEY, 'Content-Type': 'application/json'},
