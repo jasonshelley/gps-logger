@@ -52,10 +52,11 @@ class ReplayCatch {
 
 /// The logged points thinned for the link: a point is kept when the boat has
 /// moved [minMetres] from the last kept one or [maxGap] has passed. The first
-/// and last points are always kept, and so is each change of [ways]. At one fix a second this takes a five-hour
-/// session from about 18,000 points to a few thousand.
-List<ReplayPoint> thinTrack(List<TrackPoint> pts, {double minMetres = 10, Duration maxGap = const Duration(seconds: 30), List<Way> ways = const []}) {
-  final changes = {for (final w in ways) w.t};
+/// and last points are always kept, and so is each change of [ways] and each of
+/// [times] (in ms). At one fix a second this takes a five-hour session from about
+/// 18,000 points to a few thousand.
+List<ReplayPoint> thinTrack(List<TrackPoint> pts, {double minMetres = 10, Duration maxGap = const Duration(seconds: 30), List<Way> ways = const [], Iterable<int> times = const []}) {
+  final changes = {for (final w in ways) w.t, ...times};
   final out = <ReplayPoint>[];
   TrackPoint? last;
   for (var i = 0; i < pts.length; i++) {

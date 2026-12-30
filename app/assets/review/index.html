@@ -203,6 +203,15 @@ function withoutMoves(P,[a,b],dist,sec,fish){const v=[],out=[];
   if(top>from&&(i===a||j===b||dist(P[i],P[j])>=MOVE.m)&&!fish([i,j])){if(i>start)out.push([start,i]);start=j}i=j}
  if(b>start)out.push([start,b]);
  const l=out.filter(q=>sec(q[1])-sec(q[0])>=MIN_DRIFT_S||fish(q));return l.length?l:[[a,b]]}
+// A drift ends where the boat turns or picks up for the next move, not once it's under way (Jason, 2026-12-30: "The end of
+// the track includes part of the next track"). From the end back, points come off while the boat goes half as fast again
+// as it drifted lately, or over 50 degrees off that way. The start keeps its hook. The same rule as _cleanEnd in drifts.dart.
+const END={from:150,to:40,known:30,cut:90,press:45,turn:50*Math.PI/180,lostS:60,lostM:30};
+function cleanEnd(P,[a,b],dist,sec,fish){while(b>a+1&&sec(b)-sec(b-1)>END.lostS&&dist(P[b-1],P[b])>=END.lostM&&!fish([b-1,b]))b--;
+ const end=sec(b),go=(i,j)=>[dist(P[i],P[j])/Math.max(1,sec(j)-sec(i))*3.6,Math.atan2(P[j].y-P[i].y,P[j].x-P[i].x)],back=s=>{let k=b;while(k>a&&end-sec(k)<s)k--;return k},i=back(END.from),j=back(END.to);
+ if(sec(j)-sec(i)<END.known)return[a,b];const[own,way]=go(i,j),fast=Math.max(1.5*own,own+.6),known=Math.max(.5*own,.4);let k=b;
+ while(k>j&&end-sec(k)<END.cut){const[v,w]=go(k-1,Math.min(P.length-1,k+1)),off=Math.acos(Math.max(-1,Math.min(1,Math.cos(w-way))))>END.turn;if(!(v>fast||off&&v>=known)||end-sec(k-1)>END.press&&fish([k-1,b]))break;k--}
+ return[a,k]}
 // as many drifts as a list has room for, in order: the ones with fish first, then the longest
 const fits=(ds,n)=>ds.length<=n?ds:[...ds].sort((a,b)=>(b.sc[0]+b.sc[1]>0)-(a.sc[0]+a.sc[1]>0)||(b.t1-b.t0)-(a.t1-a.t0)).slice(0,n).sort((a,b)=>a.n-b.n);
 const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -233,7 +242,9 @@ function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
  if(!WORLD.ground){const near=(p,q)=>[p[0],p[1]].some(x=>[q[0],q[1]].some(y=>dist(P[x],P[y])<SAME_PLACE_M)),ends=stretches(P,'d').filter(q=>!slow.some(p=>p[0]===q[0]));
   slow=slow.filter(p=>fish(p)||P.slice(p[0],p[1]+1).some(q=>dist(q,P[p[0]])>=30)&&!ends.some(q=>near(p,q)));
   const a=slow[0],b=slow[slow.length-1];if(slow.length>1&&near(a,b)&&!fish(a)&&!fish(b)&&dist(P[a[1]],P[b[0]])<SAME_PLACE_M)slow=slow.slice(1,-1)}
- slow=slow.flatMap(s=>withoutMoves(P,s,dist,k=>P[k].s,fish));
+ slow=slow.flatMap(s=>withoutMoves(P,s,dist,k=>P[k].s,fish)).map(q=>cleanEnd(P,q,dist,k=>P[k].s,fish));
+ // the app has every logged point and says where the drifts are; this page only has a thinned track
+ const at=t=>P.findIndex(p=>p.s>=t);if(s.drifts)slow=s.drifts.map(([a,b])=>[at(a),at(b)]).filter(([a,b])=>a>=0&&b>a);
  slow.forEach(([a,b])=>D.push({n:D.length,s:i,i0:a,i1:b,t0:P[a].t,t1:P[b].t,a:[P[a].x,P[a].y],b:[P[b].x,P[b].y],sc:[0,0]}));
  D.forEach(d=>{d.now=[0,0];for(let k=d.i0+1;k<=d.i1;k++){P[k].on=1;P[k].dr=d}});
  // a fish counts for the drift it was caught on, or just before or after it. Caught anywhere else it still counts in the score.
@@ -536,7 +547,15 @@ function cutUp(s,a,z){const P=s.P,i0=along(P,a).i,e=along(P,z).i,i1=e+1<P.length
   const q=L[n],b=L[n-1],f=L[n+1],o=cost(q,b)<cost(q,f)?b:f;
   o.sec+=q.sec;if(!hop(q))o.c=Math.max(o.c,q.c);if(o===f){f.t=q.t;f.i0=q.i0}else b.i1=q.i1;L.splice(n,1);together()}
  return L.length?L.map((q,k)=>({...q,z:k+1<L.length?L[k+1].t:z})):[{t:a,z,c:2}]}
-function views(s){const P=s.P;if(!P.length)return[];const x=s.x||DRIVE_X,min=VIEW_S*x/60,D=[];
+// The whole trip keeps one view of the whole fishing area (Jason, 2026-12-30: "leave out the zoom in and out, but include
+// the entire fishing area and show the whole thing"): for each session, all from the first drift or fish to the last. The
+// boat's way to and from the ramp is in it too, unless that would make it over WIDER times the size. The drive never is.
+const WIDER=1.6;
+function fishingArea(s){const all=s.P,A=[],B=[];s.heads.forEach(({t,s:n})=>{const e=t+n.t1-n.t0,P=all.filter(p=>p.t>=t-1e-9&&p.t<=e+1e-9),T=[...P.filter(p=>p.on).map(p=>p.t),...s.C.filter(c=>c.t>=t&&c.t<=e).map(c=>c.t)],a=Math.min(...T),z=Math.max(...T);
+  const Q=T.length?P.filter(p=>p.t>=a-.2&&p.t<=z+.2):P.filter(p=>!p.by);A.push(...(Q.length?Q:P));if(P.some(p=>p.by))B.push(...P.filter(p=>!p.by))});
+ const of=l=>[Math.min(...l.map(p=>p.x)),Math.min(...l.map(p=>p.y)),Math.max(...l.map(p=>p.x)),Math.max(...l.map(p=>p.y))],size=b=>Math.max((b[2]-b[0])/(AREA.low[2]-AREA.low[0]),(b[3]-b[1])/(AREA.low[3]-AREA.low[1]));
+ const a=grow(of(A),120,40),b=grow(of(A.concat(B)),120,40);return size(b)<=WIDER*size(a)?b:a}
+function views(s){const P=s.P;if(!P.length)return[];if(s.heads)return s.V||(s.V=[{t:s.t0,b:fishingArea(s)}]);const x=s.x||DRIVE_X,min=VIEW_S*x/60,D=[];
  for(let i=1;i<P.length;i++)if(P[i].on){let j=i;while(j+1<P.length&&P[j+1].on&&P[j+1].m!=='g')j++;D.push([P[i-1].t,P[j].t]);i=j}
  const cut=[];let t=s.t0;const run=(a,z,to)=>cutUp(s,a,z).forEach(q=>cut.push([q.t,q.z,q.c&&q.z===z?to:q.z,q.c,q.w]));
  D.forEach(([a,z])=>{if(z-a<min)return;if(a-t>=min||!cut.length&&a>t)run(t,a,z);cut.push([a,z]);t=z});
@@ -670,12 +689,19 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
  const photo=p=>{const b=along(P,now),e=$('pic');if(p.bad||!p.img||!p.img.naturalWidth){e.innerHTML='';return false}const w=p.img.naturalWidth,h=p.img.naturalHeight,k=Math.min(1240/w,740/h),W=Math.round(w*k),H=Math.round(h*k),x=864-W/2,y=510-H/2;
   e.innerHTML=`<figure style="left:${x}px;top:${y}px;width:${W+20}px;height:${H+20}px;transform-origin:${b.x*view.k+view.x-96-x}px ${b.y*view.k+view.y-y}px"><figcaption>${clock(p.at)}</figcaption></figure>`;e.firstChild.prepend(p.img);tone(900,0,.03,.06,'square');tone(500,.05,.04,.06,'square');return true};
  const meet=e=>{if(e.q)queue.push({s:TITLE_S,on:()=>title(e.q)});else if(e.c)queue.push({s:s.fishS||FISH_S,on:()=>hit(e.c)});else{flag(e.f);load(ei-1);if(!still)queue.push({s:SETTLE_S});queue.push({s:WAIT_S,until:()=>e.f.l.every(p=>p.bad||p.img&&p.img.complete)});e.f.l.forEach(p=>queue.push({s:PHOTO_S,on:()=>photo(p),off:()=>{$('pic').innerHTML=''}}));queue.push({s:HOLD_S,on:()=>{still=true;load(ei)}})}};
- // face where the boat is generally heading (minutes on a drift, seconds under way), so GPS wobble doesn't spin it
- const face=(b,dt)=>{const w=b.m==='d'?3:.35,p0=along(P,Math.max(from,now-w)),p1=along(P,Math.min(to,now+w)),far=Math.hypot(p1.x-p0.x,p1.y-p0.y);if(far>1.5||hd===null){const h=Math.atan2(p1.y-p0.y,p1.x-p0.x);if(hd===null)hd=h;else{const e=Math.atan2(Math.sin(h-hd),Math.cos(h-hd));hd+=e*Math.min(1,dt*4)}}};
+ // face where the boat is generally heading (minutes on a drift, seconds under way), so GPS wobble doesn't spin it. On a
+ // drift they lie side on to the way they go, whichever side is less of a turn, and sway a little (Jason, 2026-12-30: "We
+ // generally drift side on rather than front on, and the boat tends to wiggle around a little bit"). It goes by the
+ // replay's own clock, so it stops when that does.
+ let side=0,sway=0,lie=null;const lean=()=>{const a=now*60/(s.x||DRIVE_X)*2*Math.PI;return sway*(.1*Math.sin(a/5)+.05*Math.sin(a/2.9+1))},facing=()=>`rotate(${(hd+lean()).toFixed(3)}rad)`;
+ const lying=i=>{const d=P[i].dr;if(!lie||lie.d!==d){let a=i,z=i;while(a>0&&P[a-1].dr===d)a--;while(z+1<P.length&&P[z+1].dr===d)z++;lie={d,a:P[Math.max(0,a-1)].t,z:P[z].t}}return lie};
+ const face=(b,dt)=>{const n=b.on?Math.min(P.length-1,b.i+1):0,l=b.on&&P[n].dr?lying(n):null,w=l?3:b.m==='d'?3:.35,p0=along(P,Math.max(l?l.a:from,now-w)),p1=along(P,Math.min(l?l.z:to,now+w)),far=Math.hypot(p1.x-p0.x,p1.y-p0.y);
+  sway+=((l?1:0)-sway)*Math.min(1,dt*2);if(!l)side=0;
+  if(far>1.5||hd===null){let h=Math.atan2(p1.y-p0.y,p1.x-p0.x);if(l){if(!side)side=hd===null||Math.sin(hd-h)>=0?1:-1;h+=side*Math.PI/2}if(hd===null)hd=h;else{const e=Math.atan2(Math.sin(h-hd),Math.cos(h-hd));hd+=e*Math.min(1,dt*(l?2:4))}}};
  const draw=dt=>{const b=along(P,now);
   face(b,dt);ride((P[b.i]||{}).by||0);
   const L=light(ms(now),P[b.i]);if(L&&L.dark!==dark){dark=L.dark;fresh=true}
-  const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=`rotate(${hd.toFixed(3)}rad)`;if(P.length){trail(b,X,Y);warm(dt)}place();css($('boat'),'transform',spotAt(b.x,b.y)(view)+' '+turn+scaled(view,RIDE));
+  const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=facing();if(P.length){trail(b,X,Y);warm(dt)}place();css($('boat'),'transform',spotAt(b.x,b.y)(view)+' '+turn+scaled(view,RIDE));
   const far1=L&&(L.shade[0]||L.shade[1]);$('shade').classList.toggle('on',!!far1&&P.length>0);if(far1)css($('shade'),'transform',shadeAt(b,L)(view)+' '+turn+scaled(view,RIDE));
   const c=at(now);if($('clk').textContent!==c)$('clk').textContent=c;
   const x=q.X(now);[0,1].forEach(k=>{const l=got[k],x0=q.X(l.length?l[l.length-1]:s.t0);css($('e'+k),'transform',`translate(${x0}px,${q.Y(l.length)+(k?4:-4)}px) scaleX(${Math.max(0,(x-x0)/1728).toFixed(5)})`)});css($('ph'),'transform',`translateX(${(x-1.5).toFixed(1)}px)`);
@@ -683,13 +709,13 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
  const shadeAt=(b,L)=>v=>`translate(${(b.x*v.k+v.x+L.shade[0]*sizeAt(v)).toFixed(1)}px,${(b.y*v.k+v.y+L.shade[1]*sizeAt(v)).toFixed(1)}px)`;
  // The camera goes to b while the boat, the clock and the score stand still (Jason, 2026-12-28: "The action needs to
  // stop while zooming"). then: what follows.
- let zooming=false;const zoomTo=(b,then)=>{if(!P.length){if(then)then();return}zooming=true;const at=along(P,now);face(at,0);if(fresh&&view&&now>s.t0)whole1(0,view,at.i),fresh=false;const turn=`rotate(${hd.toFixed(3)}rad)`,k0=view?view.k:1,both=!!trails[0].v&&!fresh;
+ let zooming=false;const zoomTo=(b,then)=>{if(!P.length){if(then)then();return}zooming=true;const at=along(P,now);face(at,0);if(fresh&&view&&now>s.t0)whole1(0,view,at.i),fresh=false;const turn=facing(),k0=view?view.k:1,both=!!trails[0].v&&!fresh;
   if(both)join(at.i);aim(b,AREA.low,{ms:ZOOM_MS,also:()=>{whole1(1,cam,at.i);show1(trails[1],.01);const by=c=>{const v0=c.v;return v=>slide(v0,v)+pane.up},there=spotAt(at.x,at.y),sun=lit,i=[$('boat'),v=>there(v)+' '+turn+scaled(v,RIDE)];
    return[i,[$('tail'),v=>there(v)+` scale(${v.k/k0})`,f=>1-ramp(f,.35,.65)],...(lit&&$('shade').classList.contains('on')?[[$('shade'),v=>shadeAt(at,sun)(v)+' '+turn+scaled(v,RIDE)]]:[]),...(both?[[trails[0],by(trails[0]),f=>1-ramp(f,.35,.65)]]:[]),[trails[1],by(trails[1]),f=>both?ramp(f,.35,.65):Math.max(.01,ramp(f,0,.3))],...pins.map(([d,x,y])=>[d,pinAt(x,y)])]},
    done:()=>{zooming=false;if(runRace.me!==me)return;if(!over)ahead(V[vi+1]?V[vi+1].b:box({list:s.list||[s]}),AREA.low);if(trails[1].v&&trails[1].v.k===view.k){trails.reverse();drawn.reverse();fresh=false}pv=null;last=0;draw(0);if(then)then()}})};
  runRace.redraw=()=>{fresh=true;pv=null;draw(0)};runRace.prog=()=>(now-s.t0)/(s.t1-s.t0);
  const next=()=>{stop=queue.shift()||null;if(stop&&stop.on&&stop.on()===false)next()};// a photo that won't load is passed over
- const end=()=>{over=true;zoomTo(box({list:s.list||[s]}));horn([.45,1.6]);if(auto)timer=setTimeout(onward,6000)};
+ const end=()=>{over=true;if(!s.heads)zoomTo(box({list:s.list||[s]}));horn([.45,1.6]);if(auto)timer=setTimeout(onward,6000)};
  const go=ts=>{if(runRace.me!==me)return;if(zooming||!due(ts)){raf=requestAnimationFrame(go);return}if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
   if(!paused){const e=E[ei],v=V[vi+1],turn=!over&&v&&v.t<=now&&v.t<s.t1;
    if(stop){stop.s-=dt;if(stop.s<=0||stop.until&&stop.until()){if(stop.off)stop.off();next()}}
@@ -702,7 +728,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
   raf=requestAnimationFrame(go)};
  runRace.skip=t=>{now=t};
  zoomTo(V.length?V[0].b:null);
- if(calm){E.forEach(e=>{if(e.q){now=e.t;title(e.q)}else{if(s.heads){now=e.t;draw(0)}if(e.c)hit(e.c);else flag(e.f)}});now=s.t1;vi=V.length;if(P.length)aim(box({list:s.list||[s]}),AREA.low);draw(1);if(auto)timer=setTimeout(onward,12000);return}
+ if(calm){E.forEach(e=>{if(e.q){now=e.t;title(e.q)}else{if(s.heads){now=e.t;draw(0)}if(e.c)hit(e.c);else flag(e.f)}});now=s.t1;vi=V.length;if(P.length)aim(s.heads?V[0].b:box({list:s.list||[s]}),AREA.low);draw(1);if(auto)timer=setTimeout(onward,12000);return}
  load(0);queue.push({s:INTRO_S,on:()=>{setTimeout(()=>horn([1.4]),300);$('ban').innerHTML=`<span class="vs"><i class="b0">${esc(A[0])}</i> v <i class="b1">${esc(A[1])}</i></span>`}});next();if(!zooming)draw(1);raf=requestAnimationFrame(go)}
 // Fished from one spot: over 20 minutes, and 80% of the time within 60 m of the middle (the walk in is on the track
 // too). Then the drive is the sun going over instead (rocks.js), as long as the spot turns out to be on the shore.

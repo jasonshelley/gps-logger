@@ -57,6 +57,49 @@ void main() {
     });
   }
 
+  // Jason, 2026-12-30: "The end of the track includes part of the next track."
+  group('a drift ends where the next move begins, and keeps the hook at its start', () {
+    // away at speed, round in a hook, 10 minutes of drifting north, a turn east
+    // at [turnMs] m/s for 20 s, and off
+    (int, int) ends(int every, {double turnMs = .8, List<int> fishAt = const []}) {
+      final t0 = DateTime.utc(2026, 12, 28);
+      var x = 0.0, y = 0.0;
+      final pts = <TrackPoint>[];
+      for (var s = 0; s <= 890; s++) {
+        if (s % every == 0) {
+          pts.add(TrackPoint(time: t0.add(Duration(seconds: s)), lat: -37.6 + y / 111320, lon: 149.5 + x / 88200));
+        }
+        final (dx, dy) = s < 120
+            ? (6.0, 0.0)
+            : s < 150
+                ? (.5, .1) // the hook
+                : s < 750
+                    ? (0.0, .3)
+                    : s < 770
+                        ? (turnMs, 0.0)
+                        : (6.0, 0.0);
+        x += dx;
+        y += dy;
+      }
+      final d = findDrifts(pts, [for (final s in fishAt) t0.millisecondsSinceEpoch + s * 1000]).single;
+      return ((d.startMs - t0.millisecondsSinceEpoch) ~/ 1000, (d.endMs - t0.millisecondsSinceEpoch) ~/ 1000);
+    }
+
+    for (final every in [1, 6]) {
+      test('a fix every $every s', () {
+        final (start, end) = ends(every);
+        expect(start, closeTo(120, 12));
+        expect(end, closeTo(750, 8));
+        // no faster than it drifted, but another way
+        expect(ends(every, turnMs: .3).$2, closeTo(750, 8));
+      });
+    }
+
+    test('a fish just before the end does not hold on to the move after it', () {
+      expect(ends(6, fishAt: [745]).$2, closeTo(750, 8));
+    });
+  });
+
   test('no drifts in a short track', () {
     expect(findDrifts(const [], const []), isEmpty);
   });
