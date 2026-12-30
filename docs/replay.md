@@ -80,3 +80,12 @@ reads Driving or On foot, the trip starts "Setting off" and ends "Home again", a
 Drift lines (2026-12-30): the colour of whoever caught most in the drift, grey #A9B2B8 for no fish, orange #FF9800 for
 a tie. Icons (boat, car, walkers, catch glows and dots) scale with the zoom by f = clamp(0.55, 0.7·√(px per metre), 1),
 the vehicle in a 36 px box, so 36 px close up and about 20 px on a wide view. Dots and lines keep their size.
+
+## Commentary voice: Charlie
+
+Since 2026-12-30 the commentary is ElevenLabs' built-in Australian voice "Charlie" (Jason's pick; it replaced his own
+cloned voice, whose pack is gone from the site). Their free plan allows only built-in voices through the API and asks
+for a credit, so "elevenlabs.io" shows under the replay and in the video's footer when the pack is used. The clips are
+made by the "Voice samples" workflow (`tools/replay_voice_pack/eleven_pack.py`, key in the `ELEVENLABS_KEY` secret,
+about 5,200 of the free plan's 10,000 monthly characters), checked with `check_clips.py` and packed with
+`make_pack.py keys.json charlie`. Changing the page's lines means making the new clips the same way.

@@ -2,6 +2,7 @@
 
   node keys.js > keys.json
   python make_pack.py keys.json parler workdir out_dir     # the stock commentator (Jason's pick, 2026-12-30)
+  python make_pack.py keys.json charlie workdir out_dir    # clips from eleven_pack.py, put in workdir by check_clips.py
   python make_pack.py keys.json ref.wav workdir out_dir    # a voice copied from ref.wav (Chatterbox; Jason's own, 2026-12-28)
 
 The stock commentator is Parler-TTS mini v1.1 (Apache 2.0) from a written description of the voice (VOICE below), no
@@ -97,5 +98,5 @@ for k, t in keys.items():
     idx[k] = [round(pos / SR, 3), round(len(w) / SR, 3)]; parts += [w, gap]; pos += len(w) + len(gap)
 sf.write(f'{work}/pack.wav', np.concatenate(parts), SR)
 subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', f'{work}/pack.wav', '-c:a', 'aac', '-b:a', '64k', f'{out}/pack.m4a'], check=True)
-json.dump({'voice': 'stock commentator (Parler-TTS)' if ref == 'parler' else 'Jason (cloned with his OK, 2026-12-28)', 'clips': idx}, open(f'{out}/pack.json', 'w'), separators=(',', ':'))
+json.dump({'voice': {'parler': 'stock commentator (Parler-TTS)', 'charlie': 'Charlie (ElevenLabs, elevenlabs.io)'}.get(ref, 'Jason (cloned with his OK, 2026-12-28)'), 'clips': idx}, open(f'{out}/pack.json', 'w'), separators=(',', ':'))
 print('pack', pos / SR, 's,', os.path.getsize(f'{out}/pack.m4a') // 1024, 'KB', flush=True)

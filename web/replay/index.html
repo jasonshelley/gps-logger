@@ -187,7 +187,8 @@ function prepare(R){
 
 // ---- Commentary: one line at each moment that matters, spoken on the page and captioned in the video ----
 const pick=a=>a[Math.floor(Math.random()*a.length)];
-// Jason's own recorded voice (2026-12-28) calls Jase v Matt from a pack of clips: voice/jase/pack.m4a holds
+// ElevenLabs' Australian voice "Charlie" (Jason's pick, 2026-12-30; it replaced his own cloned voice) calls Jase v Matt
+// from a pack of clips, made on their free plan, so "elevenlabs.io" is credited on the page and in videos. voice/charlie/pack.m4a holds
 // every clip one after another, pack.json says where each starts. A line is cut into clips at the score,
 // the drift number and the minutes; the rest of it, names filled in, is a clip of its own.
 // tools/replay_voice_pack/ makes the pack from these same LINES, with this same function.
@@ -259,7 +260,7 @@ function boot(R){
  <div class="ctl"><button class="go" id="play">Play replay</button><button id="snd" aria-pressed="true">Sound on</button></div>
  <div class="ctl"><button id="vid"${canRecord?'':' disabled'}>Make a video</button><button id="skip">Skip to end</button></div>
  <div class="vbox" id="vbox"></div>
- <p class="foot">The day plays at one steady pace, a minute for every hour ${boat?'on the water':'out'}, and each fish gets a moment. Where a fish shows is where ${boat?'the boat was':'you were'} when the button was pressed.</p>`;
+ <p class="foot">The day plays at one steady pace, a minute for every hour ${boat?'on the water':'out'}, and each fish gets a moment. Where a fish shows is where ${boat?'the boat was':'you were'} when the button was pressed.${N===2&&[...A].map(a=>a.trim().toLowerCase()).sort().join()==='jase,matt'?' Commentary voice by <a href="https://elevenlabs.io" target="_blank">elevenlabs.io</a>.':''}</p>`;
  const P=R.P,C=R.C,D=R.D,T=R.T;
  // a short walk (between the car and the boat) plays for at least 3 s on screen (Jason, 2026-12-30; same as the TV):
  // the clock slows evenly over just that stretch, never faster than normal; skipped logger gaps don't count
@@ -388,7 +389,8 @@ function boot(R){
  // spaced 10 to 20 px apart (5 px dots; Jason, 2026-12-28: the first ones were too big and too far apart) on screen in power-of-two steps of map distance, from the last dot rather than
  // along the track, so they stay put through a zoom and don't pile up where the boat sat still.
  // drift colour: the angler who caught most; grey for no fish, orange for a tie (Jason, 2026-12-30)
- const driftCol=D.map((d,k)=>{const n=A.map((_,w)=>C.filter(c=>c.d===k&&c.w===w).length),mx=Math.max(...n);return!mx?'#A9B2B8':n.filter(x=>x===mx).length>1?'#FF9800':col(n.indexOf(mx))});
+ // who's ahead on it so far (as the TV review), so the colour doesn't give the drift away before its fish come in
+ const driftCol=k=>{const n=A.map((_,w)=>C.filter(c=>c.d===k&&c.w===w&&c.t<=now).length),mx=Math.max(...n);return!mx?'#A9B2B8':n.filter(x=>x===mx).length>1?'#FF9800':col(n.indexOf(mx))};
  function track(g,v,done){const XY=v.XY;if(!XY.length)return;const cut=done?idx(Math.min(now,T)):0,from=done?0:cut,to=done?cut:P.length-1;if(to<=from&&done)return;
   const sp=Math.pow(2,Math.floor(Math.log2(20/(v.ppu||1e9)))),dots=[];let lx=null,ly=null;const lines=[];let cur=null;
   for(let i=from;i<=to;i++){const p=P[i],dr=p.d!==undefined&&i>0&&P[i-1].d===p.d;
@@ -396,7 +398,7 @@ function boot(R){
    if(p.m==='g'){lx=null;continue}const[x,y]=MM[i];if(lx===null||Math.hypot(x-lx,y-ly)>=sp){dots.push(XY[i]);lx=x;ly=y}}
   if(done&&now<T&&cur){const b=at(now,XY);cur.pts.push([b.x,b.y])}
   g.globalAlpha=done?1:SAT_STYLE?.4:.28; // still to come: white at 40% on satellite, as in the TV review
-  for(const l of lines){const q=new Path2D();l.pts.forEach((pt,j)=>j?q.lineTo(pt[0],pt[1]):q.moveTo(pt[0],pt[1]));g.strokeStyle='#14191D';g.lineWidth=7.5;g.stroke(q);g.strokeStyle=done?driftCol[l.k]:'#F8FAFC';g.lineWidth=4.5;g.stroke(q)}
+  for(const l of lines){const q=new Path2D();l.pts.forEach((pt,j)=>j?q.lineTo(pt[0],pt[1]):q.moveTo(pt[0],pt[1]));g.strokeStyle='#14191D';g.lineWidth=7.5;g.stroke(q);g.strokeStyle=done?driftCol(l.k):'#F8FAFC';g.lineWidth=4.5;g.stroke(q)}
   g.fillStyle='#F8FAFC';g.strokeStyle='#14191D';g.lineWidth=1;for(const[x,y]of dots){g.beginPath();g.arc(x,y,2.5,0,7);g.fill();g.stroke()}
   g.globalAlpha=1}
  // the map, route, glows, ripples and boat of one view, in that view's pixels
@@ -430,7 +432,7 @@ function boot(R){
  let ac=null,master=null,spk=null,recDest=null,soundOn=true;
  // the voice pack is used only when the two anglers are Jase and Matt
  const PACK_ON=N===2&&[...A].map(a=>a.trim().toLowerCase()).sort().join()==='jase,matt';
- const packData=PACK_ON?Promise.all([fetch('voice/jase/pack.json').then(r=>r.json()),fetch('voice/jase/pack.m4a').then(r=>r.arrayBuffer())]).catch(()=>null):null;
+ const packData=PACK_ON?Promise.all([fetch('voice/charlie/pack.json').then(r=>r.json()),fetch('voice/charlie/pack.m4a').then(r=>r.arrayBuffer())]).catch(()=>null):null;
  let pack=null;// {index:{key:[start,len]}, buf}
  function loadPack(){if(!packData)return Promise.resolve();
   return loadPack.p=loadPack.p||packData.then(d=>d&&ac.decodeAudioData(d[1]).then(buf=>{pack={index:d[0].clips,buf}})).catch(()=>{})}
@@ -571,7 +573,7 @@ function boot(R){
   if(cap){const age=tnow-cap.t0;g.globalAlpha=Math.min(1,age/200);g.font='600 17px Fredoka,sans-serif';g.fillStyle='#F8FAFC';wrap(g,cap.text,MW-16).slice(0,2).forEach((l,i)=>g.fillText(l,VW/2,MY+MH+28+i*22));g.globalAlpha=1}
   // race chart
   g.save();g.translate(MX,VH-86);rr(g,0,0,MW,56,12);g.fillStyle='#1E262B';g.fill();g.textAlign='left';race(g,MW,56);g.restore();
-  g.textAlign='center';g.fillStyle='#5f7079';g.font='11px Inter,sans-serif';g.fillText('The Big League · session replay',VW/2,VH-12)}
+  g.textAlign='center';g.fillStyle='#5f7079';g.font='11px Inter,sans-serif';g.fillText('The Big League · session replay'+(PACK_ON?' · voice: elevenlabs.io':''),VW/2,VH-12)}
  function vend(g){const r=result();g.fillStyle='rgba(18,23,26,.93)';g.fillRect(0,0,MW,MH);g.textAlign='center';
   g.fillStyle='#F8FAFC';g.font='700 28px Fredoka,sans-serif';g.fillText(r.title,MW/2,50);
   const parts=score.map(String),sep=' – ';g.font='700 40px Fredoka,sans-serif';const tw=g.measureText(parts.join(sep)).width;let x=MW/2-tw/2;g.textAlign='left';
