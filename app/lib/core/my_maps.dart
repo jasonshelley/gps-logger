@@ -208,6 +208,8 @@ OldTrip parseMyMap(String kml, {required String mid}) {
   final folders = root.findElements('Folder').toList();
   for (final layer in folders.isEmpty ? [root] : folders) {
     OldTrack? layerTrack;
+    // A layer has the name of the file it was made from.
+    final oldLogger = _oldLoggerFile.hasMatch(layer.getElement('name')?.innerText.trim() ?? '');
     final layerPins = <(String, double, double)>[];
     for (final pm in layer.findElements('Placemark')) {
       final name = _clean(pm.getElement('name')?.innerText ?? '');
@@ -216,7 +218,8 @@ OldTrip parseMyMap(String kml, {required String mid}) {
       final point = pm.findAllElements('Point').firstOrNull;
       if (line != null) {
         final pts = _coords(line);
-        final start = parseMyMapsDate(desc);
+        var start = parseMyMapsDate(desc);
+        if (start != null && oldLogger) start = oldLoggerTime(start);
         final duration = _duration(desc);
         if (pts.length < 2) continue;
         if (start == null || duration == null) {
@@ -384,6 +387,9 @@ String? _child(XmlElement e, String tag) =>
   final lat = double.tryParse(e.getAttribute('lat') ?? ''), lon = double.tryParse(e.getAttribute('lon') ?? '');
   return lat == null || lon == null ? null : (lat, lon);
 }
+
+/// The name Jason's old logger gave its files.
+final _oldLoggerFile = RegExp(r'^track\d{14}\.\d+\.gpx$');
 
 final _endpoint = RegExp(r'^(start|end) of ', caseSensitive: false);
 

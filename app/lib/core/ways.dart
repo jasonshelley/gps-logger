@@ -9,7 +9,8 @@
 /// it away ("We may need to wait to be sure, but then backtrack for a better
 /// starting point"):
 /// - a leg over 9 km/h, or over 100 m in 40 seconds, is the boat if it's mostly
-///   on the water and the car if it isn't. Any over 75 km/h is the car;
+///   on the water and the car if it isn't. Any that keeps up over 75 km/h is
+///   the car;
 /// - a slow leg on land, 20 m or more at walking speed, is on foot, however
 ///   brief ("There's almost always a small walk from the car to the boat.
 ///   Walking speed on land is walking"), and so is the way out along the jetty;
@@ -69,7 +70,7 @@ double replaySpeed(List<Way> ways, int t, int endMs, int speed, {int walkMs = 30
 const _stillMs = 20 * 1000, _stillM = 8.0; // stood still: this long inside this far
 const _stepsMs = 8 * 1000;
 const _gapMs = 5 * 60 * 1000;
-const _carKmh = 9.0, _surelyCarKmh = 75.0;
+const _carKmh = 9.0, _surelyCarKmh = 75.0, _surelySteps = 3, _surelyMs = 20 * 1000;
 const _walkKmh = 2.5, _walkM = 20.0;
 const _ashoreM = -5.0, _jettyM = 35.0; // from the water's edge
 const _landingM = -15.0; // out of the boat and back in it: clearly on land
@@ -259,9 +260,21 @@ void _judge(_Leg l, List<TrackPoint> p, List<double?> depth, double Function(int
   final a = math.max(0, l.a - 1), b = math.min(p.length - 1, l.b + 1);
   var all = 0.0, wet = 0.0, known = 0.0, far = 0.0, top = 0.0;
   var ran = false;
+  var fast = 0, fastMs = 0; // steps in a row over 75 km/h
+  var surely = false;
   for (var k = a + 1, i = a, r = a; k <= b; k++) {
     final m = d(k - 1, k);
     all += m;
+    // Kept up, not one leap: where the GPS dropped out and came back somewhere
+    // else, a trip from My Maps has the whole way done in a few seconds.
+    final dt = p[k].t - p[k - 1].t;
+    if (dt < _gapMs && m > _surelyCarKmh / 3600 * dt) {
+      fast++;
+      fastMs += dt;
+      surely = surely || (fast >= _surelySteps && fastMs >= _surelyMs);
+    } else {
+      fast = fastMs = 0;
+    }
     if (depth[k] != null) {
       known += m;
       if (depth[k]! > 0) wet += m;
@@ -279,7 +292,7 @@ void _judge(_Leg l, List<TrackPoint> p, List<double?> depth, double Function(int
   }
   l.slow = top <= _carKmh && !ran;
   if (all == 0) return;
-  if (top > _surelyCarKmh) {
+  if (surely) {
     l.by = By.car;
     return;
   }

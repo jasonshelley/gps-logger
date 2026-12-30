@@ -66,6 +66,12 @@ void main() {
     expect(log.catches.last.time, DateTime.utc(2023, 2, 25, 6, 55));
   });
 
+  test("a map made from the old logger's files gets the right date", () {
+    // Its clock was a day out till 11 am, so a morning came in as the next evening.
+    final m = parseMyMap(madeUpMap.replaceAll('track.gpx', 'track20230224064028.367.gpx'), mid: 'x');
+    expect(m.start, oldLoggerTime(DateTime.utc(2023, 2, 25, 6, 40)));
+  });
+
   test('says why a map cannot be used', () {
     String why(String kml) {
       try {
