@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import '../core/drifts.dart';
 import '../core/geo.dart';
 import '../core/replay_link.dart';
 import '../core/ways.dart';
@@ -94,13 +95,15 @@ bool photoInSession(int takenMs, Trip t) =>
 ///
 ///     {anglers: [a, b], left: [[name, fish]...], cur, year, now,
 ///      sessions: [{start, off, pts, catches, km, water, photos,
-///        by}...],
+///        by, drifts}...],
 ///      season: [{start, off, sc: [a, b], lat, lon, home}...]}
 ///
 /// Times are UTC seconds and `off` is minutes ahead of UTC. `pts` is
 /// [seconds, lat, lon...] and `catches` [who, seconds...], each number the step
 /// from the one before, positions in 1e-5 degrees. `by` is
-/// [[seconds, 0 boat, 1 car or 2 on foot]...], from then on.
+/// [[seconds, 0 boat, 1 car or 2 on foot]...], from then on. `drifts` is
+/// [[from, to]...] in seconds, worked out here from every logged point, so the
+/// TV and the trip map end each drift at the same place.
 Map<String, Object?>? reviewData({
   required TripData open,
   required List<TripData> group,
@@ -155,7 +158,8 @@ Map<String, Object?>? reviewData({
 int _offset(DateTime t) => t.toLocal().timeZoneOffset.inMinutes;
 
 Map<String, Object?> _session(TripData d, List<String> two, List<ReviewPhoto> photos, List<Way> ways) {
-  final thin = thinTrack(d.points, ways: ways);
+  final drifts = findDrifts(d.points, [for (final c in d.catches) if (c.event.t != null) c.event.t!], ways: ways);
+  final thin = thinTrack(d.points, ways: ways, times: [for (final f in drifts) ...[f.startMs, f.endMs]]);
   final start = thin.first.time.millisecondsSinceEpoch ~/ 1000;
   int since(int ms) => ms ~/ 1000 - start;
   final pts = <int>[];
@@ -183,6 +187,7 @@ Map<String, Object?> _session(TripData d, List<String> two, List<ReviewPhoto> ph
     'water': d.trip.stats.waterS,
     'photos': [for (final p in photos) [since(p.takenMs), p.url]],
     'by': [for (final w in ways) [math.max(0, since(w.t)), w.by.index]],
+    'drifts': [for (final f in drifts) [since(f.startMs), since(f.endMs)]],
   };
 }
 

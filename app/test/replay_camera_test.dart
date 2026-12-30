@@ -113,6 +113,34 @@ void main() {
     expect(markSize(pxPerM(mid)) * 10, closeTo((l[4] as double) + ((l[6] as double) - (l[4] as double)) * f, .001));
   });
 
+  test('the boat lies side on to a drift and sways a little', () {
+    // Jason, 2026-12-30: "We generally drift side on rather than front on, and the boat tends to wiggle around"
+    final k = _Track()..go(0, 1500, 30); // north
+    final a = k.points.length;
+    k.go(400, 0, 1.5); // drifting east
+    final b = k.points.length - 1;
+    k.go(0, 1500, 30);
+    final p = k.points;
+    final t = ReplayTrack(TripData(Trip(1, computeTripStats(p, const [])), p, const []), [Drift(a, b, p[a].t, p[b].t)], const [])
+      ..speed = 60;
+    final seen = <double>[];
+    var last = t.heading(p.first.t);
+    for (var ms = p.first.t; ms <= p.last.t; ms += 1000) { // 60 frames a second
+      final h = t.heading(ms), step = math.atan2(math.sin(h - last), math.cos(h - last));
+      expect(step.abs(), lessThan(.1), reason: 'turns smoothly');
+      last = h;
+      if (ms > p[a].t + 180000 && ms < p[b].t) seen.add(h);
+      if (ms > p[b].t + 120000) expect(math.cos(h + math.pi / 2), greaterThan(.98), reason: 'under way it points ahead');
+    }
+    // north is up the screen and east to the right: broadside to an easterly drift is still facing north
+    for (final h in seen) {
+      expect(math.atan2(math.sin(h + math.pi / 2), math.cos(h + math.pi / 2)).abs(), lessThan(.2));
+    }
+    expect(seen.reduce(math.max) - seen.reduce(math.min), greaterThan(.1), reason: 'it wiggles');
+    // stopped, it stays as it is
+    expect(t.heading(p[b].t - 60000), t.heading(p[b].t - 60000));
+  });
+
   test('a drift is the colour of whoever is ahead on it, grey with no fish, orange for a tie', () {
     final k = _Track()..go(3000, 0, 1.5);
     final p = k.points, n = p.length ~/ 3;

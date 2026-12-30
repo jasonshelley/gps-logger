@@ -103,10 +103,10 @@ void main() {
     // "There's almost always a small walk from the car to the boat."
     expect(kinds(l), [By.car, By.foot, By.boat, By.foot, By.car]);
     // it takes until the boat is away to be sure, but the change goes back to where it began
-    expect((l[1].t - launched).abs(), lessThan(15000));
-    expect((l[2].t - aboard).abs(), lessThan(15000));
-    expect((l[3].t - landed).abs(), lessThan(15000));
-    expect((l[4].t - parked).abs(), lessThan(15000));
+    expect((l[1].t - launched).abs(), lessThan(7000));
+    expect((l[2].t - aboard).abs(), lessThan(7000));
+    expect((l[3].t - landed).abs(), lessThan(7000));
+    expect((l[4].t - parked).abs(), lessThan(7000));
     expect(wayAt(l, launched + 60000), By.boat);
     expect(wayAt(const [], 0), By.boat);
   });

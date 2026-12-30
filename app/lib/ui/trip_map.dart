@@ -439,6 +439,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   /// the replay's speed (trip time per screen time), for how long views stay.
   void setReplayTime(int? t, {int speed = 60, bool playing = false}) {
     _want = t ?? _whole;
+    _track.speed = speed;
     if (t != null && playing) {
       if (!_playing) {
         _playing = true;

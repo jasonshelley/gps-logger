@@ -13,7 +13,9 @@
 ///   the ramp, is dropped, and so are fishless first and last drifts in the
 ///   same place as each other (waiting about before and after);
 /// - a short, slow motor to adjust position ends a drift, and the next starts
-///   after it ([_withoutMoves]).
+///   after it ([_withoutMoves]);
+/// - a drift ends where the boat turns or picks up for the next move, not where
+///   it's under way ([_cleanEnd]).
 library;
 
 import 'dart:math' as math;
@@ -34,6 +36,12 @@ const _moveKmh = 2.5, _moveTimes = 2.0;
 const _moveEndKmh = 2.0, _moveEndTimes = 1.5;
 const _moveM = 15.0;
 const _moveWindowMs = 6000; // each side
+// How a drift was going lately: from 150 to 40 seconds before its end.
+const _latelyMs = 150 * 1000, _endMs = 40 * 1000, _knownMs = 30 * 1000;
+const _cutMs = 90 * 1000; // at most, off the end
+const _pressMs = 45 * 1000; // a fish this soon after a drift still counts for it (driftAt)
+const _lostMs = 60 * 1000, _lostM = 30.0;
+const _turned = 50 * math.pi / 180;
 
 /// A drift: track points [i0]..[i1], inclusive.
 class Drift {
@@ -126,7 +134,7 @@ List<Drift> findDrifts(List<TrackPoint> p, List<int> catchMs, {List<Way> ways = 
   }
   return [
     for (final s in slow)
-      for (final (a, b) in _withoutMoves(p, s, fish)) Drift(a, b, p[a].t, p[b].t)
+      for (final (a, b) in _withoutMoves(p, s, fish).map((q) => _cleanEnd(p, q, fish))) Drift(a, b, p[a].t, p[b].t)
   ];
 }
 
@@ -179,6 +187,52 @@ List<(int, int)> _withoutMoves(List<TrackPoint> p, (int, int) s, bool Function((
   if (b > start) parts.add((start, b));
   parts.removeWhere((q) => p[q.$2].t - p[q.$1].t < _minDriftMs && !fish(q));
   return parts.isEmpty ? [s] : parts;
+}
+
+/// [q] without the start of the next move at its end (Jason, 2026-12-30: "we
+/// stop drifting in one direction and we change direction, and there's a little
+/// bit of a move, and then it sets off"). The slow speeds let through the first
+/// 6 to 24 seconds of that on nearly every Bemm drift. So from the end back,
+/// points come off while the boat is going half as fast again as it drifted
+/// lately, or over 50 degrees off that way. The start stays: its hook, as the
+/// engine is cut, "looks perfect".
+(int, int) _cleanEnd(List<TrackPoint> p, (int, int) q, bool Function((int, int)) fish) {
+  final a = q.$1;
+  var b = q.$2;
+  // out of sight for a while, and come back somewhere else: that wasn't drifting
+  while (b > a + 1 &&
+      p[b].t - p[b - 1].t > _lostMs &&
+      haversineM(p[b - 1].lat, p[b - 1].lon, p[b].lat, p[b].lon) >= _lostM &&
+      !fish((b - 1, b))) {
+    b--;
+  }
+  final end = p[b].t;
+  // speed and way from one point to another
+  (double, double) go(int i, int j) {
+    final x = (p[j].lon - p[i].lon) * math.cos(p[i].lat * math.pi / 180), y = p[j].lat - p[i].lat;
+    return (haversineM(p[i].lat, p[i].lon, p[j].lat, p[j].lon) / math.max(1000, p[j].t - p[i].t) * 3600, math.atan2(y, x));
+  }
+
+  int back(int ms) {
+    var k = b;
+    while (k > a && end - p[k].t < ms) {
+      k--;
+    }
+    return k;
+  }
+
+  final i = back(_latelyMs), j = back(_endMs);
+  if (p[j].t - p[i].t < _knownMs) return (a, b);
+  final (own, way) = go(i, j);
+  final fast = math.max(1.5 * own, own + 0.6), known = math.max(0.5 * own, 0.4);
+  var k = b;
+  while (k > j && end - p[k].t < _cutMs) {
+    final (v, w) = go(k - 1, math.min(p.length - 1, k + 1));
+    final off = math.acos(math.cos(w - way).clamp(-1.0, 1.0)) > _turned;
+    if (!(v > fast || (off && v >= known)) || (end - p[k - 1].t > _pressMs && fish((k - 1, b)))) break;
+    k--;
+  }
+  return (a, k);
 }
 
 /// The highest level a dot can have: the first of each stretch.

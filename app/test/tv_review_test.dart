@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:catch_log/core/drifts.dart';
 import 'package:catch_log/core/log_csv.dart';
 import 'package:catch_log/core/review_server.dart';
 import 'package:catch_log/core/trips.dart';
@@ -110,6 +111,28 @@ void main() {
       (t, la, lo) = (t + pts[i], la + pts[i + 1], lo + pts[i + 2]);
     }
     expect([t, la, lo], [3600, ((-20 + 120 * 2e-4) * 1e5).round(), 15000000]);
+  });
+
+  test('the page is told where the drifts are, and has a point at each end', () {
+    // away at speed, 20 minutes at a crawl, and off again, every second
+    final pts = <TrackPoint>[];
+    var lat = -20.0;
+    for (var s = 0; s <= 1440; s++) {
+      pts.add(TrackPoint(time: day.add(Duration(seconds: s)), lat: lat, lon: 150));
+      lat += (s < 120 || s >= 1320 ? 6 : .3) / 111320;
+    }
+    final d = TripData(Trip(day.millisecondsSinceEpoch, computeTripStats(pts, const [])), pts, const []);
+    final s = (reviewData(open: d, group: [d], all: [d.trip], names: ['Jase', 'Matt'], home: null)!['sessions'] as List).single as Map;
+    final f = findDrifts(pts, const []).single;
+    expect(s['drifts'], [
+      [f.i0, f.i1]
+    ]);
+    final secs = <int>{}, p = s['pts'] as List<int>;
+    for (var i = 0, t = 0; i < p.length; i += 3) {
+      secs.add(t += p[i]);
+    }
+    expect(secs, containsAll([f.i0, f.i1]));
+    expect(secs.length, lessThan(pts.length ~/ 3), reason: 'still thinned');
   });
 
   test('no track, nothing to show', () {

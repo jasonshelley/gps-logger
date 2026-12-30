@@ -68,7 +68,7 @@ double replaySpeed(List<Way> ways, int t, int endMs, int speed, {int walkMs = 30
 }
 
 const _stillMs = 20 * 1000, _stillM = 8.0; // stood still: this long inside this far
-const _stepsMs = 8 * 1000;
+const _stepsMs = 8 * 1000, _strideMs = 5000, _stepsM = 15.0;
 const _gapMs = 5 * 60 * 1000;
 const _carKmh = 9.0, _surelyCarKmh = 75.0, _surelySteps = 3, _surelyMs = 20 * 1000;
 const _walkKmh = 2.5, _walkM = 20.0;
@@ -253,7 +253,36 @@ List<Way> waysOf(List<TrackPoint> p, List<int> catchMs, Shore? shore) {
     fill();
     _join(legs);
   }
-  return [for (final l in legs) Way(p[l.a].t, l.by!)];
+  // Stood still covers the last few steps before it and the first few after it,
+  // so a change takes those back to the walk they're from (Jason, 2026-12-30:
+  // "when it transitions into the car ... the separation is not quite right").
+  // The speed from point k to 6 seconds or so on, or back.
+  bool walking(int k, int step) {
+    var j = k + step;
+    while (j > 0 && j < n - 1 && (p[j].t - p[k].t).abs() < _strideMs) {
+      j += step;
+    }
+    if (j < 0 || j >= n || (p[j].t - p[k].t).abs() > _gapMs) return false;
+    final kmh = d(k, j) / math.max(1, (p[j].t - p[k].t).abs()) * 3600;
+    return kmh >= _walkKmh && kmh <= _carKmh;
+  }
+
+  final at0 = [for (final l in legs) l.a];
+  for (var i = 1; i < legs.length; i++) {
+    final from = legs[i].a;
+    var k = from;
+    if (legs[i - 1].by == By.foot) {
+      while (k < legs[i].b && walking(k, 1) && d(from, k + 1) <= _stepsM) {
+        k++;
+      }
+    } else if (legs[i].by == By.foot) {
+      while (k > at0[i - 1] + 1 && walking(k, -1) && d(from, k - 1) <= _stepsM) {
+        k--;
+      }
+    }
+    at0[i] = k;
+  }
+  return [for (final (i, l) in legs.indexed) Way(p[at0[i]].t, l.by!)];
 }
 
 void _judge(_Leg l, List<TrackPoint> p, List<double?> depth, double Function(int, int) d) {

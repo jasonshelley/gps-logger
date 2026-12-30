@@ -139,9 +139,38 @@ class ReplayTrack {
 
   double _heading = 0;
 
-  /// Which way they face at [t], in radians clockwise from east.
-  double heading(int t) => _heading = headingAt(data.track, t,
-      drifting: _lines.any((l) => l.t.first <= t && t <= l.t.last), last: _heading);
+  /// The replay's speed (trip time per screen time), for how fast they turn.
+  int speed = 60;
+  int? _headingT;
+  int _side = 0; // of the way they drift: 1 to the right, -1 to the left
+  double _sway = 0;
+
+  /// Which way they face at [t], in radians clockwise from east. On a drift
+  /// they lie side on to the way they go, on whichever side is less of a turn,
+  /// and sway a little (Jason, 2026-12-30: "We generally drift side on rather
+  /// than front on, and the boat tends to wiggle around a little bit"). It all
+  /// goes by the trip's time, so it stops when the replay does.
+  double heading(int t) {
+    // the time since the last look, on screen; a jump turns at once
+    final dt = _headingT == null ? -1.0 : (t - _headingT!) / 1000 / speed;
+    final smooth = dt >= 0 && dt < 0.5;
+    _headingT = t;
+    final l = _lines.where((l) => l.t.first <= t && t <= l.t.last).firstOrNull;
+    var h = headingAt(data.track, t, drifting: l != null, last: double.nan, from: l?.t.first, to: l?.t.last);
+    if (l == null) {
+      _side = 0;
+    } else if (!h.isNaN) {
+      if (_side == 0 || !smooth) _side = math.sin(_heading - h) >= 0 ? 1 : -1;
+      h += _side * math.pi / 2;
+    }
+    if (!h.isNaN) {
+      final e = math.atan2(math.sin(h - _heading), math.cos(h - _heading));
+      _heading += e * (smooth ? math.min(1, dt * (l == null ? 4 : 2)) : 1);
+    }
+    _sway += ((l == null ? 0 : 1) - _sway) * (smooth ? math.min(1, dt * 2) : 1);
+    final a = (t - data.track.first.t) / 1000 / speed * 2 * math.pi;
+    return _heading + _sway * (0.1 * math.sin(a / 5) + 0.05 * math.sin(a / 2.9 + 1));
+  }
 
   final List<Drift> _drifts;
   final List<_Points> _lines; // one for each drift

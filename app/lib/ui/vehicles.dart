@@ -92,10 +92,12 @@ void paintVehicle(Canvas canvas, By by, List<Color> anglers) {
 
 /// Which way they were heading at [t], in radians clockwise from east: over a
 /// few minutes on a drift and seconds under way, so GPS wobble doesn't spin
-/// them. [last] where they hardly moved.
-double headingAt(List<TrackPoint> track, int t, {required bool drifting, double last = 0}) {
+/// them, and nothing from before [from] or after [to]. [last] where they hardly
+/// moved.
+double headingAt(List<TrackPoint> track, int t, {required bool drifting, double last = 0, int? from, int? to}) {
   final w = drifting ? 180000 : 20000;
-  final a = positionAt(track, t - w), b = positionAt(track, t + w);
+  final a = positionAt(track, from == null ? t - w : math.max(from, t - w)),
+      b = positionAt(track, to == null ? t + w : math.min(to, t + w));
   if (a == null || b == null || haversineM(a.$1, a.$2, b.$1, b.$2) < 6) return last;
   return math.atan2(a.$1 - b.$1, (b.$2 - a.$2) * math.cos(a.$1 * math.pi / 180));
 }
