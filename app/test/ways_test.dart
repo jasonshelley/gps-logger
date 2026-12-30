@@ -121,6 +121,61 @@ void main() {
     expect(findDrifts(w.points, const [], ways: l), isEmpty);
   });
 
+  // A GPS standing still wanders for minutes at a time: [m] metres is typical, three times that the worst.
+  List<TrackPoint> wandering(List<TrackPoint> p, double m, int seed) {
+    final r = math.Random(seed);
+    double n() => r.nextDouble() + r.nextDouble() + r.nextDouble() - 1.5;
+    var x = 0.0, y = 0.0;
+    return [
+      for (final q in p)
+        () {
+          x = x * .985 + n() * m * .35;
+          y = y * .985 + n() * m * .35;
+          return TrackPoint(time: q.time, lat: q.lat + y / 111320, lon: q.lon + x / _mLon);
+        }()
+    ];
+  }
+
+  test('off the rocks the wander never makes a boat, even where the map has the rocks out in the water', () {
+    for (final out in [0.0, 15.0, 30.0, 45.0]) {
+      for (var seed = 0; seed < 8; seed++) {
+        final w = _Walkthrough(-2000, 0)
+          ..go(-120, 0, 50)
+          ..wait(3)
+          ..go(out, 0, 3.5)
+          ..wait(90)
+          ..go(-120, 0, 3.5)
+          ..wait(3)
+          ..go(-2000, 0, 50);
+        final l = waysOf(wandering(w.points, 6, seed), const [], _shore);
+        expect(kinds(l), [By.car, By.foot, By.car], reason: '$out m out, $seed');
+      }
+    }
+  });
+
+  test('up a narrow river: on foot along the bank, or the boat up the middle', () {
+    // 50 m across, running north
+    double? river(double lat, double lon) {
+      final x = (lon - _lon) * _mLon;
+      return math.min(x, 50 - x).clamp(-shoreFarM, shoreFarM);
+    }
+
+    for (var seed = 0; seed < 8; seed++) {
+      final bank = _Walkthrough(-2, 0)
+        ..go(-2, 400, 3.5)
+        ..wait(15)
+        ..go(-2, 900, 3.5)
+        ..wait(15);
+      expect(kinds(waysOf(wandering(bank.points, 4, seed), const [], river)), [By.foot], reason: '$seed');
+      final boat = _Walkthrough(25, 0)
+        ..go(25, 900, 15)
+        ..wait(15)
+        ..go(25, 1300, 6)
+        ..wait(15);
+      expect(kinds(waysOf(wandering(boat.points, 2, seed), const [], river)), [By.boat], reason: '$seed');
+    }
+  });
+
   test('traffic lights and a bridge are still the car', () {
     final w = _Walkthrough(-1500, 0)
       ..go(-700, 0, 50)

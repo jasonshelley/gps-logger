@@ -16,8 +16,10 @@
 /// - anything else is standing about, and stays with the leg before or after:
 ///   the car first, then the boat. On land before the first launch, or after
 ///   the boat comes out, it's the car, with the boat on its trailer.
-/// The boat has to get 25 m out from the shore: closer in is fishing from the
-/// rocks or a jetty. Where the water isn't known, nothing is said.
+/// The boat has to have been under way at some point, afloat: 100 m in 40
+/// seconds, or 200 m well out from the shore. Standing on the rocks, the GPS
+/// wanders on and off the water but never goes anywhere (Jason, 2026-12-30).
+/// Where the water isn't known, nothing is said.
 library;
 
 import 'dart:math' as math;
@@ -53,13 +55,17 @@ const _gapMs = 5 * 60 * 1000;
 const _carKmh = 9.0, _surelyCarKmh = 75.0;
 const _walkM = 60.0;
 const _afloatM = 5.0, _boatOutM = 25.0;
+const _runM = 100.0, _runMs = 40 * 1000, _paddleM = 200.0;
 const _shortMs = 60 * 1000;
 
 class _Leg {
-  _Leg(this.a, this.b, this.by, {required this.still});
+  _Leg(this.a, this.b, (By?, bool) by, {required this.still})
+      : by = by.$1,
+        proof = by.$2;
   int a, b; // points
   By? by; // null: standing about
   final bool still;
+  final bool proof; // certainly the boat: it went somewhere, afloat
 }
 
 List<Way> waysOf(List<TrackPoint> p, List<int> catchMs, Shore? shore) {
@@ -85,7 +91,7 @@ List<Way> waysOf(List<TrackPoint> p, List<int> catchMs, Shore? shore) {
     while (b + 1 < n && still[b + 1] == still[a] && p[b + 1].t - p[b].t <= _gapMs) {
       b++;
     }
-    legs.add(_Leg(a, b, still[a] ? null : _leg(p, depth, math.max(0, a - 1), math.min(n - 1, b + 1), d), still: still[a]));
+    legs.add(_Leg(a, b, still[a] ? (null, false) : _leg(p, depth, math.max(0, a - 1), math.min(n - 1, b + 1), d), still: still[a]));
     a = b + 1;
   }
 
@@ -128,7 +134,7 @@ List<Way> waysOf(List<TrackPoint> p, List<int> catchMs, Shore? shore) {
     if (l.by == null && mid(l) < -3 && p[l.b].t - p[l.a].t >= _shortMs) l.by = By.car;
   }
 
-  // The boat gets away from the shore at some point before the next change.
+  // The boat goes somewhere at some point before the next change.
   for (var i = 0; i < legs.length; i++) {
     bool afloat(_Leg l) => l.by == null || l.by == By.boat;
     if (!afloat(legs[i])) continue;
@@ -136,7 +142,7 @@ List<Way> waysOf(List<TrackPoint> p, List<int> catchMs, Shore? shore) {
     while (j + 1 < legs.length && afloat(legs[j + 1])) {
       j++;
     }
-    if (![for (var k = legs[i].a; k <= legs[j].b; k++) depth[k] ?? 0].any((v) => v >= _boatOutM)) {
+    if (!legs.sublist(i, j + 1).any((l) => l.proof)) {
       for (var k = i; k <= j; k++) {
         legs[k].by = null;
       }
@@ -162,7 +168,7 @@ List<Way> waysOf(List<TrackPoint> p, List<int> catchMs, Shore? shore) {
   return [for (final l in legs) Way(p[l.a].t, l.by!)];
 }
 
-By? _leg(List<TrackPoint> p, List<double?> depth, int a, int b, double Function(int, int) d) {
+(By?, bool) _leg(List<TrackPoint> p, List<double?> depth, int a, int b, double Function(int, int) d) {
   var all = 0.0, wet = 0.0, known = 0.0, far = 0.0, top = 0.0;
   for (var k = a + 1, i = a; k <= b; k++) {
     final m = d(k - 1, k);
@@ -178,14 +184,26 @@ By? _leg(List<TrackPoint> p, List<double?> depth, int a, int b, double Function(
     }
     if (p[k].t - p[i].t >= 10000 && p[k].t - p[i].t < _gapMs) top = math.max(top, d(i, k) / (p[k].t - p[i].t) * 3600);
   }
-  if (all == 0) return null;
-  if (top > _surelyCarKmh) return By.car;
-  if (known == 0) return null;
+  if (all == 0) return (null, false);
+  if (top > _surelyCarKmh) return (By.car, false);
+  if (known == 0) return (null, false);
   final from = depth[a] ?? 0, to = depth[b] ?? 0;
-  if (wet * 2 > known) return far >= _stillM ? By.boat : null;
-  if (top > _carKmh) return By.car;
-  if (from > _afloatM || to > _afloatM) return By.boat;
-  return far >= _walkM ? By.foot : null;
+  if (wet * 2 > known) {
+    final deep = ([for (var k = a; k <= b; k++) depth[k] ?? 0]..sort())[(b - a) ~/ 2];
+    // under way: 100 m in 40 seconds, which no wobble does
+    var ran = false;
+    for (var k = a, i = a; k <= b && !ran; k++) {
+      while (p[k].t - p[i].t > _runMs) {
+        i++;
+      }
+      ran = d(i, k) >= _runM;
+    }
+    final proof = ran || (far >= _paddleM && deep >= _boatOutM);
+    return (far >= _stillM ? By.boat : null, proof);
+  }
+  if (top > _carKmh) return (By.car, false);
+  if (from > _afloatM || to > _afloatM) return (By.boat, false);
+  return (far >= _walkM ? By.foot : null, false);
 }
 
 /// Standing about goes with the leg on one side: the car's first (it's parked,
