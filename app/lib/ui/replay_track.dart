@@ -17,8 +17,24 @@ const double kDotPx = 3.5;
 const double kDotEdge = 0.75;
 const double kDotGap = 10;
 
-/// The square the boat, the car and the walkers are drawn in.
-const double kVehiclePx = 44;
+/// The square the boat, the car and the walkers are drawn in, close up.
+const double kVehiclePx = 36;
+
+/// Everything marked on the map is smaller the wider the view (Jason,
+/// 2026-12-30: "as the icons don't scale with zoom, they are much too big"),
+/// down to this much of its size close up. A catch stays big enough to tap.
+const double kLeastMark = 0.55, kLeastCatch = 0.7;
+const double _markAt1 = 0.7; // at one px to the metre
+
+/// How big the marks are at [pxPerM].
+double markSize(double pxPerM, [double least = kLeastMark]) => (_markAt1 * math.sqrt(pxPerM)).clamp(least, 1.0);
+
+/// The same for a layer of the map: [px] close up, by its zoom.
+List<Object> markPx(double px, double lat, [double least = kLeastMark]) {
+  double zoom(double f) =>
+      math.log(math.pow(f / _markAt1, 2) * 40075016 * math.cos(lat * math.pi / 180) / 512) / math.ln2;
+  return ['interpolate', ['exponential', math.sqrt2], ['zoom'], zoom(least), px * least, zoom(1), px];
+}
 
 /// The zoom from which every dot shows. Each zoom out from there drops half.
 const int kDotZoom = 17;
@@ -236,21 +252,23 @@ class ReplayTrackPainter extends CustomPainter {
     dots.forEach((c, l) => canvas.drawPoints(ui.PointMode.points, l, stroke(_speedColors[c], kDotPx)));
 
     // the ends, the catches so far and the boat
+    final pxPerM = k / (40075016 * math.cos(cam.lat * math.pi / 180));
+    final z = markSize(pxPerM), zc = markSize(pxPerM, kLeastCatch);
     void disc(Offset o, double r, Color c) => canvas.drawCircle(o, r, Paint()..color = c);
     final pts = track.data.track;
     if (pts.isNotEmpty) {
       for (final (p, c) in [(pts.first, const Color(0xFF16A34A)), (pts.last, const Color(0xFFDC2626))]) {
         final o = Offset(sx(mercatorX(p.lon)), sy(mercatorY(p.lat)));
-        disc(o, 8.5, Colors.white);
-        disc(o, 6, c);
+        disc(o, 8.5 * z, Colors.white);
+        disc(o, 6 * z, c);
       }
     }
     for (final c in track.data.catches) {
       if (!c.event.hasPosition || (c.event.t ?? 0) > now) continue;
       final o = Offset(sx(mercatorX(c.event.lon!)), sy(mercatorY(c.event.lat!)));
-      disc(o, 12, kTrackOutline.withValues(alpha: 0.8));
-      disc(o, 11, Colors.white);
-      disc(o, 8.5, anglerColor(c.angler));
+      disc(o, 12 * zc, kTrackOutline.withValues(alpha: 0.8));
+      disc(o, 11 * zc, Colors.white);
+      disc(o, 8.5 * zc, anglerColor(c.angler));
     }
     final boat = positionAt(pts, now);
     if (boat != null) {
@@ -259,7 +277,7 @@ class ReplayTrackPainter extends CustomPainter {
         ..save()
         ..translate(o.dx, o.dy)
         ..rotate(track.heading(now))
-        ..scale(kVehiclePx / 64);
+        ..scale(kVehiclePx * z / 64);
       paintVehicle(canvas, wayAt(ways, now), track.crew);
       canvas.restore();
     }

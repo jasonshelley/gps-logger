@@ -268,6 +268,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
       for (final (kmh, c) in speedRamp) ...[kmh, colorHex(c)],
     ];
 
+    final lat = widget.data.track.isEmpty ? 0.0 : widget.data.track.first.lat;
     // The whole route, faded, shown under the revealed part during a replay.
     await m.addLineLayer(
         'route',
@@ -307,35 +308,36 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         'ends',
         'ends',
         CircleLayerProperties(
-          circleRadius: 6.0,
+          circleRadius: markPx(6, lat),
           circleColor: ['match', ['get', 'kind'], 'start', '#16a34a', '#dc2626'],
           circleStrokeColor: '#ffffff',
-          circleStrokeWidth: 2.5,
+          circleStrokeWidth: markPx(2.5, lat),
         ),
         enableInteraction: false);
     await m.addCircleLayer(
         'catches',
         'catch-halo',
-        CircleLayerProperties(circleRadius: 12.0, circleColor: _outline, circleOpacity: 0.8),
+        CircleLayerProperties(circleRadius: markPx(12, lat, kLeastCatch), circleColor: _outline, circleOpacity: 0.8),
         filter: _always,
         enableInteraction: false);
     await m.addCircleLayer(
         'catches',
         'catch-pin',
         CircleLayerProperties(
-          circleRadius: 8.5,
+          circleRadius: markPx(8.5, lat, kLeastCatch),
           circleColor: ['get', 'color'],
           circleStrokeColor: '#ffffff',
-          circleStrokeWidth: 2.5,
+          circleStrokeWidth: markPx(2.5, lat, kLeastCatch),
         ),
         filter: _always);
     unawaited(_addVehicles(m, ratio)); // the layer shows them once they're in
     await m.addSymbolLayer(
         'boat',
         'boat',
-        const SymbolLayerProperties(
-          iconImage: ['concat', 'by-', ['get', 'by']],
-          iconRotate: ['get', 'heading'],
+        SymbolLayerProperties(
+          iconSize: markPx(1, lat),
+          iconImage: const ['concat', 'by-', ['get', 'by']],
+          iconRotate: const ['get', 'heading'],
           iconRotationAlignment: 'map',
           iconAllowOverlap: true,
           iconIgnorePlacement: true,

@@ -632,7 +632,10 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  const pins=[];let pv=null;const pin=(x,y,e)=>{const d=document.createElement('div');d.append(e);$('spots').append(d);pins.push([d,x,y]);pv=null};
  const drawing=h=>{const d=document.createElement('div');d.innerHTML=`<svg class="pop" viewBox="-40 -70 80 110">${h}</svg>`;return d.firstChild};
  const place=()=>{if(pv===view)return;pv=view;pins.forEach(([d,x,y])=>{css(d,'transform',pinAt(x,y)(view))})};
- const pinAt=(x,y)=>v=>`translate(${(x*v.k+v.x).toFixed(1)}px,${(y*v.k+v.y).toFixed(1)}px)`;
+ const spotAt=(x,y)=>v=>`translate(${(x*v.k+v.x).toFixed(1)}px,${(y*v.k+v.y).toFixed(1)}px)`;
+ // Everything marked on the map is smaller the wider the view (Jason, 2026-12-30: "as the icons don't scale with zoom, they
+ // are much too big"), down to what can still be found from the couch: a boat 63 px long at the most, and 34 at the least.
+ const sizeAt=v=>Math.max(.55,Math.min(1,.6*Math.sqrt(v.k/UNIT_M))),scaled=(v,z=1)=>` scale(${(sizeAt(v)*z).toFixed(3)})`,pinAt=(x,y)=>v=>spotAt(x,y)(v)+scaled(v),RIDE=.8;
  const H=hotspots(s.C,P);H.forEach(q=>{q.e=document.createElement('div');q.e.className='hs';q.e.append(glow(EMBER),q.b=glow(BLAZE));q.b.style.opacity=0;pin(q.x,q.y,q.e)});
  // a place cools while nothing bites, and heats up with each fish
  const glows=()=>H.forEach(q=>{if(q.now)css(q.b,'opacity',(Math.round(heatOf(q,now)*20)/20).toString())});
@@ -660,17 +663,17 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;$(
  const draw=dt=>{const b=along(P,now);
   face(b,dt);ride((P[b.i]||{}).by||0);
   const L=light(ms(now),P[b.i]);if(L&&L.dark!==dark){dark=L.dark;fresh=true}
-  const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=`rotate(${hd.toFixed(3)}rad)`;if(P.length)trail(b,X,Y);place();glows();css($('boat'),'transform',pinAt(b.x,b.y)(view)+' '+turn);
-  const far1=L&&(L.shade[0]||L.shade[1]);$('shade').classList.toggle('on',!!far1&&P.length>0);if(far1)css($('shade'),'transform',shadeAt(b,L)(view)+' '+turn);
+  const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=`rotate(${hd.toFixed(3)}rad)`;if(P.length)trail(b,X,Y);place();glows();css($('boat'),'transform',spotAt(b.x,b.y)(view)+' '+turn+scaled(view,RIDE));
+  const far1=L&&(L.shade[0]||L.shade[1]);$('shade').classList.toggle('on',!!far1&&P.length>0);if(far1)css($('shade'),'transform',shadeAt(b,L)(view)+' '+turn+scaled(view,RIDE));
   const c=at(now);if($('clk').textContent!==c)$('clk').textContent=c;
   const x=q.X(now);[0,1].forEach(k=>{const l=got[k],x0=q.X(l.length?l[l.length-1]:s.t0);css($('e'+k),'transform',`translate(${x0}px,${q.Y(l.length)+(k?4:-4)}px) scaleX(${Math.max(0,(x-x0)/1728).toFixed(5)})`)});css($('ph'),'transform',`translateX(${(x-1.5).toFixed(1)}px)`);
   const near=Math.abs(q.Y(sc[0])-q.Y(sc[1]))<70,mid=(q.Y(sc[0])+q.Y(sc[1]))/2,up=sc[1]>sc[0]?1:0;[0,1].forEach(k=>{const y=Math.min(RH-40,near?Math.max(76,Math.min(RH-76,mid))+(k===up?-36:36):q.Y(sc[k]));css($('b'+k),'transform',`translate(${(x+52).toFixed(1)}px,${y}px)`)})};
- const shadeAt=(b,L)=>v=>`translate(${(b.x*v.k+v.x+L.shade[0]).toFixed(1)}px,${(b.y*v.k+v.y+L.shade[1]).toFixed(1)}px)`;
+ const shadeAt=(b,L)=>v=>`translate(${(b.x*v.k+v.x+L.shade[0]*sizeAt(v)).toFixed(1)}px,${(b.y*v.k+v.y+L.shade[1]*sizeAt(v)).toFixed(1)}px)`;
  // The camera goes to b while the boat, the clock and the score stand still (Jason, 2026-12-28: "The action needs to
  // stop while zooming"). then: what follows.
  let zooming=false;const zoomTo=(b,then)=>{if(!P.length){if(then)then();return}zooming=true;const at=along(P,now);face(at,0);if(fresh&&view&&now>s.t0)whole1(0,view,at.i),fresh=false;const turn=`rotate(${hd.toFixed(3)}rad)`,k0=view?view.k:1,both=!!trails[0].v&&!fresh;
-  if(both)join(at.i);aim(b,AREA.low,{ms:ZOOM_MS,also:()=>{whole1(1,cam,at.i);show1(trails[1],.01);const by=c=>{const v0=c.v;return v=>slide(v0,v)+pane.up},there=pinAt(at.x,at.y),i=[$('boat'),v=>there(v)+' '+turn];
-   return[i,[$('tail'),v=>there(v)+` scale(${v.k/k0})`,f=>1-ramp(f,.35,.65)],...(lit&&$('shade').classList.contains('on')?[[$('shade'),v=>shadeAt(at,lit)(v)+' '+turn]]:[]),...(both?[[trails[0],by(trails[0]),f=>1-ramp(f,.35,.65)]]:[]),[trails[1],by(trails[1]),f=>both?ramp(f,.35,.65):Math.max(.01,ramp(f,0,.3))],...pins.map(([d,x,y])=>[d,pinAt(x,y)])]},
+  if(both)join(at.i);aim(b,AREA.low,{ms:ZOOM_MS,also:()=>{whole1(1,cam,at.i);show1(trails[1],.01);const by=c=>{const v0=c.v;return v=>slide(v0,v)+pane.up},there=spotAt(at.x,at.y),i=[$('boat'),v=>there(v)+' '+turn+scaled(v,RIDE)];
+   return[i,[$('tail'),v=>there(v)+` scale(${v.k/k0})`,f=>1-ramp(f,.35,.65)],...(lit&&$('shade').classList.contains('on')?[[$('shade'),v=>shadeAt(at,lit)(v)+' '+turn+scaled(v,RIDE)]]:[]),...(both?[[trails[0],by(trails[0]),f=>1-ramp(f,.35,.65)]]:[]),[trails[1],by(trails[1]),f=>both?ramp(f,.35,.65):Math.max(.01,ramp(f,0,.3))],...pins.map(([d,x,y])=>[d,pinAt(x,y)])]},
    done:()=>{zooming=false;if(runRace.me!==me)return;if(!over)ahead(V[vi+1]?V[vi+1].b:box({list:s.list||[s]}),AREA.low);if(trails[1].v&&trails[1].v.k===view.k){trails.reverse();drawn.reverse();fresh=false}pv=null;last=0;draw(0);if(then)then()}})};
  runRace.redraw=()=>{fresh=true;pv=null;draw(0)};runRace.prog=()=>(now-s.t0)/(s.t1-s.t0);
  const next=()=>{stop=queue.shift()||null;if(stop&&stop.on()===false)next()};// a photo that won't load is passed over

@@ -5,6 +5,7 @@ import 'package:catch_log/core/geo.dart';
 import 'package:catch_log/core/log_csv.dart';
 import 'package:catch_log/core/replay_camera.dart';
 import 'package:catch_log/core/ways.dart';
+import 'package:catch_log/ui/replay_track.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _lat = -34.0, _lon = 151.0;
@@ -95,5 +96,18 @@ void main() {
     }
     // and with nowhere known to have been walked, it's too short to stop for
     expect(replayViews(k.points, const [], 300).length, 1);
+  });
+
+  test('marks are smaller the wider the view, the same drawn over the map and on it', () {
+    expect(markSize(2.2), 1);
+    expect(markSize(1), closeTo(.7, .001));
+    expect(markSize(.1), kLeastMark);
+    // the map's own layers go by zoom
+    final l = markPx(10, _lat), z0 = l[3] as double, z1 = l[5] as double;
+    double pxPerM(double z) => 512 * math.pow(2, z) / (40075016 * math.cos(_lat * math.pi / 180));
+    expect(markSize(pxPerM(z0)) * 10, closeTo(l[4] as double, .001));
+    expect(markSize(pxPerM(z1)) * 10, closeTo(l[6] as double, .001));
+    final mid = (z0 + z1) / 2, f = (math.pow(math.sqrt2, mid - z0) - 1) / (math.pow(math.sqrt2, z1 - z0) - 1);
+    expect(markSize(pxPerM(mid)) * 10, closeTo((l[4] as double) + ((l[6] as double) - (l[4] as double)) * f, .001));
   });
 }
