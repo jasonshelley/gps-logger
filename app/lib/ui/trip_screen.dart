@@ -26,6 +26,7 @@ import 'score_card.dart';
 import 'trip_scoreboard.dart';
 import 'theme.dart';
 import 'photos_ahead.dart';
+import 'replay_track.dart';
 import 'trip_extras.dart';
 import 'trip_map.dart';
 import 'tv_review_screen.dart';
@@ -769,6 +770,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
           StatGrid(children: tiles),
           const SizedBox(height: 12),
           const _SpeedLegend(),
+          const SizedBox(height: 8),
+          Align(alignment: Alignment.centerLeft, child: _DriftLegend(tripAnglers(d.trip.stats.catchesByAngler).take(2).toList())),
         ],
       ),
     );
@@ -1008,6 +1011,28 @@ class MomentBanner extends StatelessWidget {
   }
 }
 
+class _DriftLegend extends StatelessWidget {
+  const _DriftLegend(this.anglers);
+  final List<String> anglers;
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
+    return Wrap(
+      spacing: 12,
+      runSpacing: 4,
+      children: [
+        Text('Drifts, by who caught more', style: style),
+        for (final (c, name) in [for (final a in anglers) (driftColor(a), a), (kDriftTie, 'Tie'), (kDriftNone, 'No fish')])
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 16, height: 6, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(3))),
+            const SizedBox(width: 6),
+            Text(name, style: style),
+          ]),
+      ],
+    );
+  }
+}
+
 class _SpeedLegend extends StatelessWidget {
   const _SpeedLegend();
   @override
@@ -1016,7 +1041,7 @@ class _SpeedLegend extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Row(
       children: [
-        Text('Slow', style: t.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+        Text('Motoring: slow', style: t.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
         const SizedBox(width: 8),
         Expanded(
           child: Container(

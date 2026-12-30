@@ -65,6 +65,16 @@ Color _speedColor(double kmh) {
 
 int _bucket(double? kmh) => ((kmh ?? 0) / _speedStep).round().clamp(0, _speedColors.length - 1);
 
+/// A drift with no fish on it, and one where they're level (Jason, 2026-12-30:
+/// "grey for no catches, and orange for a tie").
+const kDriftNone = Color(0xFFA9B2B8), kDriftTie = Color(0xFFFF9800);
+
+/// An angler's colour for a drift, light enough to show on a satellite picture.
+Color driftColor(String angler) {
+  final c = anglerColor(angler);
+  return c.computeLuminance() < 0.2 ? Color.lerp(c, Colors.white, 0.35)! : c;
+}
+
 /// Points on the map in time order: where, when, and which speed colour.
 class _Points {
   _Points(this.x, this.y, this.t, this.c);
@@ -77,13 +87,14 @@ class _Points {
 /// A trip's track, ready to be drawn over the map by [ReplayTrackPainter].
 class ReplayTrack {
   ReplayTrack(this.data, List<Drift> drifts, List<TrackDot> dots)
-      : _lines = [
+      : _drifts = drifts,
+        _lines = [
           for (final d in drifts)
             _Points(
               Float64List.fromList([for (var i = d.i0; i <= d.i1; i++) mercatorX(data.track[i].lon)]),
               Float64List.fromList([for (var i = d.i0; i <= d.i1; i++) mercatorY(data.track[i].lat)]),
               Int64List.fromList([for (var i = d.i0; i <= d.i1; i++) data.track[i].t]),
-              Uint8List.fromList([for (var i = d.i0; i <= d.i1; i++) _bucket(data.track[i].speedKmh)]),
+              Uint8List(d.i1 - d.i0 + 1),
             )
         ],
         _dots = _Points(
@@ -95,6 +106,33 @@ class ReplayTrack {
         _levels = Uint8List.fromList([for (final d in dots) d.level]);
 
   final TripData data;
+  late final _fish = [
+    for (final c in data.catches)
+      if (c.event.t != null) (t: c.event.t!, drift: driftAt(_drifts, c.event.t!), angler: c.angler)
+  ];
+
+  List<Color>? _tints;
+  int _tintsAt = -1;
+
+  /// The colour of each drift: whoever is ahead on it by [now] (null for the
+  /// whole trip), grey for no fish yet, orange when level.
+  List<Color> driftColors([int? now]) {
+    final seen = now == null ? _fish.length : _fish.where((f) => f.t <= now).length;
+    if (_tints != null && _tintsAt == seen) return _tints!;
+    final n = [for (final _ in _drifts) <String, int>{}];
+    for (final f in _fish) {
+      if (f.drift >= 0 && (now == null || f.t <= now)) n[f.drift].update(f.angler, (v) => v + 1, ifAbsent: () => 1);
+    }
+    _tintsAt = seen;
+    return _tints = [
+      for (final m in n)
+        () {
+          if (m.isEmpty) return kDriftNone;
+          final most = m.values.reduce(math.max), who = [for (final e in m.entries) if (e.value == most) e.key];
+          return who.length > 1 ? kDriftTie : driftColor(who.single);
+        }()
+    ];
+  }
 
   /// The first two anglers' colours, for the boat's dots and the walkers.
   late final crew = [for (final n in tripAnglers(data.trip.stats.catchesByAngler).take(2)) anglerColor(n)];
@@ -105,7 +143,8 @@ class ReplayTrack {
   double heading(int t) => _heading = headingAt(data.track, t,
       drifting: _lines.any((l) => l.t.first <= t && t <= l.t.last), last: _heading);
 
-  final List<_Points> _lines;
+  final List<Drift> _drifts;
+  final List<_Points> _lines; // one for each drift
   final _Points _dots;
   final Uint8List _levels;
 
@@ -179,9 +218,11 @@ class ReplayTrackPainter extends CustomPainter {
 
     // the drifts, as lines
     final ahead = ui.Path(), edge = ui.Path();
-    final colours = <int, ui.Path>{};
-    for (final l in track._linesAt(k)) {
-      int? pen; // the colour of the stretch being drawn; -1 is still to come
+    final colours = <Color, ui.Path>{};
+    final tints = track.driftColors(now);
+    for (final (n, l) in track._linesAt(k).indexed) {
+      final p = colours.putIfAbsent(tints[n], ui.Path.new);
+      int? pen; // 1 is what's been drawn, -1 what's still to come
       for (var i = 1; i < l.length; i++) {
         final ax = sx(l.x[i - 1]), ay = sy(l.y[i - 1]);
         var bx = sx(l.x[i]), by = sy(l.y[i]);
@@ -205,12 +246,13 @@ class ReplayTrackPainter extends CustomPainter {
             ..moveTo(bx, by)
             ..lineTo(ex, ey);
         }
-        final c = l.c[i], p = colours.putIfAbsent(c, ui.Path.new);
-        if (pen == null || pen == -1) edge.moveTo(ax, ay);
-        if (pen != c) p.moveTo(ax, ay);
+        if (pen != 1) {
+          edge.moveTo(ax, ay);
+          p.moveTo(ax, ay);
+        }
         edge.lineTo(bx, by);
         p.lineTo(bx, by);
-        pen = l.t[i] > now ? -1 : c;
+        pen = l.t[i] > now ? -1 : 1;
       }
     }
 
@@ -247,7 +289,7 @@ class ReplayTrackPainter extends CustomPainter {
     canvas.drawPoints(ui.PointMode.points, faintDots,
         stroke(kTrackAhead.withValues(alpha: kTrackAheadOpacity * (lowest - dotLevel)), kDotPx));
     canvas.drawPath(edge, stroke(kTrackOutline.withValues(alpha: 0.85), 7.5));
-    colours.forEach((c, p) => canvas.drawPath(p, stroke(_speedColors[c], 4.5)));
+    colours.forEach((c, p) => canvas.drawPath(p, stroke(c, 4.5)));
     canvas.drawPoints(ui.PointMode.points, edgeDots, stroke(kTrackOutline, kDotPx + 2 * kDotEdge));
     dots.forEach((c, l) => canvas.drawPoints(ui.PointMode.points, l, stroke(_speedColors[c], kDotPx)));
 

@@ -4,7 +4,9 @@ import 'package:catch_log/core/drifts.dart';
 import 'package:catch_log/core/geo.dart';
 import 'package:catch_log/core/log_csv.dart';
 import 'package:catch_log/core/replay_camera.dart';
+import 'package:catch_log/core/trips.dart';
 import 'package:catch_log/core/ways.dart';
+import 'package:catch_log/data/repository.dart';
 import 'package:catch_log/ui/replay_track.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -109,5 +111,25 @@ void main() {
     expect(markSize(pxPerM(z1)) * 10, closeTo(l[6] as double, .001));
     final mid = (z0 + z1) / 2, f = (math.pow(math.sqrt2, mid - z0) - 1) / (math.pow(math.sqrt2, z1 - z0) - 1);
     expect(markSize(pxPerM(mid)) * 10, closeTo((l[4] as double) + ((l[6] as double) - (l[4] as double)) * f, .001));
+  });
+
+  test('a drift is the colour of whoever is ahead on it, grey with no fish, orange for a tie', () {
+    final k = _Track()..go(3000, 0, 1.5);
+    final p = k.points, n = p.length ~/ 3;
+    final ds = [for (var i = 0; i < 3; i++) Drift(i * n, i * n + n - 60, p[i * n].t, p[i * n + n - 60].t)];
+    int at(int d, int minutes) => ds[d].startMs + minutes * 60000;
+    CatchEvent c(String who, int t) =>
+        CatchEvent(angler: who, time: DateTime.fromMillisecondsSinceEpoch(t, isUtc: true), lat: _lat, lon: _lon);
+    final fish = [c('Matt', at(0, 2)), c('Jase', at(0, 5)), c('Jase', at(0, 9)), c('Matt', at(1, 3)), c('Jase', ds[1].endMs + 30000)];
+    final t = ReplayTrack(
+        TripData(Trip(1, computeTripStats(p, fish)), p, [for (final (i, e) in fish.indexed) StoredCatch(i + 1, e)]), ds, const []);
+    final jase = driftColor('Jase'), matt = driftColor('Matt');
+    expect(t.driftColors(at(0, 1)), [kDriftNone, kDriftNone, kDriftNone]);
+    expect(t.driftColors(at(0, 3)), [matt, kDriftNone, kDriftNone]);
+    expect(t.driftColors(at(0, 6)), [kDriftTie, kDriftNone, kDriftNone]);
+    expect(t.driftColors(at(1, 4)), [jase, matt, kDriftNone]);
+    // a press just after the drift still counts for it
+    expect(t.driftColors(), [jase, kDriftTie, kDriftNone]);
+    expect(t.driftColors(at(0, 6)), [kDriftTie, kDriftNone, kDriftNone], reason: 'moved back by hand');
   });
 }
