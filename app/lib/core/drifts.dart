@@ -250,3 +250,18 @@ List<TrackDot> trackDots(List<TrackPoint> pts, List<bool> inDrift, double stepM,
   }
   return out;
 }
+
+/// Which of [ds] a fish caught at [t] counts for: the drift it was caught on,
+/// or just before or after it, since a press is often late. -1 for none. The
+/// same as the replay page and the TV review.
+int driftAt(List<Drift> ds, int t) {
+  var best = -1, gap = 60 * 1000;
+  for (final (i, d) in ds.indexed) {
+    final g = t < d.startMs ? d.startMs - t : (t > d.endMs ? t - d.endMs : 0);
+    if (g < gap || (g == gap && best < 0)) {
+      gap = g;
+      best = i;
+    }
+  }
+  return best;
+}

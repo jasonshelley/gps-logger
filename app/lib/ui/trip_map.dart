@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:math' show Point;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
@@ -61,7 +62,8 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
 
   // The track (Jason, 2026-12-28): a line for each drift, dots for everything
   // else (motoring, the ramp). Same drift rule and look as the replay page and
-  // the TV review. Speed colours stay on both.
+  // the TV review. The dots are coloured by speed, and a drift by who caught
+  // more on it.
   late final List<Drift> _drifts = findDrifts(
       widget.data.track, [for (final c in widget.data.catches) if (c.event.t != null) c.event.t!],
       ways: widget.ways);
@@ -75,6 +77,21 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     return l;
   }();
   static const _drift = ['==', ['get', 'drift'], true];
+  int _driftOf(int t) => _drifts.indexWhere((d) => t > d.startMs && t <= d.endMs);
+
+  LineLayerProperties _driftLine(List<Color> colours) => LineLayerProperties(
+      lineColor: colours.isEmpty
+          ? colorHex(kDriftNone)
+          : [
+              'match',
+              ['get', 'd'],
+              for (final (i, c) in colours.indexed) ...[i, colorHex(c)],
+              colorHex(kDriftNone),
+            ],
+      lineWidth: 4.5,
+      lineJoin: 'round',
+      lineCap: 'round');
+  List<Color>? _driftShown;
 
   // Dots off the drifts, each with its level: how many times its number along
   // the stretch halves evenly. Zooming out drops the lower levels, so the gap
@@ -135,7 +152,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         final avg = speeds.reduce((a, b) => a + b) / speeds.length;
         features.add({
           'type': 'Feature',
-          'properties': {'speed': avg, 't': run.last.t, 'drift': inDrift(run.last)},
+          'properties': {'speed': avg, 't': run.last.t, 'drift': inDrift(run.last), 'd': _driftOf(run.last.t)},
           'geometry': {
             'type': 'LineString',
             'coordinates': [for (final p in run) [p.lon, p.lat]],
@@ -286,7 +303,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     await m.addLineLayer(
         'route',
         'route-line',
-        LineLayerProperties(lineColor: speedColor, lineWidth: 4.5, lineJoin: 'round', lineCap: 'round'),
+        _driftLine(_driftShown = _track.driftColors()),
         filter: _drift,
         enableInteraction: false);
     await m.addGeoJsonSource('dots', _dotsGeoJson());
@@ -747,6 +764,11 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         final starting = _have == _whole;
         _settle = false;
         _have = t;
+        final colours = _track.driftColors(t == _whole ? null : t);
+        if (!listEquals(colours, _driftShown)) {
+          await m.setLayerProperties('route-line', _driftLine(colours));
+          _driftShown = colours;
+        }
         if (t == _whole) {
           await m.setLayerFilter('route-line', _drift);
           await m.setLayerFilter('route-casing', _drift);
