@@ -426,7 +426,7 @@ function boot(R){
  // middle and nothing past R. The sum at each place picks the colour from a fixed scale: green for one fish, by even
  // steps of hue to red for HOT.top or more. R is a size on the water, but never too small to see. The TV review and the
  // app have the same numbers. Worked out on a small picture (HOT.q px to a dot), as it's all soft, and only when the view or the fish change.
- const HOT={m:100,px:40,top:5,hue:120,q:3,grow:.7},HOT_AT=Array.from({length:HOT.top*32+1},(_,i)=>{const n=i/32,h=HOT.hue*(1-Math.max(0,Math.min(1,(n-1)/(HOT.top-1)))),c=k=>{const a=(k+h/30)%12;return Math.round(255*(.5-.45*Math.max(-1,Math.min(a-3,9-a,1))))};return[c(0),c(8),c(4)]});
+ const HOT={m:75,px:30,alpha:140,top:5,hue:120,q:3,grow:.7},HOT_AT=Array.from({length:HOT.top*32+1},(_,i)=>{const n=i/32,h=HOT.hue*(1-Math.max(0,Math.min(1,(n-1)/(HOT.top-1)))),c=k=>{const a=(k+h/30)%12;return Math.round(255*(.5-.45*Math.max(-1,Math.min(a-3,9-a,1))))};return[c(0),c(8),c(4)]});
  function hotspots(g,v,W,H){const F=[],t=performance.now();C.forEach(c=>{if(c.t>now){c.lit=0;return}if(!c.lit)c.lit=now-c.t>SPEED?-1e9:t;// a fresh fish soaks in
    const p=at(c.t,v.XY);F.push([p.x,p.y,Math.min(1,(t-c.lit)/1000/HOT.grow)])});if(!F.length)return;
   const w=Math.ceil(W/HOT.q),h=Math.ceil(H/HOT.q),key=[w,h,v.ppu,...F.flat()].join();
@@ -434,7 +434,7 @@ function boot(R){
    const o=e.getContext('2d'),I=o.createImageData(w,h),D=I.data,S=v.sum,R=Math.max(HOT.m*(v.ppu||0)/mPerU,HOT.px)/HOT.q,low=Math.exp(-4.5);
    for(const[X0,Y0,n]of F){const X=X0/HOT.q-.5,Y=Y0/HOT.q-.5,x1=Math.min(w-1,Math.floor(X+R)),y1=Math.min(h-1,Math.floor(Y+R));
     for(let y=Math.max(0,Math.ceil(Y-R));y<=y1;y++)for(let x=Math.max(0,Math.ceil(X-R));x<=x1;x++){const d=((x-X)*(x-X)+(y-Y)*(y-Y))/R/R;if(d<1)S[y*w+x]+=n*(Math.exp(-4.5*d)-low)/(1-low)}}
-   for(let i=0;i<S.length;i++)if(S[i]>0){const k=HOT_AT[Math.min(HOT_AT.length-1,Math.round(S[i]*32))];D[i*4]=k[0];D[i*4+1]=k[1];D[i*4+2]=k[2];D[i*4+3]=204*Math.min(1,S[i])}
+   for(let i=0;i<S.length;i++)if(S[i]>0){const k=HOT_AT[Math.min(HOT_AT.length-1,Math.round(S[i]*32))];D[i*4]=k[0];D[i*4+1]=k[1];D[i*4+2]=k[2];D[i*4+3]=HOT.alpha*Math.min(1,S[i])}
    o.putImageData(I,0,0)}
   g.drawImage(v.hot,0,0,w*HOT.q,h*HOT.q)}
  // the map, route, hotspots, ripples and boat of one view, in that view's pixels
