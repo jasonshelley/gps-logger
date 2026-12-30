@@ -421,6 +421,18 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   }
 
   /// The score review for the big screen: this session, its day, trip and year.
+  /// Every trip's catches while the all-time heat map is on, or null.
+  List<StoredCatch>? _allTime;
+
+  Future<void> _toggleAllTime() async {
+    if (_allTime != null) {
+      setState(() => _allTime = null);
+      return;
+    }
+    final all = await AppScope.of(context).repo.placedCatches();
+    if (mounted) setState(() => _allTime = all);
+  }
+
   void _tvReview() => Navigator.of(context).push(TvReviewScreen.route(widget.tripId));
 
   void _focusCatch(StoredCatch c) {
@@ -476,7 +488,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
         body: Stack(
           children: [
             Positioned.fill(
-              child: TripMap(key: _mapKey, data: d, bottomPadding: h * _sheetInitial, onCatchTap: _focusCatch, ways: _ways),
+              child: TripMap(key: _mapKey, data: d, bottomPadding: h * _sheetInitial, onCatchTap: _focusCatch, ways: _ways, allTime: _allTime),
             ),
             Positioned(
               top: top + 8,
@@ -605,6 +617,11 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                 (icon: Icons.tv_rounded, label: 'TV review', onTap: _tvReview),
                 (icon: Icons.send_rounded, label: 'Send replay', onTap: _sendReplay),
                 (icon: Icons.movie_creation_outlined, label: 'Make video', onTap: _makeVideo),
+                (
+                  icon: _allTime == null ? Icons.local_fire_department_outlined : Icons.local_fire_department_rounded,
+                  label: _allTime == null ? 'Show all-time heat map' : 'Hide all-time heat map',
+                  onTap: _toggleAllTime,
+                ),
                 // a playing replay has the camera
                 (
                   icon: Icons.center_focus_strong_rounded,

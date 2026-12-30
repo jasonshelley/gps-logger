@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../core/drifts.dart';
+import '../core/log_csv.dart';
 import '../core/replay_camera.dart';
 import '../core/trips.dart';
 import '../core/ways.dart';
@@ -186,16 +187,29 @@ typedef TrackLook = ({ReplayCamera camera, double dotLevel, double opacity});
 /// The lowest level of dot that shows with the map at rest at [zoom].
 double dotLevelAt(double zoom) => math.max(0, kDotZoom - zoom.floor()).toDouble();
 
+/// Fish for the hotspots, by where they are in the world and when they show,
+/// and where on the scale red starts.
+class Heat {
+  Heat(List<(CatchEvent, int)> fish, this.top)
+      : x = Float64List.fromList([for (final (c, _) in fish) mercatorX(c.lon!)]),
+        y = Float64List.fromList([for (final (c, _) in fish) mercatorY(c.lat!)]),
+        t = Int64List.fromList([for (final (_, t) in fish) t]);
+  final Float64List x, y;
+  final Int64List t;
+  final int top;
+}
+
 /// Draws the track, the catches and the boat of a replay at a moment.
 ///
 /// The map under it only shows the land and water, so nothing on the map
 /// changes while the boat moves, and the dots and lines keep their size while a
 /// picture of the map grows under them.
 class ReplayTrackPainter extends CustomPainter {
-  ReplayTrackPainter({required this.track, this.ways = const [], required this.time, required this.looks, required Listenable repaint})
+  ReplayTrackPainter({required this.track, required this.heat, this.ways = const [], required this.time, required this.looks, required Listenable repaint})
       : super(repaint: repaint);
 
   final ReplayTrack track;
+  final Heat heat;
   final List<Way> ways;
   final ValueGetter<int> time;
   final ValueGetter<List<TrackLook>> looks;
@@ -226,15 +240,16 @@ class ReplayTrackPainter extends CustomPainter {
         canvas,
         size,
         [
-          for (final c in track.data.catches)
-            if (c.event.hasPosition && (c.event.t ?? 0) <= now)
+          for (var i = 0; i < heat.t.length; i++)
+            if (heat.t[i] <= now)
               (
-                Offset(sx(mercatorX(c.event.lon!)), sy(mercatorY(c.event.lat!))),
+                Offset(sx(heat.x[i]), sy(heat.y[i])),
                 // soaks in over half a minute of the trip, about half a second at 60x
-                ((now - (c.event.t ?? 0)) / _soakMs).clamp(0.0, 1.0),
+                ((now - heat.t[i]) / _soakMs).clamp(0.0, 1.0),
               )
         ],
-        pxPerM);
+        pxPerM,
+        top: heat.top);
 
     // the drifts, as lines
     final ahead = ui.Path(), edge = ui.Path();
@@ -345,5 +360,5 @@ class ReplayTrackPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(ReplayTrackPainter old) => old.track != track || old.ways != ways;
+  bool shouldRepaint(ReplayTrackPainter old) => old.track != track || old.heat != heat || old.ways != ways;
 }

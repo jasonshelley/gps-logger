@@ -32,6 +32,7 @@ class TripMap extends StatefulWidget {
     required this.bottomPadding,
     this.onCatchTap,
     this.ways = const [],
+    this.allTime,
   });
 
   final TripData data;
@@ -42,6 +43,11 @@ class TripMap extends StatefulWidget {
 
   /// In the car, on foot or in the boat, and from when.
   final List<Way> ways;
+
+  /// Every trip's catches, for the hotspots to add up instead of this trip's
+  /// alone (Jason, 2026-12-30: "I'd also like to be able to see an all time heat
+  /// map overlay"), or null.
+  final List<StoredCatch>? allTime;
 
   @override
   State<TripMap> createState() => TripMapState();
@@ -200,6 +206,69 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         ],
       };
 
+  // The hotspots: this trip's fish, or every trip's. In a replay the other
+  // trips' are there from the start, and this one's add to them as it goes.
+  late Heat _heat;
+  late Map<String, dynamic> _heatGeoJson;
+  void _setHeat() {
+    final all = widget.allTime;
+    final own = {for (final c in widget.data.catches) c.id};
+    final fish = [
+      for (final c in widget.data.catches)
+        if (c.event.hasPosition) (c.event, c.event.t ?? 0),
+      if (all != null)
+        for (final c in all)
+          if (!own.contains(c.id)) (c.event, 0),
+    ];
+    _heat = Heat(fish, all == null ? kHotTop : allTimeTop([for (final (c, _) in fish) (c.lat!, c.lon!)]));
+    _heatGeoJson = {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final (c, t) in fish)
+          {
+            'type': 'Feature',
+            'properties': {'t': t},
+            'geometry': {
+              'type': 'Point',
+              'coordinates': [c.lon, c.lat]
+            },
+          }
+      ],
+    };
+  }
+
+  HeatmapLayerProperties _hotspots() => HeatmapLayerProperties(
+      heatmapRadius: hotRadius(widget.data.track.isEmpty ? 0 : widget.data.track.first.lat),
+      heatmapWeight: 1,
+      heatmapIntensity: hotIntensity(_heat.top),
+      heatmapColor: hotRamp(_heat.top),
+      heatmapOpacity: 1);
+
+  @override
+  void initState() {
+    super.initState();
+    _setHeat();
+  }
+
+  @override
+  void didUpdateWidget(TripMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.allTime, widget.allTime)) return;
+    _setHeat();
+    if (_styleReady) unawaited(_showHeat());
+  }
+
+  Future<void> _showHeat() async {
+    final m = _map;
+    if (m == null) return;
+    try {
+      await m.setGeoJsonSource('heat', _heatGeoJson);
+      await m.setLayerProperties('hotspots', _hotspots());
+    } catch (_) {
+      // the style is loading again, and shows them when it's ready
+    }
+  }
+
   Map<String, dynamic> _endsGeoJson() {
     final pts = widget.data.track;
     if (pts.isEmpty) return const {'type': 'FeatureCollection', 'features': []};
@@ -278,6 +347,8 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     await m.addGeoJsonSource('ends', _endsGeoJson());
     await m.addGeoJsonSource('catches', _catchesGeoJson());
     await m.addGeoJsonSource('boat', _empty);
+    final heat = _heat;
+    await m.addGeoJsonSource('heat', _heatGeoJson);
 
     final speedColor = [
       'interpolate',
@@ -288,14 +359,9 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
 
     final lat = widget.data.track.isEmpty ? 0.0 : widget.data.track.first.lat;
     await m.addHeatmapLayer(
-        'catches',
+        'heat',
         'hotspots',
-        HeatmapLayerProperties(
-            heatmapRadius: hotRadius(lat),
-            heatmapWeight: 1,
-            heatmapIntensity: hotIntensity,
-            heatmapColor: hotRamp(),
-            heatmapOpacity: 1),
+        _hotspots(),
         filter: _always);
     // The whole route, faded, shown under the revealed part during a replay.
     await m.addLineLayer(
@@ -385,6 +451,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     });
 
     _styleReady = true;
+    if (heat != _heat) unawaited(_showHeat()); // switched while the style loaded
     if (_stage) {
       // the style loaded again under a playing replay
       await m.setLayersVisibility(_layers, false);
@@ -872,6 +939,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
                   child: CustomPaint(
                     painter: ReplayTrackPainter(
                         track: _track,
+                        heat: _heat,
                         ways: widget.ways,
                         time: () => _time.value,
                         looks: _looks,

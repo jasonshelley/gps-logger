@@ -52,11 +52,22 @@ void main() {
 
   test("the live map's layer has the same scale", () {
     // MapLibre's sum at the middle of one fish is its curve's height times the intensity
-    expect(0.3989422804 * hotIntensity, closeTo(1 / kHotTop, 1e-6));
+    expect(0.3989422804 * hotIntensity(), closeTo(1 / kHotTop, 1e-6));
     expect(hotRamp().sublist(3), hasLength(2 * (kHotTop + 1)));
     final r = hotRadius(-37.8);
     expect(r[4], kHotLeastPx);
     expect(r[3], inInclusiveRange(10, 20));
+  });
+
+  test('with every trip together red starts at ten, or higher once a spot passes that', () {
+    (double, double) at(double m) => (-37.8 + m / 111195, 149);
+    expect(allTimeTop([]), 10);
+    expect(allTimeTop([for (var i = 0; i < 8; i++) at(0)]), 10);
+    expect(allTimeTop([for (var i = 0; i < 30; i++) at(i * 200)]), 10, reason: 'apart, they never add up');
+    expect(allTimeTop([for (var i = 0; i < 12; i++) at(0)]), 15);
+    expect([for (final n in [1.0, 5.5, 10.0]) _hue(hotColor(n, 10)).round()], [120, 60, 0]);
+    expect(0.3989422804 * hotIntensity(10), closeTo(.1, 1e-6));
+    expect(hotRamp(10).last, hotRamp().last, reason: 'the same red');
   });
 
   test('a whole tablet of fish still fits in one mesh', () {

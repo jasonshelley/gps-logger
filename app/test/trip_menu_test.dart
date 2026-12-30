@@ -6,6 +6,7 @@ import 'package:catch_log/data/database.dart';
 import 'package:catch_log/data/repository.dart';
 import 'package:catch_log/main.dart';
 import 'package:catch_log/ui/theme.dart';
+import 'package:catch_log/ui/trip_map.dart';
 import 'package:catch_log/ui/trip_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -66,7 +67,7 @@ class _BlankState extends State<_Blank> {
   Widget build(BuildContext context) => const ColoredBox(color: Color(0xFF3D6B73), child: SizedBox.expand());
 }
 
-const _labels = ['TV review', 'Send replay', 'Make video', 'Fit route', 'Share GPX'];
+const _labels = ['TV review', 'Send replay', 'Make video', 'Show all-time heat map', 'Fit route', 'Share GPX'];
 
 /// With SHOTS set to a folder, saves what's on screen there, to look at.
 Future<void> _shot(WidgetTester tester, String name) async {
@@ -157,6 +158,17 @@ void main() {
       await settle();
       expect(_BlankMap.moves, before + 1);
       expect(find.text('Fit route'), findsNothing, reason: 'the menu closes');
+
+      await tester.tap(find.byTooltip('Menu'));
+      await settle();
+      await tester.tap(find.text('Show all-time heat map'));
+      await settle();
+      expect(tester.widget<TripMap>(find.byType(TripMap)).allTime, isNotEmpty);
+      await tester.tap(find.byTooltip('Menu'));
+      await settle();
+      await tester.tap(find.text('Hide all-time heat map'));
+      await settle();
+      expect(tester.widget<TripMap>(find.byType(TripMap)).allTime, isNull);
 
       if (!tester.any(find.byTooltip('Replay trip').hitTestable())) {
         // large text pushes the play button off the bottom

@@ -23,6 +23,7 @@ class _FakeMap extends MapLibrePlatform {
   final int n;
   final calls = <String>[];
   final props = <String, Map<String, dynamic>>{};
+  final sources = <String, Map<String, dynamic>>{};
   final hidden = <String>{};
   final camera = ValueNotifier(const CameraPosition(target: LatLng(0, 0)));
   static final all = <_FakeMap>[];
@@ -95,9 +96,13 @@ class _FakeMap extends MapLibrePlatform {
   }
 
   @override
-  Future<void> setGeoJsonSource(String id, Map<String, dynamic> g) async => calls.add('source');
+  Future<void> setGeoJsonSource(String id, Map<String, dynamic> g) async {
+    calls.add('source');
+    sources[id] = g;
+  }
+
   @override
-  Future<void> addGeoJsonSource(String id, Map<String, dynamic> g, {String? promoteId}) async {}
+  Future<void> addGeoJsonSource(String id, Map<String, dynamic> g, {String? promoteId}) async => sources[id] = g;
   @override
   void dispose() {
     super.dispose();
@@ -299,6 +304,41 @@ void main() {
     map.setReplayTime(null);
     await tester.pump(const Duration(milliseconds: 100));
     expect(first.props['dots-ghost'], containsPair('circle-opacity', 0.0));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets("the all-time heat map adds every other trip's fish, once each, and comes off again", (tester) async {
+    final old = MapLibrePlatform.createInstance;
+    addTearDown(() => MapLibrePlatform.createInstance = old);
+    MapLibrePlatform.createInstance = () {
+      final m = _FakeMap(0);
+      _FakeMap.all.add(m);
+      return m;
+    };
+    final data = _sample(), own = data.catches.length;
+    StoredCatch at(int id, double lat) => StoredCatch(id,
+        CatchEvent(angler: 'Jase', time: DateTime.utc(2023, 2, 24), lat: lat, lon: data.catches.first.event.lon));
+    final all = [...data.catches, for (var i = 0; i < 12; i++) at(1000 + i, data.catches.first.event.lat! + 1)];
+    Future<void> show(List<StoredCatch>? allTime) async {
+      await tester.pumpWidget(MaterialApp(home: TripMap(data: data, bottomPadding: 328, allTime: allTime)));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await show(null);
+    final map = _FakeMap.all.single;
+    List<int> times() => [for (final f in map.sources['heat']!['features'] as List) f['properties']['t'] as int];
+    expect(times(), hasLength(own));
+    await show(all);
+    expect(times(), hasLength(own + 12));
+    expect(times().where((t) => t == 0), hasLength(12), reason: 'there from the start of a replay');
+    expect(map.props['hotspots']!['heatmap-intensity'], closeTo(1 / .3989422804 / 15, 1e-6));
+    expect((map.sources['catches']!['features'] as List), hasLength(own), reason: "only this trip's pins");
+    await show(null);
+    expect(times(), hasLength(own));
+    expect(map.props['hotspots']!['heatmap-intensity'], closeTo(1 / .3989422804 / 5, 1e-6));
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
   });

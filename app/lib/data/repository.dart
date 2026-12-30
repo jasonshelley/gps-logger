@@ -636,6 +636,17 @@ class Repository {
     return total;
   }
 
+  /// Every catch with a place, from every trip, old ones brought in too, for the
+  /// all-time heat map. Not the demo's, which are made up.
+  Future<List<StoredCatch>> placedCatches() async => [
+        for (final r in await db.query('catches',
+            where: 'lat IS NOT NULL AND lon IS NOT NULL AND NOT (lat = 0 AND lon = 0) '
+                'AND (file_id IS NULL OR file_id NOT IN (SELECT id FROM files WHERE name LIKE ?))',
+            whereArgs: ['$samplePrefix%'],
+            orderBy: 't'))
+          _catchFromRow(r)
+      ];
+
   /// Catches the logger made before it knew the date. They can't be placed in a trip.
   Future<List<StoredCatch>> undatedCatches() async =>
       [for (final r in await db.query('catches', where: 't IS NULL', orderBy: 'id')) _catchFromRow(r)];
