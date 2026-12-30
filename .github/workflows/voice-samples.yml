@@ -1,11 +1,11 @@
-# Makes ElevenLabs commentator samples with the ELEVENLABS_KEY secret and commits them to this branch
-# (tools/replay_voice_pack/eleven_samples.py). Runs when that script changes, or by hand.
+# Makes the commentary clips in ElevenLabs' Charlie voice with the ELEVENLABS_KEY secret and commits them to this branch
+# (tools/replay_voice_pack/eleven_pack.py). Runs when that script or voice-samples/charlie/redo.txt changes.
 name: Voice samples
 on:
   workflow_dispatch:
   push:
     branches: [claude/project-thread-7i8kx3]
-    paths: [tools/replay_voice_pack/eleven_samples.py]
+    paths: [tools/replay_voice_pack/eleven_pack.py, voice-samples/charlie/redo.txt]
 permissions:
   contents: write
 jobs:
@@ -16,8 +16,8 @@ jobs:
       - name: Make samples
         env:
           ELEVENLABS_KEY: ${{ secrets.ELEVENLABS_KEY }}
-        run: python3 tools/replay_voice_pack/eleven_samples.py
+        run: node tools/replay_voice_pack/keys.js > /tmp/keys.json && python3 tools/replay_voice_pack/eleven_pack.py /tmp/keys.json
       - name: Commit them
         run: |
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add voice-samples && git commit -m "ElevenLabs commentator samples [skip ci]" && git push
+          git add voice-samples && git commit -m "Commentary clips in Charlie's voice [skip ci]" && git push
