@@ -65,6 +65,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
   HomeSetting? _home;
   List<_Shot> _shots = const []; // in the order they come up
   PhotoAccess _access = PhotoAccess.granted;
+  String? _noPhotos; // why there are none
 
   ReviewServer? _server;
   String? _address;
@@ -140,12 +141,17 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
     final shots = <_Shot>[];
     if (widget.findPhotos) {
       try {
+        _noPhotos = null;
+        var thatDay = 0;
         _access = await PhotoService.current();
-        for (final f in await PhotoService.matched(_group, all: _all)) {
+        for (final f in await PhotoService.matched(_group, all: _all, onDates: (n) => thatDay = n)) {
           shots.add(_Shot(f.atMs, () => f.asset.thumbnailDataWithSize(const ThumbnailSize(1600, 1600), quality: 88)));
         }
-      } catch (_) {
-        _access = PhotoAccess.denied; // the review works without photos
+        if (shots.isEmpty && _access == PhotoAccess.granted) {
+          _noPhotos = await PhotoService.whyNone([for (final d in _group) d.trip], thatDay);
+        }
+      } catch (e) {
+        _noPhotos = PhotoService.failed(e); // the review works without photos
       }
     }
     final have = {for (final s in shots) s.atMs ~/ 1000};
@@ -291,6 +297,13 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
           ),
         ),
         // Nothing to choose: photos are found by time and place, or left out.
+        // With none, it says why (Jason, 2026-12-30: "I haven't seen any photos yet").
+        if (_noPhotos != null && _shots.isEmpty)
+          _Panel(
+            icon: Icons.photo_library_rounded,
+            title: 'No photos',
+            child: Text(_noPhotos!),
+          ),
         if (_access != PhotoAccess.granted)
           _Panel(
             icon: Icons.photo_library_rounded,

@@ -5,23 +5,28 @@ import 'package:photo_manager/photo_manager.dart';
 
 import '../core/conditions.dart';
 import '../core/photo_match.dart';
+import '../core/place_time.dart';
 import '../data/repository.dart';
 import '../data/session_photos.dart';
 import '../data/tv_review.dart';
 import '../main.dart';
+import 'format.dart';
 
 // ---- Photos ----
 
 enum PhotoAccess { notAsked, granted, limited, denied }
 
 class TripPhotos {
-  const TripPhotos(this.access, this.byCatch, this.unmatched, [this.atMs = const {}]);
+  const TripPhotos(this.access, this.byCatch, this.unmatched, [this.atMs = const {}, this.none]);
   final PhotoAccess access;
   final Map<int, List<AssetEntity>> byCatch;
   final List<AssetEntity> unmatched;
 
   /// Photo id -> when in the trip the replay shows it (photoMoment).
   final Map<String, int> atMs;
+
+  /// Why there are none, if there are none (whyNoPhotos).
+  final String? none;
 
   int get total => byCatch.values.fold(0, (a, l) => a + l.length) + unmatched.length;
 }
@@ -57,8 +62,9 @@ class PhotoService {
   /// another one the same day isn't counted here too.
   static Future<TripPhotos> forTrip(TripData d, List<Trip> all) async {
     final access = await current();
-    final found = await matched([d], all: all);
-    if (found.isEmpty) return TripPhotos(access, const {}, const []);
+    var thatDay = 0;
+    final found = await matched([d], all: all, onDates: (n) => thatDay = n);
+    if (found.isEmpty) return TripPhotos(access, const {}, const [], const {}, await whyNone([d.trip], thatDay));
     final byId = {for (final p in found) p.asset.id: p};
     final m = matchPhotos(
       [for (final p in found) PhotoRef(p.asset.id, p.asset.createDateTime.millisecondsSinceEpoch)],
@@ -77,7 +83,9 @@ class PhotoService {
 
   /// The gallery's photos from these sessions, found by time or by date and
   /// place (photoMoment), in the order to show them. None without photo access.
-  static Future<List<SessionPhoto>> matched(List<TripData> sessions, {List<Trip> all = const []}) async {
+  /// [onDates] hears how many there were on the sessions' dates, matched or not.
+  static Future<List<SessionPhoto>> matched(List<TripData> sessions,
+      {List<Trip> all = const [], void Function(int)? onDates}) async {
     final access = await current();
     if (access != PhotoAccess.granted && access != PhotoAccess.limited) return const [];
     // Where a photo was taken is hidden from apps without this. Android gives it
@@ -90,11 +98,14 @@ class PhotoService {
       }
     }
     final out = <String, SessionPhoto>{};
+    final seen = <String>{};
     final elsewhere = <String, (AssetEntity, (double, double)?)>{};
     for (final d in sessions) {
       for (final a in await _onDate(d.trip)) {
-        if (out.containsKey(a.id)) continue;
         final taken = a.createDateTime.millisecondsSinceEpoch;
+        final (from, to) = photoSpan(d.trip);
+        if (taken >= from && taken < to) seen.add(a.id);
+        if (out.containsKey(a.id)) continue;
         if (photoInSession(taken, d.trip)) {
           out[a.id] = SessionPhoto(a, taken);
         } else if (!all.any((t) => photoInSession(taken, t)) && !sessions.any((s) => photoInSession(taken, s.trip))) {
@@ -102,6 +113,7 @@ class PhotoService {
         }
       }
     }
+    onDates?.call(seen.length);
     for (final (a, where) in elsewhere.values) {
       final taken = a.createDateTime.millisecondsSinceEpoch;
       int? best;
@@ -112,6 +124,28 @@ class PhotoService {
       if (best != null) out[a.id] = SessionPhoto(a, best);
     }
     return [...out.values]..sort((a, b) => a.atMs.compareTo(b.atMs));
+  }
+
+  /// What to say when no photo matched: [thatDay] of them were from the date.
+  static Future<String> whyNone(List<Trip> trips, int thatDay) async {
+    final total = await PhotoManager.getAssetCount(filterOption: CustomFilter.sql(where: 'media_type = 1'), type: RequestType.image);
+    final first = await PhotoManager.getAssetListRange(
+        start: 0,
+        end: 1,
+        filterOption: CustomFilter.sql(where: 'media_type = 1 AND datetaken > 0', orderBy: [OrderByItem.asc('datetaken')]),
+        type: RequestType.image);
+    return whyNoPhotos(
+      thatDay: thatDay,
+      total: total,
+      oldest: first.isEmpty ? null : Fmt.month(first.first.createDateTime),
+      oneDay: {for (final t in trips) dayOf(t.stats.start)}.length == 1,
+    );
+  }
+
+  /// What to say when the search itself failed.
+  static String failed(Object e) {
+    final s = '$e';
+    return "The search for photos didn't work. (${s.length > 160 ? s.substring(0, 160) : s})";
   }
 
   static Future<(double, double)?> _where(AssetEntity a) async {

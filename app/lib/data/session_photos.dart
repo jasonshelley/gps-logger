@@ -2,6 +2,8 @@
 /// `PhotoService` (ui/trip_extras.dart), which asks the phone, so it can be tested.
 library;
 
+import 'package:intl/intl.dart';
+
 import '../core/geo.dart';
 import '../core/place_time.dart';
 import 'repository.dart';
@@ -50,6 +52,23 @@ String galleryWhere(Trip t) {
 /// time where the session was, else [storeMs], the media store's time.
 int galleryTakenMs(Trip t, String? name, int storeMs) =>
     photoTaken(name ?? '', place: placeOf(t))?.millisecondsSinceEpoch ?? storeMs;
+
+/// Why no photos came up, in words that say what to do about it. [thatDay] is how
+/// many photos stored on the phone are from the sessions' dates, [total] how many
+/// there are at all and [oldest] the month of the oldest. A gallery app also shows
+/// photos that are only online, so without the numbers it looks like a fault here.
+String whyNoPhotos({required int thatDay, required int total, String? oldest, required bool oneDay}) {
+  final when = oneDay ? 'that day' : 'those days', session = oneDay ? 'the session' : 'the sessions';
+  if (total == 0) return 'No photos are stored on this phone.';
+  if (thatDay == 0) {
+    return '${total == 1 ? 'The 1 photo' : 'None of the ${NumberFormat.decimalPattern().format(total)} photos'} stored on this phone '
+        '${total == 1 ? "isn't" : 'is'} from $when.${oldest == null ? '' : ' The oldest is from $oldest.'} '
+        'A photo that is only online, in Google Photos say, has to be downloaded to the phone first.';
+  }
+  return thatDay == 1
+      ? "1 photo stored on this phone is from $when, but it wasn't taken during $session or near the track."
+      : '$thatDay photos stored on this phone are from $when, but none was taken during $session or near the track.';
+}
 
 /// A photo this close to the track, taken on the session's date, is from it.
 const double photoNearM = 300;
