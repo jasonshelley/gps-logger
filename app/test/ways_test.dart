@@ -53,6 +53,31 @@ class _Walkthrough {
 void main() {
   List<By> kinds(List<Way> w) => [for (final x in w) x.by];
 
+  test('a leap in the track on the water does not make the boat a car', () {
+    // Jason, 2026-12-30: "the car drives right into the water"
+    final w = _Walkthrough(-3000, 0)
+      ..wait(2)
+      ..go(-60, 0, 55)
+      ..wait(5);
+    w
+      ..go(15, 0, 4)
+      ..wait(1)
+      ..go(400, 0, 20);
+    w.x = 1900; // the GPS was out, and the time it took is lost
+    w
+      ..go(2300, 0, 20)
+      ..wait(30);
+    expect(kinds(waysOf(w.points, const [], _shore)), [By.car, By.foot, By.boat]);
+  });
+
+  test('a long bridge is still a drive', () {
+    final w = _Walkthrough(-3000, 0)
+      ..go(-10, 0, 100)
+      ..go(9000, 0, 100)
+      ..wait(5);
+    expect(kinds(waysOf(w.points, const [], _shore)).first, By.car);
+  });
+
   test('drive to the ramp, out in the boat, and home', () {
     final w = _Walkthrough(-3000, 0)
       ..wait(2)
