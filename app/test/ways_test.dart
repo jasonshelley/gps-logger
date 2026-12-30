@@ -59,24 +59,29 @@ void main() {
       ..go(-10, 0, 55)
       ..wait(5);
     final launched = w.t;
+    w.go(15, 0, 4);
+    final aboard = w.t;
     w
-      ..go(15, 0, 4)
       ..wait(4)
       ..go(2000, 500, 35)
       ..go(2050, 900, 1.5)
       ..go(15, 0, 35)
-      ..wait(3)
-      ..go(-10, 0, 4);
+      ..wait(3);
     final landed = w.t;
+    w.go(-10, 0, 4);
+    final parked = w.t;
     w
       ..wait(10)
       ..go(-3000, 0, 50)
       ..wait(5);
     final l = waysOf(w.points, const [], _shore);
-    expect(kinds(l), [By.car, By.boat, By.car]);
+    // "There's almost always a small walk from the car to the boat."
+    expect(kinds(l), [By.car, By.foot, By.boat, By.foot, By.car]);
     // it takes until the boat is away to be sure, but the change goes back to where it began
     expect((l[1].t - launched).abs(), lessThan(15000));
-    expect((l[2].t - landed).abs(), lessThan(15000));
+    expect((l[2].t - aboard).abs(), lessThan(15000));
+    expect((l[3].t - landed).abs(), lessThan(15000));
+    expect((l[4].t - parked).abs(), lessThan(15000));
     expect(wayAt(l, launched + 60000), By.boat);
     expect(wayAt(const [], 0), By.boat);
   });
@@ -173,6 +178,55 @@ void main() {
         ..go(25, 1300, 6)
         ..wait(15);
       expect(kinds(waysOf(wandering(boat.points, 2, seed), const [], river)), [By.boat], reason: '$seed');
+    }
+  });
+
+  test('a stop on the way down to the jetty is still one walk', () {
+    final w = _Walkthrough(-3000, 0)
+      ..go(-40, 0, 50)
+      ..wait(3)
+      ..go(-1, 10, 4)
+      ..wait(1)
+      ..go(18, 20, 3)
+      ..wait(5)
+      ..go(2000, 0, 35);
+    final l = waysOf(w.points, const [], _shore);
+    expect(kinds(l), [By.car, By.foot, By.boat]);
+    expect(wayAt(l, l[2].t - 5000), By.foot);
+  });
+
+  test('the car creeping in the queue at the ramp, backing the trailer in, and parking is all the car', () {
+    final w = _Walkthrough(-3000, 0)
+      ..go(-200, 0, 50)
+      ..wait(3)
+      ..go(-160, 0, 5)
+      ..wait(3)
+      ..go(-120, 0, 5)
+      ..wait(3)
+      ..go(-20, 0, 15)
+      ..wait(1)
+      ..go(-6, 0, 3) // backing in
+      ..wait(4)
+      ..go(-150, 60, 20)
+      ..wait(2);
+    final off = w.t;
+    w
+      ..go(15, 0, 4)
+      ..wait(3)
+      ..go(2000, 0, 35);
+    final l = waysOf(w.points, const [], _shore);
+    expect(kinds(l), [By.car, By.foot, By.boat]);
+    expect((l[1].t - off).abs(), lessThan(15000));
+  });
+
+  test('parked, the wander is not a walk', () {
+    for (var seed = 0; seed < 20; seed++) {
+      final w = _Walkthrough(-2000, 0)
+        ..go(-60, 0, 50)
+        ..wait(100);
+      expect(kinds(waysOf(wandering(w.points, 5, seed), const [], _shore)), [By.car], reason: 'the end, $seed');
+      w.go(-2000, 0, 50);
+      expect(kinds(waysOf(wandering(w.points, 5, seed), const [], _shore)), [By.car], reason: '$seed');
     }
   });
 
