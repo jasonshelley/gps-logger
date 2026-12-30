@@ -1,0 +1,20 @@
+# Makes ElevenLabs commentator samples with the ELEVENLABS_KEY secret and commits them to this branch
+# (tools/replay_voice_pack/eleven_samples.py). Started by hand.
+name: Voice samples
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make samples
+        env:
+          ELEVENLABS_KEY: ${{ secrets.ELEVENLABS_KEY }}
+        run: python3 tools/replay_voice_pack/eleven_samples.py
+      - name: Commit them
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add voice-samples && git commit -m "ElevenLabs commentator samples [skip ci]" && git push
