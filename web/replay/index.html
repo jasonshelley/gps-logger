@@ -513,7 +513,7 @@ function boot(R){
   if(hold>0)hold-=dt;else{const b=at(now,live.XY);const wk=WALKS.find(x=>now>=x.a&&now<x.b);now+=dt*(b.m==='g'?GAP_SPEED:wk?wk.pace:SPEED);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
   if(hold<=0&&!pshow&&pi<PH.length&&PH[pi].t<=now){pshow={...PH[pi],t0:performance.now(),tilt:(pi%2?1:-1)*.03};pi++;hold=PHOTO_S}
   if(now>=T){finish();return}
-  live.fdt=dt;if(rec&&rec.v)rec.v.fdt=dt;draw();ui();requestAnimationFrame(frame)}
+  live.fdt=dt;if(rec&&rec.v)rec.v.fdt=dt;if(!rec)draw();ui();requestAnimationFrame(frame)}
  function reset(){now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;quiet.said=undefined;pi=0;pshow=null;frame.vb=null;ban=chap=cap=null;ended=false;$('dl').innerHTML='';lookAt();
   A.forEach((_,w)=>$('n'+w).textContent='0');$('lead').textContent='All square';$('drift').textContent=START;$('end').classList.remove('on');$('cap').textContent='';if(canSpeak)speechSynthesis.cancel()}
  function start(){audio();if(ac&&ac.state==='suspended')ac.resume();
@@ -582,7 +582,10 @@ function boot(R){
   const shown=rows.length>8?[...rows.slice(0,7),rows[rows.length-1]]:rows;g.font='13px Inter,sans-serif';
   shown.forEach((row,i)=>{const y=128+i*20;g.textAlign='left';g.fillStyle=/paid best/.test(row[0])?'#D4AF37':'#9fb0b8';g.fillText(row[0],50,y);g.textAlign='right';g.fillStyle='#F8FAFC';g.fillText(row[1],MW-50,y);g.fillStyle='#2c363c';g.fillRect(50,y+6,MW-100,1)});
   g.textAlign='center';g.font='13px Inter,sans-serif';g.fillStyle='#D4AF37';g.fillText(r.aw.slice(0,2).join('   ·   '),MW/2,Math.min(MH-16,140+shown.length*20+14))}
- function vloop(){if(!rec)return;vframe();if(rec.endAt&&performance.now()>rec.endAt){rec.mr.stop();return}requestAnimationFrame(vloop)}
+ // A phone that can't keep up queues frames in the recorder, and the picture falls behind the sound (Jason, 2026-12-30:
+ // the first catch was called at the ramp). So while recording: frames at the recorder's 30 a second, not 60, and the
+ // page's own map isn't redrawn (the video has its own).
+ function vloop(ts){if(!rec)return;if(!vloop.t||ts-vloop.t>=32){vloop.t=ts;vframe()}if(rec.endAt&&performance.now()>rec.endAt){rec.mr.stop();return}requestAnimationFrame(vloop)}
  const vbox=$('vbox');
  $('vid').onclick=async()=>{if(rec)return;const type=mime();if(!type){vbox.innerHTML='<p>This browser can\'t make videos. Try Chrome or Safari.</p>';return}
   playing=false;reset();audio();if(ac.state==='suspended')ac.resume();$('vid').disabled=true;$('play').disabled=true;$('skip').disabled=true;
@@ -603,7 +606,9 @@ function boot(R){
    const url=URL.createObjectURL(file);
    vbox.innerHTML=`<video src="${url}" controls playsinline></video><div class="ctl"><button class="go" id="vsend">Send video</button><a class="btn" id="vsave" href="${url}" download="${file.name}">Save</a></div>${/avc1/.test(type)?'':'<p>This browser made a video that some iPhones won\'t play. Make it in Chrome on an Android phone or in Safari for one that plays everywhere.</p>'}`;
    const ok=navigator.canShare&&navigator.canShare({files:[file]});if(!ok)$('vsend').style.display='none';
-   $('vsend').onclick=()=>navigator.share({files:[file],title:'Fishing replay, '+day}).catch(()=>{})};
+   // Android can refuse to share a big video (Jason, 2026-12-30: "The send button didn't work"): then save it and say where
+   const saved=()=>{$('vsave').click();vbox.insertAdjacentHTML('beforeend','<p>Your phone wouldn\'t share a video this big from here, so it\'s been saved to your Downloads. Open Files or Gallery, find the video and share it from there.</p>')};
+   $('vsend').onclick=()=>{try{navigator.share({files:[file],title:'Fishing replay, '+day}).catch(e=>{if(e.name!=='AbortError')saved()})}catch(e){saved()}}};
   vbox.innerHTML='<p>Making the video. It plays through once in real time, so keep this screen on.</p>';
   mr.start(1000);if(hooks().onRecordStart)hooks().onRecordStart(performance.now());vloop();start()};
 
