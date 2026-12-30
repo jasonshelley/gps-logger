@@ -301,7 +301,7 @@ function boot(R){
  const MM=P.map(merc),mPerU=40075016*Math.cos((P.length?P[0].lat:0)*Math.PI/180);
  const boxOf=(i0,i1,marg)=>{let x0=1,x1=0,y0=1,y1=0;for(let i=i0;i<=i1;i++){const[x,y]=MM[i];x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
   const m=marg/mPerU,mn=160/mPerU;let w=x1-x0+2*m,h=y1-y0+2*m;w=Math.max(w,mn);h=Math.max(h,mn);return{cx:(x0+x1)/2,cy:(y0+y1)/2,w,h}};
- const HOLD_S=4*SPEED,MOVE_MS=1200,PAUSE_S=.8,last_i=P.length-1;
+ const HOLD_S=4*SPEED,MOVE_MS=1200,PAUSE_S=.7,NEAR_S=1.5,last_i=P.length-1;
  // Since 2026-12-30 the zoom follows the speed (Jason: "How about making the zoom relative to the speed?"): the TV
  // review's own views() below, unchanged, fed this page's points. Drifts close up; between them, stopped or walking is
  // close (the ramp is one view from parking to the boat leaving), slow motoring wider, fast wider still.
@@ -360,7 +360,9 @@ function boot(R){
   // views() already keeps each on screen 4 s, walks slowed included
   return out.filter((v,i)=>!i||v.t>out[i-1].t)})();
  const WHOLE=P.length?boxOf(0,last_i,60):null;
- const camBox=()=>{if(ended||!VIEWS.length)return WHOLE;let b=VIEWS[0].box;for(const x of VIEWS)if(x.t<=now)b=x.box;return b};
+ const rawBox=()=>{if(ended||!VIEWS.length)return WHOLE;let b=VIEWS[0].box;for(const x of VIEWS)if(x.t<=now)b=x.box;return b};
+ // camLock keeps the camera where it is while a photo taken just before a zoom comes up first
+ let camLock=null;const camBox=()=>camLock||rawBox();
  // a view's camera eases toward the box it should show; .XY is the route in that view's pixels
  // With a map, the map makes the move (one easeTo, which it animates smoothly) and the route is drawn from the
  // map's own camera each frame; the map is never told to move frame by frame, which made it redraw constantly.
@@ -544,15 +546,28 @@ function boot(R){
   // the ending: none, draw, pantsed (one on zero), thrashing (THRASH clear, loser on the board), or a win
   const lo=Math.min(...score),cat=r.mx===0?'none':r.tied||r.L<0?'draw':N===2&&lo===0?'pants':N===2&&r.mx-lo>=THRASH?'thrash':'win',who=cat==='pants'?score.indexOf(lo):cat==='win'||cat==='thrash'?r.L:-1;call(N===2?who:-1,[nextLine(cat)],v);
   if(rec)rec.endAt=performance.now()+5500}
+ let step=null;// 'move', 'photo', 'pause' or nothing (travelling)
  function frame(ts){if(!playing)return;const dt=Math.min(.25,(ts-last)/1000);last=ts;
-  // everything stops while the camera moves (Jason, 2026-12-28)
-  // ...and then a distinct pause before it carries on (Jason, 2026-12-30), after a photo too
-  {const vb=camBox();if(frame.vb&&vb!==frame.vb)hold=Math.max(hold,MOVE_MS/1000+PAUSE_S);frame.vb=vb}
-  if(hold>0)hold-=dt;else{const b=at(now,live.XY);const wk=WALKS.find(x=>now>=x.a&&now<x.b);now+=dt*(b.m==='g'?GAP_SPEED:wk?wk.pace:SPEED);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
-  if(hold<=0&&!pshow&&pi<PH.length&&PH[pi].t<=now){pshow={...PH[pi],t0:performance.now(),tilt:(pi%2?1:-1)*.03};pi++;hold=PHOTO_S+PAUSE_S}
+  // One thing at a time: travel, a photo or a zoom, never two together (agreed with the TV review, 2026-12-30). The
+  // boat stands still while the camera moves (Jason, 2026-12-28), waits for the new view's map (2.5 s at most), then
+  // a distinct pause (PAUSE_S; Jason: "Then a distinct pause, please") before it carries on; after a photo too. A photo
+  // within NEAR_S of screen time of a zoom shares its stop: taken before it, it comes up first; after, straight after.
+  const near=NEAR_S*SPEED,nextB=()=>{for(const x of VIEWS)if(x.t>now)return x.t;return null};
+  if(!step&&hold<=0&&!pshow&&!camLock&&frame.vb&&rawBox()!==frame.vb&&pi<PH.length&&PH[pi].t<=now)camLock=frame.vb;
+  if(camLock&&!step&&hold<=0&&!pshow&&!(pi<PH.length&&PH[pi].t<=now))camLock=null;
+  {const vb=camBox();if(frame.vb&&vb!==frame.vb){step='move';hold=MOVE_MS/1000;frame.wait=0;frame.lastB=now}frame.vb=vb}
+  if(hold>0)hold-=dt;
+  else if(step==='move'){const ready=(!map||map.areTilesLoaded())&&(!rec||!rec.vm||rec.vm.m.areTilesLoaded());
+   if(!ready&&(frame.wait+=dt)<2.5){}else{step='pause';hold=PAUSE_S}}
+  else if(step==='photo'){step='pause';hold=PAUSE_S}
+  else if(step==='pause')step=null;
+  if(!step&&hold<=0&&!pshow&&pi<PH.length){const ph=PH[pi],nb=nextB();
+   const due=ph.t<=now&&!(nb!==null&&nb-ph.t<=near&&nb>now),soon=ph.t>now&&frame.lastB!=null&&now-frame.lastB<1&&ph.t-frame.lastB<=near;
+   if(due||soon){pshow={...ph,t0:performance.now(),tilt:(pi%2?1:-1)*.03};pi++;step='photo';hold=PHOTO_S}}
+  if(!step&&hold<=0){const b=at(now,live.XY);const wk=WALKS.find(x=>now>=x.a&&now<x.b);now+=dt*(b.m==='g'?GAP_SPEED:wk?wk.pace:SPEED);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
   if(now>=T){finish();return}
   live.fdt=dt;if(rec&&rec.v)rec.v.fdt=dt;if(!rec)draw();ui();requestAnimationFrame(frame)}
- function reset(){for(const k in times)delete times[k];now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;quiet.said=undefined;pi=0;pshow=null;frame.vb=null;ban=chap=cap=null;ended=false;$('dl').innerHTML='';lookAt();
+ function reset(){for(const k in times)delete times[k];now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;quiet.said=undefined;pi=0;pshow=null;frame.vb=null;step=null;camLock=null;frame.lastB=null;ban=chap=cap=null;ended=false;$('dl').innerHTML='';lookAt();
   A.forEach((_,w)=>$('n'+w).textContent='0');$('lead').textContent='All square';$('drift').textContent=START;$('end').classList.remove('on');$('cap').textContent='';if(canSpeak)speechSynthesis.cancel()}
  function start(){audio();if(ac&&ac.state==='suspended')ac.resume();
   // the first time, wait (4 s at most) for the voice pack so the opening line is in Jason's voice too

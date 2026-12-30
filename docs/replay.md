@@ -100,4 +100,4 @@ thrashing, win. The big moments start with the angler's name ("Matt! ..."; the o
 on zero for a pantsing). A moment's second time gets "And again!" or "Here we go again." in front, its third a bored
 line, then mockery; ordinary catches go bored from the fourth and mocking from the sixth, drift calls from drift 5.
 
-After each camera move, and after each photo, everything stays still for a distinct 0.8 s pause before it carries on (Jason, 2026-12-30).
+One thing at a time (agreed with the TV review, 2026-12-30): travel, a photo or a zoom, never two together. After each zoom (once the new view's map is in, 2.5 s at most) and each photo, a distinct 0.7 s pause (Jason: "Then a distinct pause, please"). A photo within 1.5 s of screen time of a zoom shares its stop: taken before, it comes up first; after, straight after the zoom.
