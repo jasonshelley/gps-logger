@@ -234,6 +234,7 @@ Settings > Batteries shows each set of batteries the logger has run on, the curr
 - **Travel, photos and zooms take turns** (`core/replay_turns.dart`), with the TV review's pauses ([tv-review.md](tv-review.md), "Taking turns"). The trip screen asks it each frame whether the boat may move.
 - **Only the clock and slider** are rebuilt while the boat moves, not the trip screen.
 
+- **The trip's menu** (`ui/trip_menu.dart`): one floating button at the top right of the map holds TV review, Send replay, Make video, Fit route and Share GPX. Jason, 2026-12-30: "there are now too many actions from the replay and they need to go into a floating menu button." Anything new to do with a trip goes in there, not in another button. It's at the top because the views leave room there, and a button lower down would cover the track. It stays over the sheet when that's pulled right up. Fit route is grey while the replay plays, which has the camera.
 - **Send replay:** shares a link that plays the session in any browser, for anglers without the app. See [replay.md](replay.md).
 - **TV review:** the score review for the big screen. See [tv-review.md](tv-review.md).
 

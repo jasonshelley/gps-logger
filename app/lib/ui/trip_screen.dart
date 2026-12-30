@@ -30,6 +30,7 @@ import 'photos_ahead.dart';
 import 'replay_track.dart';
 import 'trip_extras.dart';
 import 'trip_map.dart';
+import 'trip_menu.dart';
 import 'tv_review_screen.dart';
 import 'widgets.dart';
 
@@ -477,33 +478,13 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
             Positioned.fill(
               child: TripMap(key: _mapKey, data: d, bottomPadding: h * _sheetInitial, onCatchTap: _focusCatch, ways: _ways),
             ),
-            // Floating top bar.
             Positioned(
               top: top + 8,
               left: 12,
-              right: 12,
-              child: Row(
-                children: [
-                  _RoundButton(
-                    icon: Icons.arrow_back_rounded,
-                    tooltip: 'Back',
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                  const Spacer(),
-                  _RoundButton(
-                    icon: Icons.center_focus_strong_rounded,
-                    tooltip: 'Fit route',
-                    onTap: () => _mapKey.currentState?.fitRoute(),
-                  ),
-                  const SizedBox(width: 8),
-                  _RoundButton(icon: Icons.tv_rounded, tooltip: 'TV review', onTap: _tvReview),
-                  const SizedBox(width: 8),
-                  _RoundButton(icon: Icons.send_rounded, tooltip: 'Send replay', onTap: _sendReplay),
-                  const SizedBox(width: 8),
-                  _RoundButton(icon: Icons.movie_creation_outlined, tooltip: 'Make video', onTap: _makeVideo),
-                  const SizedBox(width: 8),
-                  _RoundButton(icon: Icons.ios_share_rounded, tooltip: 'Share GPX', onTap: _shareGpx),
-                ],
+              child: _RoundButton(
+                icon: Icons.arrow_back_rounded,
+                tooltip: 'Back',
+                onTap: () => Navigator.of(context).pop(),
               ),
             ),
             // Catch moment banner during the replay.
@@ -616,6 +597,23 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                 ),
               ),
             ),
+            // Over the sheet too, so it can be reached with the sheet right up.
+            Positioned(
+              top: top + 8,
+              right: 12,
+              child: TripMenu(actions: [
+                (icon: Icons.tv_rounded, label: 'TV review', onTap: _tvReview),
+                (icon: Icons.send_rounded, label: 'Send replay', onTap: _sendReplay),
+                (icon: Icons.movie_creation_outlined, label: 'Make video', onTap: _makeVideo),
+                // a playing replay has the camera
+                (
+                  icon: Icons.center_focus_strong_rounded,
+                  label: 'Fit route',
+                  onTap: _playing ? null : () => _mapKey.currentState?.fitRoute(),
+                ),
+                (icon: Icons.ios_share_rounded, label: 'Share GPX', onTap: _shareGpx),
+              ]),
+            ),
           ],
         ),
       ),
@@ -719,22 +717,25 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              at == null ? 'Replay' : Fmt.time(d.trip.stats.at(now)),
-                              style: t.labelMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: const [FontFeature.tabularFigures()],
+                            for (final w in [
+                              Text(
+                                at == null ? 'Replay' : Fmt.time(d.trip.stats.at(now)),
+                                style: t.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
                               ),
-                            ),
-                            const Spacer(),
-                            if (at != null)
-                              GestureDetector(
-                                onTap: _stopReplay,
-                                child: Text('Show all', style: t.labelMedium?.copyWith(color: cs.primary)),
-                              )
-                            else
-                              Text(Fmt.duration(s.duration), style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                              if (at != null)
+                                GestureDetector(
+                                  onTap: _stopReplay,
+                                  child: Text('Show all', style: t.labelMedium?.copyWith(color: cs.primary)),
+                                )
+                              else
+                                Text(Fmt.duration(s.duration), style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                            ])
+                              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: w)), // large text
                           ],
                         ),
                       ),
@@ -897,43 +898,11 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   Widget _footer(TripData d) {
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 24, 16, 24 + MediaQuery.paddingOf(context).bottom),
-      child: Column(
-        children: [
-          FilledButton.icon(
-            onPressed: _tvReview,
-            icon: const Icon(Icons.tv_rounded),
-            label: const Text('TV review'),
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _sendReplay,
-            icon: const Icon(Icons.send_rounded),
-            label: const Text('Send replay'),
-            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _makeVideo,
-            icon: const Icon(Icons.movie_creation_outlined),
-            label: const Text('Make video'),
-            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _shareGpx,
-            icon: const Icon(Icons.ios_share_rounded),
-            label: const Text('Share as GPX'),
-            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            '${d.points.length} track points · weather and marine data from Open-Meteo.com',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-          ),
-        ],
+      child: Text(
+        '${d.points.length} track points · weather and marine data from Open-Meteo.com',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
     );
   }

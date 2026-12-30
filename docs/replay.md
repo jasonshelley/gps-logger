@@ -1,6 +1,6 @@
 # Session replay link
 
-The trip screen's **Send replay** button shares a link that plays the session in any phone's browser. It's for anglers who don't have the app (Matt is on an iPhone). Jason asked for it on 2026-12-11, after he and Matt agreed that watching the session afterwards is the part that keeps it fun. The look and the pacing come from the mock that Jason approved that day.
+**Send replay**, in the trip screen's menu, shares a link that plays the session in any phone's browser. It's for anglers who don't have the app (Matt is on an iPhone). Jason asked for it on 2026-12-11, after he and Matt agreed that watching the session afterwards is the part that keeps it fun. The look and the pacing come from the mock that Jason approved that day.
 
 ## What the page shows
 
