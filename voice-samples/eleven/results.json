@@ -1,0 +1,15 @@
+{
+ "booming": {
+  "status": 403,
+  "error": "{\"detail\":{\"type\":\"authorization_error\",\"code\":\"feature_not_available\",\"message\":\"Creating a voice through the API is only available on a paid plan.\",\"status\":\"feature_unavailable\",\"request_id\":\"e9cffd09552315f40393c6f8fbef0e5f\"}}"
+ },
+ "radio": {
+  "status": 403,
+  "error": "{\"detail\":{\"type\":\"authorization_error\",\"code\":\"feature_not_available\",\"message\":\"Creating a voice through the API is only available on a paid plan.\",\"status\":\"feature_unavailable\",\"request_id\":\"bcc1a01da8b7ef4d72ea5d14c0544c9f\"}}"
+ },
+ "library": {
+  "status": 200,
+  "found": []
+ },
+ "subscription": 401
+}
