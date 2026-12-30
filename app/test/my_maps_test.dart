@@ -91,7 +91,7 @@ void main() {
     expect((await fetchMyMap(ok, 'x')).pointCount, 22);
   });
 
-  test('adding and removing one leaves real trips and the meter alone', () async {
+  test('adding and removing one leaves real trips alone', () async {
     final bytes = File('test/fixtures/gps20261108.csv').readAsBytesSync();
     await repo.importLog('gps20261108.csv', bytes, Crc32.of(bytes));
     final real = (await repo.trips()).single;
@@ -106,8 +106,16 @@ void main() {
     expect([for (final t in trips) t.old], [false, true]);
     expect((await repo.trip(r.tripIds.single))!.old, isTrue);
     expect(trips.last.stats.distanceM, greaterThan(1000));
-    expect((await repo.meter()).catches, meter.catches);
-    expect((await repo.meter()).distanceM, meter.distanceM);
+    // Never reset, the trip meter says "Since the first trip", so it counts this one too.
+    final all = await repo.totals();
+    final m = await repo.meter();
+    expect((m.trips, m.catches, m.distanceM), (all.trips, all.catches, all.distanceM));
+    expect(m.catches, meter.catches + 3);
+    expect((await repo.meterGame(['Jase', 'Matt'], fromHome: false)).fish.reduce((a, b) => a + b), all.catches);
+    // From before any reset, so after one it's out.
+    await repo.resetMeter(at: real.stats.start.subtract(const Duration(days: 1)));
+    final since = await repo.meter();
+    expect((since.trips, since.catches, since.distanceM), (meter.trips, meter.catches, meter.distanceM));
     expect((await repo.totals()).catches, meter.catches + 3);
     expect(await repo.lastSync(), synced);
 

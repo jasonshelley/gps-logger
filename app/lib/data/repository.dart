@@ -277,7 +277,8 @@ class Repository {
   //
   // Each is a file named 'mymaps-<map id>~<title>.csv', or
   // 'mymaps-gpx-<checksum>~<title>.csv' from GPX files. They count in the
-  // all-time totals but never in the trip meter, and can be removed one by one.
+  // all-time totals, and in the trip meter until it's reset (they're from before
+  // any reset). They can be removed one by one.
 
   static const oldTripPrefix = 'mymaps-';
 
@@ -624,7 +625,7 @@ class Repository {
     final since = (await meterResetAt())?.millisecondsSinceEpoch;
     var total = TripGame.empty(names);
     for (final t in await trips()) {
-      if (t.old || (since != null && t.stats.endMs < since)) continue;
+      if (since != null && t.stats.endMs < since) continue;
       if (since == null || t.stats.startMs >= since) {
         total = total.plus(await tripGame(t, names, fromHome: fromHome));
       } else {
@@ -959,7 +960,7 @@ class Repository {
   /// reset counts only from the reset on.
   Future<MeterReading> meter() async {
     final since = (await meterResetAt())?.millisecondsSinceEpoch;
-    final all = [for (final t in await trips()) if (!t.old) t];
+    final all = await trips();
     if (since == null) return sumTrips(all.map((t) => t.stats));
     final parts = <TripStats>[];
     for (final t in all) {
