@@ -652,7 +652,7 @@ function boot(R){
  function ribbon(g,x,y,w,h,c){g.beginPath();g.moveTo(x,y);g.lineTo(x+w,y);g.lineTo(x+w-w*.06,y+h/2);g.lineTo(x+w,y+h);g.lineTo(x,y+h);g.lineTo(x+w*.06,y+h/2);g.closePath();g.fillStyle=c;g.fill()}
  function outlined(g,t,x,y,size,c){g.font=`700 ${size}px Fredoka,sans-serif`;g.lineJoin='round';g.lineWidth=size/14;g.strokeStyle='#14191D';g.strokeText(t,x,y);g.fillStyle=c||'#F8FAFC';g.fillText(t,x,y)}
  function wrap(g,text,maxW){const out=[];let line='';for(const w of text.split(' ')){const t=line?line+' '+w:w;if(g.measureText(t).width>maxW&&line){out.push(line);line=w}else line=t}if(line)out.push(line);return out}
- function vframe(){const g=rec.g,v=rec.v,tnow=performance.now();g.setTransform(VS,0,0,VS,0,0);g.fillStyle='#12171a';g.fillRect(0,0,VW,VH);g.textAlign='center';g.textBaseline='alphabetic';
+ function vframe(){const g=rec.g,v=rec.v,tnow=performance.now();if(vbad.said&&g.reset)g.reset();/* after an error, start clean */g.setTransform(VS,0,0,VS,0,0);g.fillStyle='#12171a';g.fillRect(0,0,VW,VH);g.textAlign='center';g.textBaseline='alphabetic';
   // title
   g.fillStyle='#F8FAFC';g.font='600 21px Fredoka,sans-serif';g.fillText(day,VW/2,38);g.fillStyle='#9fb0b8';g.font='12px Inter,sans-serif';g.fillText(subline,VW/2,57);
   // scoreboard
@@ -662,7 +662,7 @@ function boot(R){
    const pop=ban&&ban.w===w&&tnow-ban.t0<220?1.3:1;g.save();g.translate(x,148);g.scale(pop,pop);outlined(g,String(score[w]),0,0,48);g.restore()});
   if(N===2){g.fillStyle='#F8FAFC';g.font='600 17px Fredoka,sans-serif';g.fillText(leadText(),VW/2,112);g.fillStyle='#9fb0b8';g.font='12px Inter,sans-serif';g.fillText($('drift').textContent,VW/2,130)}
   // map
-  g.save();rr(g,MX,MY,MW,MH,14);g.clip();g.translate(MX,MY);aim(v,MW,MH);if(v.m)g.drawImage(v.m.getCanvas(),0,0,MW,MH);scene(g,v,MW,MH);
+  g.save();rr(g,MX,MY,MW,MH,14);g.clip();g.translate(MX,MY);try{aim(v,MW,MH)}catch(e){vbad('camera',e)}try{const mc=v.m&&v.m.getCanvas();if(mc&&mc.width&&mc.height)g.drawImage(mc,0,0,MW,MH)}catch(e){vbad('map',e)}try{scene(g,v,MW,MH)}catch(e){vbad('scene',e)}
   const b=at(now,v.XY);g.font='600 13px Fredoka,sans-serif';g.textAlign='right';rr(g,MW-70,8,62,22,8);g.fillStyle='rgba(30,38,43,.88)';g.fill();g.fillStyle='#F8FAFC';g.fillText(fmt(now),MW-14,24);
   g.textAlign='left';const md=mode(b,ended);g.font='12px Inter,sans-serif';const mw=g.measureText(md).width+16;rr(g,8,8,mw,22,8);g.fillStyle='rgba(30,38,43,.88)';g.fill();g.fillStyle='#9fb0b8';g.fillText(md,16,23);
   g.textAlign='center';
@@ -688,7 +688,10 @@ function boot(R){
  // A phone that can't keep up queues frames in the recorder, and the picture falls behind the sound (Jason, 2026-12-30:
  // the first catch was called at the ramp). So while recording: frames at the recorder's 30 a second, not 60, and the
  // page's own map isn't redrawn (the video has its own).
- function vloop(ts){if(!rec)return;if(!vloop.t||ts-vloop.t>=32){vloop.t=ts;vframe()}if(rec.endAt&&performance.now()>rec.endAt){rec.mr.stop();return}requestAnimationFrame(vloop)}
+ // A drawing error must never stop the video (Jason, 2026-12-30/31: on his phone the picture stuck on the car at home
+ // while the commentary played on, which is what a throw in vframe did). The first error shows under the buttons.
+ function vbad(where,e){if(vbad.said)return;vbad.said=1;const m=document.createElement('p');m.className='vnote';m.textContent='Video drawing problem ('+where+'): '+(e&&e.message||e);vbox.appendChild(m);vbad.msg=m.textContent;if(window.console)console.error(where,e)}
+ function vloop(ts){if(!rec)return;if(!vloop.t||ts-vloop.t>=32){vloop.t=ts;try{vframe()}catch(e){vbad('frame',e)}}if(rec.endAt&&performance.now()>rec.endAt){rec.mr.stop();return}requestAnimationFrame(vloop)}
  const vbox=$('vbox');
  $('vid').onclick=async()=>{if(rec)return;const type=mime();if(!type){vbox.innerHTML='<p>This browser can\'t make videos. Try Chrome or Safari.</p>';return}
   playing=false;reset();audio();if(ac.state==='suspended')ac.resume();$('vid').disabled=true;$('play').disabled=true;$('skip').disabled=true;
@@ -708,11 +711,12 @@ function boot(R){
    const file=new File([new Blob(chunks,{type:type.split(';')[0]})],`fishing-replay-${d.getUTCFullYear()}${two(d.getUTCMonth()+1)}${two(d.getUTCDate())}.${ext}`,{type:type.split(';')[0]});
    const url=URL.createObjectURL(file);
    vbox.innerHTML=`<video src="${url}" controls playsinline></video><div class="ctl"><button class="go" id="vsend">Send video</button><a class="btn" id="vsave" href="${url}" download="${file.name}">Save</a></div>${/avc1/.test(type)?'':'<p>This browser made a video that some iPhones won\'t play. Make it in Chrome on an Android phone or in Safari for one that plays everywhere.</p>'}`;
+   if(vbad.msg){const m=document.createElement('p');m.className='vnote';m.textContent=vbad.msg+'. Please send a screenshot of this.';vbox.appendChild(m)}
    const ok=navigator.canShare&&navigator.canShare({files:[file]});if(!ok)$('vsend').style.display='none';
    // Android can refuse to share a big video (Jason, 2026-12-30: "The send button didn't work"): then save it and say where
    const saved=()=>{$('vsave').click();vbox.insertAdjacentHTML('beforeend','<p>Your phone wouldn\'t share a video this big from here, so it\'s been saved to your Downloads. Open Files or Gallery, find the video and share it from there.</p>')};
    $('vsend').onclick=()=>{try{navigator.share({files:[file],title:'Fishing replay, '+day}).catch(e=>{if(e.name!=='AbortError')saved()})}catch(e){saved()}}};
-  vbox.innerHTML='<p>Making the video. It plays through once in real time, so keep this screen on.</p>';
+  vbox.innerHTML='<p>Making the video. It plays through once in real time, so keep this screen on.</p>';vbad.said=0;vbad.msg=null;
   mr.start(1000);if(hooks().onRecordStart)hooks().onRecordStart(performance.now());vloop();start()};
 
  reset();$('clock').textContent=fmt(0);$('spd').textContent='Ready';
