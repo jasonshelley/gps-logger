@@ -12,11 +12,19 @@ import 'repository.dart';
 final _known = <String, List<Way>>{};
 Shore? _builtIn;
 
+/// The map of the water under each trip [tripWays] has worked out.
+final _shores = <String, Shore>{};
+
+String _keyOf(TripData d) => '${d.trip.id} ${d.track.length} ${d.trip.stats.startMs} ${d.catches.length}';
+
+/// The water under [d], once [tripWays] has it. Null until then.
+Shore? knownShore(TripData d) => _shores[_keyOf(d)];
+
 /// How they were getting about through the trip (core/ways.dart). Empty when
 /// the shore under it can't be had: no signal, the first time. Every replay
 /// shows the boat then.
 Future<List<Way>> tripWays(TripData d, http.Client client) async {
-  final t = d.track, key = '${d.trip.id} ${t.length} ${d.trip.stats.startMs} ${d.catches.length}';
+  final t = d.track, key = _keyOf(d);
   if (_known[key] case final w?) return w;
   if (t.length < 3) return const [];
   try {
@@ -32,6 +40,7 @@ Future<List<Way>> tripWays(TripData d, http.Client client) async {
       if (tiles == null) return const [];
       shore = tiles;
     }
+    _shores[key] = shore;
     return _known[key] = waysOf(t, [for (final c in d.catches) if (c.event.t != null) c.event.t!], shore);
   } catch (_) {
     return const [];

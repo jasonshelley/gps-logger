@@ -276,7 +276,16 @@ The TV review still gives Trip Champion to the most fish (`medals` in `assets/re
 - **Weather** comes from Open-Meteo's forecast API for trips in the last 80 days, and from its archive API for older ones: wind and gusts in knots, direction, MSL pressure with its 3-hour trend, and air temperature.
 - **Marine data** comes from Open-Meteo's marine API with `cell_selection=sea`: wave height, period and direction, and sea surface temperature.
 
-The app makes one request of each kind per trip, at the middle of its catches, and caches the responses. Values are interpolated to each catch's minute. Inland water or no network gives a quiet "no data" with a Retry button.
+The app makes one request of each kind per trip, at the middle of its catches rounded to 0.1 degrees (about 10 km, so the fishing spot itself is never sent), and caches the responses. Values are interpolated to each catch's minute. Inland water or no network gives a quiet "no data" with a Retry button.
+
+**The session's line** (`session_conditions.dart`), under the times on the trip page, reads like "NE wind, about 20 km/h · mostly clear · small chop". It's worked out on the phone, and no photo is read or sent:
+
+- **Wind direction** comes from the boat's own drifts when there are at least 3 clear ones (4 to 30 min, 100 m or more) that agree with each other, else from the weather record. If the drifts are over 90° off the record, it may be a current, so no direction is given.
+- **Wind strength** is the record's, to the nearest 5 km/h, as a range if it changed by 10 or more.
+- **Cloud** is the record's, with high cloud counted at 40%, since it's thin and the record overstates it.
+- **Chop** is worked out from the wind and the open water upwind of the boat, and left out where the map runs out before the shore, such as at sea.
+
+It was tried on five Bemm sessions from February 2023, all in fine weather. The words for grey skies and rough water, and where each begins, are guesses until there's a day to check them against. The nearest official wind station is about 50 km away, so the strength is unchecked too.
 
 ## Tested on the real phone
 
