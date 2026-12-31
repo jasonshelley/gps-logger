@@ -305,11 +305,14 @@ List<TrackDot> trackDots(List<TrackPoint> pts, List<bool> inDrift, double stepM,
   return out;
 }
 
+/// How far apart the points of a walk are drawn, and sent to the TV and in links.
+const double walkStepM = 2;
+
 /// The stretches on foot, each as the points its line goes through (Jason,
 /// 2026-12-31: "I'd like the walking to be lines rather than dots"). Points
-/// under [stepM] from the last one are passed over, so that standing still
-/// doesn't make a scribble of the GPS's wander. [inDrift] as in [trackDots].
-List<List<int>> walkLines(List<TrackPoint> p, List<Way> ways, List<bool> inDrift, {double stepM = 8, int gapMs = 5 * 60 * 1000}) {
+/// under [stepM] from the last one are passed over. It was 8 m until 2027-01-01,
+/// but that hid which side of the rocks they were on (stops.dart). [inDrift] as in [trackDots].
+List<List<int>> walkLines(List<TrackPoint> p, List<Way> ways, List<bool> inDrift, {double stepM = walkStepM, int gapMs = 5 * 60 * 1000}) {
   final out = <List<int>>[];
   if (!ways.any((w) => w.by == By.foot)) return out;
   List<int>? line;

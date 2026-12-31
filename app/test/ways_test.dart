@@ -310,11 +310,11 @@ void main() {
     const w = [Way(0, By.car), Way(600000, By.foot), Way(660000, By.boat), Way(9000000, By.foot)];
     double at(int t, [int speed = 120]) => replaySpeed(w, t, 10800000, speed);
     expect(at(599999), 120);
-    expect(at(600000), 20, reason: 'a minute in 3 s');
-    expect(at(659999), 20);
+    expect(at(600000), 10, reason: 'a minute in 6 s');
+    expect(at(659999), 10);
     expect(at(660000), 120);
     expect(at(9500000), 120, reason: 'half an hour on the bank');
-    expect(at(630000, 10), 10, reason: 'never faster');
+    expect(at(630000, 5), 5, reason: 'never faster');
     expect(replaySpeed(const [], 5, 10, 60), 60);
   });
 

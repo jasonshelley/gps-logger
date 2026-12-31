@@ -212,23 +212,13 @@ class ReplayTrack {
     return _Points(Float64List.fromList([for (final i in keep) l.x[i]]), Float64List.fromList([for (final i in keep) l.y[i]]),
         Int64List.fromList([for (final i in keep) l.t[i]]), Uint8List.fromList([for (final i in keep) l.c[i]]));
   }
-
-  /// Works out the lines for every scale from [a] to [b] ahead of a zoom.
-  void prepare(double a, double b) {
-    for (var k = math.min(a, b); k < math.max(a, b) * 2; k *= 2) {
-      _linesAt(k);
-    }
-  }
 }
 
 /// How long, in trip time, a fresh fish takes to reach its full colour.
 const int _soakMs = 30000;
 
-/// A look at the track, and how solid it is.
-typedef TrackLook = ({ReplayCamera camera, double dotLevel, double opacity});
-
 /// The lowest level of dot that shows with the map at rest at [zoom].
-double dotLevelAt(double zoom) => math.max(0, kDotZoom - zoom.floor()).toDouble();
+int dotLevelAt(double zoom) => math.max(0, kDotZoom - zoom.floor());
 
 /// Fish for the hotspots, by where they are in the world and when they show,
 /// and where on the scale red starts.
@@ -245,31 +235,25 @@ class Heat {
 /// Draws the track, the catches and the boat of a replay at a moment.
 ///
 /// The map under it only shows the land and water, so nothing on the map
-/// changes while the boat moves, and the dots and lines keep their size while a
-/// picture of the map grows under them.
+/// changes while the boat moves.
 class ReplayTrackPainter extends CustomPainter {
-  ReplayTrackPainter({required this.track, required this.heat, this.ways = const [], required this.time, required this.looks, required Listenable repaint})
+  ReplayTrackPainter({required this.track, required this.heat, this.ways = const [], required this.time, required this.camera, this.ring, required Listenable repaint})
       : super(repaint: repaint);
 
   final ReplayTrack track;
   final Heat heat;
   final List<Way> ways;
   final ValueGetter<int> time;
-  final ValueGetter<List<TrackLook>> looks;
+  final ValueGetter<ReplayCamera?> camera;
+
+  /// How far the ring round the boat has come, from 0 to 1, if there is one.
+  final ValueGetter<double?>? ring;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.clipRect(Offset.zero & size);
-    for (final l in looks()) {
-      if (l.opacity <= 0) continue;
-      final fade = l.opacity < 1;
-      if (fade) canvas.saveLayer(Offset.zero & size, Paint()..color = Color.fromRGBO(0, 0, 0, l.opacity));
-      _paint(canvas, size, l.camera, l.dotLevel, time());
-      if (fade) canvas.restore();
-    }
-  }
-
-  void _paint(Canvas canvas, Size size, ReplayCamera cam, double dotLevel, int now) {
+    final cam = camera(), now = time();
+    if (cam == null) return;
     final w = size.width, h = size.height, k = cam.k;
     double sx(double x) => (x - cam.x) * k + w / 2;
     double sy(double y) => (y - cam.y) * k + h / 2;
@@ -338,19 +322,16 @@ class ReplayTrackPainter extends CustomPainter {
     }
 
     // everything else, as dots
-    final d = track._dots, lowest = dotLevel.ceil();
-    final aheadDots = <Offset>[], edgeDots = <Offset>[], faintDots = <Offset>[];
+    final d = track._dots, lowest = dotLevelAt(cam.zoom);
+    final aheadDots = <Offset>[], edgeDots = <Offset>[];
     final dots = <int, List<Offset>>{};
     for (var i = 0; i < d.length; i++) {
       final lv = track._levels[i];
-      if (lv < lowest - 1) continue;
+      if (lv < lowest) continue;
       final x = sx(d.x[i]), y = sy(d.y[i]);
       if (off(x, y, x, y)) continue;
       final o = Offset(x, y);
-      if (lv < lowest) {
-        // between two spacings, on the way in or out
-        if (dotLevel < lowest) faintDots.add(o);
-      } else if (d.t[i] > now) {
+      if (d.t[i] > now) {
         aheadDots.add(o);
       } else {
         edgeDots.add(o);
@@ -367,8 +348,6 @@ class ReplayTrackPainter extends CustomPainter {
     final still = kTrackAhead.withValues(alpha: kTrackAheadOpacity);
     canvas.drawPath(ahead, stroke(still, 3));
     canvas.drawPoints(ui.PointMode.points, aheadDots, stroke(still, kDotPx));
-    canvas.drawPoints(ui.PointMode.points, faintDots,
-        stroke(kTrackAhead.withValues(alpha: kTrackAheadOpacity * (lowest - dotLevel)), kDotPx));
     canvas.drawPath(edge, stroke(kTrackOutline.withValues(alpha: 0.85), 7.5));
     colours.forEach((c, p) => canvas.drawPath(p, stroke(c, 4.5)));
     canvas.drawPoints(ui.PointMode.points, edgeDots, stroke(kTrackOutline, kDotPx + 2 * kDotEdge));
@@ -402,6 +381,13 @@ class ReplayTrackPainter extends CustomPainter {
         ..scale(kVehiclePx * z / 64);
       paintVehicle(canvas, wayAt(ways, now), track.crew);
       canvas.restore();
+      final f = ring?.call();
+      if (f != null) {
+        final r = 70 - 48 * Curves.easeOutCubic.transform((f / .75).clamp(0.0, 1.0));
+        final a = math.min(1.0, math.min(f * 8, (1 - f) * 5));
+        canvas.drawCircle(o, r, stroke(kTrackOutline.withValues(alpha: a), 5.5));
+        canvas.drawCircle(o, r, stroke(const Color(0xFFFFD34D).withValues(alpha: a), 3));
+      }
     }
   }
 

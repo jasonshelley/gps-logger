@@ -17,6 +17,8 @@ import '../core/replay_link.dart';
 import '../core/replay_share.dart';
 import '../core/replay_turns.dart';
 import '../core/ways.dart';
+import '../core/session_conditions.dart';
+import '../core/drifts.dart';
 import '../data/repository.dart';
 import '../data/trip_ways.dart';
 import '../main.dart';
@@ -57,6 +59,26 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   TripPhotos? _photos;
   TripConditions? _conditions;
   bool _conditionsLoading = false;
+  // The session's line under its times, for these conditions and ways.
+  (TripConditions?, List<Way>, String?)? _line;
+  String? _conditionsText(TripData d) {
+    final c = _conditions;
+    if (_line case (final was, final ways, final text) when identical(was, c) && identical(ways, _ways)) return text;
+    // A drive or a walk with no fish isn't a session.
+    final text = c?.weather == null || _ashore && d.catches.isEmpty
+        ? null
+        : conditionsLine(
+            weather: c!.weather,
+            startMs: d.trip.stats.startMs,
+            endMs: d.trip.stats.endMs,
+            track: d.track,
+            drifts: findDrifts(d.track, [for (final k in d.catches) ?k.event.t], ways: _ways),
+            ways: _ways,
+            shore: knownShore(d));
+    _line = (c, _ways, text);
+    return text;
+  }
+
 
   // Replay.
   late final Ticker _ticker = createTicker(_tick);
@@ -180,8 +202,9 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     if (map == null || _planSpeed == speed && identical(_planWays, _ways) && _turns.stops.length == _replayPhotos.length) return;
     _planSpeed = speed;
     _planWays = _ways;
-    _turns = _turns.replan(ReplayTurns.plan([for (final p in _replayPhotos) p.$1], map.zoomTimes(speed),
-        (t) => replaySpeed(_ways, t, d.trip.stats.endMs, speed)));
+    _turns = _turns.replan(ReplayTurns.plan([for (final p in _replayPhotos) p.$1], map.cutTimes(speed),
+        (t) => replaySpeed(_ways, t, d.trip.stats.endMs, speed),
+        end: d.trip.stats.endMs));
   }
 
   Future<ImageProvider?> _readPhoto(int i) async {
@@ -195,7 +218,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
 
   Future<void> _loadConditions({bool refresh = false}) async {
     final d = _data;
-    if (d == null || d.catches.every((c) => c.time == null)) return;
+    if (d == null) return;
     setState(() => _conditionsLoading = true);
     try {
       final c = await loadConditions(AppScope.of(context), d, refresh: refresh);
@@ -679,6 +702,10 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
             '${Fmt.time(s.start)} – ${Fmt.time(s.end)}',
             style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
           ),
+          if (_conditionsText(d) case final text?) ...[
+            const SizedBox(height: 2),
+            Text(text, style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+          ],
           if (d.trip.source case final from?) OldTripNote(from),
         ],
       ),
@@ -1073,11 +1100,11 @@ class _Show implements ReplayShow {
   final int speed;
   TripMapState? get _map => screen._mapKey.currentState;
   @override
-  bool get zooming => _map?.moving ?? false;
+  bool get starting => _map?.starting ?? false;
   @override
-  bool get zoomDue => _map?.zoomDue(speed) ?? false;
+  bool get cutDue => _map?.cutDue(speed) ?? false;
   @override
-  void zoom() => _map?.zoom(speed);
+  bool cut() => _map?.cut(speed) ?? true;
   @override
   bool? photo(int? i) => screen._showPhoto(i);
 }

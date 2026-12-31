@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:catch_log/core/drifts.dart';
-import 'package:catch_log/core/geo.dart';
 import 'package:catch_log/core/log_csv.dart';
 import 'package:catch_log/core/replay_camera.dart';
 import 'package:catch_log/core/trips.dart';
@@ -39,65 +38,86 @@ class _Track {
   }
 }
 
-double _across(GeoBounds b) => (b.maxLat - b.minLat) * 111320;
+const _w = 360.0, _h = 780.0;
+const ReplayRoom _right = (left: 108, top: 110, right: 320, bottom: 428), _under = (left: 40, top: 220, right: 320, bottom: 428);
+
+List<ReplayView> _views(_Track k, List<Drift> ds, int speed, {List<Way> ways = const []}) =>
+    replayViews(k.points, ds, speed, ways: ways, w: _w, h: _h, rooms: const [_right, _under]);
+
+/// Metres of ground to a px.
+double _mPerPx(ReplayCamera c) => 40075016 * math.cos(_lat * math.pi / 180) / c.k;
+
+/// Where the boat is on the screen.
+(double, double) _on(ReplayCamera c, _Track k, int t) {
+  final p = positionAt(k.points, t)!;
+  return ((mercatorX(p.$2) - c.x) * c.k + _w / 2, (mercatorY(p.$1) - c.y) * c.k + _h / 2);
+}
 
 void main() {
-  test('the slower they go, the closer it is, with the ramp as one view', () {
-    final k = _Track()
-      ..go(6000, 0, 60); // the drive
-    final parked = k.t;
-    k.wait(4);
-    final walk = k.t;
-    k.go(60, 0, 4);
-    final jetty = k.t;
-    k.wait(6);
-    final leaves = k.t;
-    k.go(1000, 0, 9); // slowly up the channel
-    final open = k.t;
-    k.go(6000, 0, 35);
+  // Jason, 2027-01-01: "I think the fixed zoom works"
+  final k = _Track()..go(6000, 0, 60); // the drive
+  k.wait(2);
+  final walk = k.t;
+  k.go(60, 0, 4);
+  final jetty = k.t;
+  k
+    ..wait(2)
+    ..go(1000, 0, 9)
+    ..go(5000, 1000, 35);
+  final ds = <Drift>[];
+  for (var i = 0; i < 3; i++) {
     final i0 = k.points.length;
     k.go(300, 0, 1.5);
     final i1 = k.points.length - 1;
-    final ds = [Drift(i0, i1, k.points[i0].t, k.points[i1].t)];
-    k.go(-6000, 0, 35);
-    final ways = [Way(k.points.first.t, By.car), Way(walk, By.foot), Way(jetty, By.boat)];
-    final v = replayViews(k.points, ds, 60, ways: ways);
-    expect(v.length, 6, reason: 'drive, ramp, channel, open water, drift, home');
-    final starts = [k.points.first.t, parked, leaves, open, ds.single.startMs, ds.single.endMs];
-    for (var i = 0; i < 6; i++) {
-      expect((v[i].t - starts[i]).abs(), lessThan(25000), reason: '$i');
+    ds.add(Drift(i0, i1, k.points[i0].t, k.points[i1].t));
+    k.go(-300, 40, 12);
+  }
+  k.go(-6000, 0, 35);
+  final ways = [Way(k.points.first.t, By.car), Way(walk, By.foot), Way(jetty, By.boat)];
+
+  test('a few still pictures, never cut within a drift, with the boat in all of them', () {
+    for (final speed in [30, 60, 120, 300, 600]) {
+      final v = _views(k, ds, speed, ways: ways);
+      expect(v.first.t, k.points.first.t);
+      expect(v.length, inInclusiveRange(speed < 300 ? 2 : 1, 7), reason: '$speed');
+      for (final x in v.skip(1)) {
+        // to a tenth of a second on screen
+        expect(ds.where((d) => x.t > d.startMs + 110 * speed && x.t < d.endMs), isEmpty, reason: '$speed');
+      }
+      for (var i = 0; i < v.length; i++) {
+        final to = i + 1 < v.length ? v[i + 1].t : k.points.last.t;
+        for (var t = v[i].t; t < to; t += 1000) {
+          final (x, y) = _on(v[i].camera, k, t);
+          expect(x, inInclusiveRange(38, 322), reason: '$speed, picture $i');
+          expect(y, inInclusiveRange(108, 430), reason: '$speed, picture $i');
+          expect(x > 82 || y > 194, isTrue, reason: 'under the small map');
+        }
+      }
     }
-    final size = [for (final x in v) _across(x.box)];
-    expect(size[1], lessThan(300));
-    expect(size[2], inInclusiveRange(470, 700));
-    expect(size[0], greaterThan(1100));
-    expect(size[3], greaterThan(1100));
-    expect(size[4], lessThan(300));
   });
 
-  test('a walk gets its close view at any speed, and short stops never bounce the camera', () {
-    final k = _Track()
-      ..go(3000, 0, 50)
-      ..wait(1);
-    final walk = k.t;
-    k.go(60, 0, 4);
-    final away = k.t;
-    k
-      ..wait(1)
-      ..go(1500, 0, 30)
-      ..wait(.5)
-      ..go(1500, 0, 30)
-      ..wait(.5)
-      ..go(3000, 0, 30);
-    final ways = [Way(k.points.first.t, By.car), Way(walk, By.foot), Way(away, By.boat)];
-    for (final speed in [60, 300, 1200]) {
-      final v = replayViews(k.points, const [], speed, ways: ways);
-      expect(v.length, 3, reason: '$speed');
-      expect(_across(v[1].box), lessThan(300));
-      expect(v[1].t, lessThanOrEqualTo(walk));
+  test('drifts next to each other share a picture, and a walk gets a close one', () {
+    final v = _views(k, ds, 60, ways: ways);
+    ReplayView at(int t) => v.lastWhere((x) => x.t <= t);
+    expect(at(ds[0].endMs - 1000), at(ds[2].endMs - 1000));
+    expect(_mPerPx(at(ds[1].startMs).camera) * 318, lessThan(900));
+    expect(_mPerPx(at((walk + jetty) ~/ 2).camera) * 318, lessThan(180));
+  });
+
+  test('at a cut the boat stays near where it was on the screen', () {
+    for (final speed in [60, 120]) {
+      final v = _views(k, ds, speed, ways: ways);
+      for (var i = 1; i < v.length; i++) {
+        final (ax, ay) = _on(v[i - 1].camera, k, v[i].t);
+        final (bx, by) = _on(v[i].camera, k, v[i].t);
+        expect(math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)), lessThan(160), reason: '$speed, cut $i');
+      }
     }
-    // and with nowhere known to have been walked, it's too short to stop for
-    expect(replayViews(k.points, const [], 300).length, 1);
+  });
+
+  test('no track or no time gives no pictures', () {
+    expect(replayViews(const [], const [], 60, w: _w, h: _h, rooms: const [_under]), isEmpty);
+    expect(replayViews([k.points.first, k.points.first], const [], 60, w: _w, h: _h, rooms: const [_under]), isEmpty);
   });
 
   test('marks are smaller the wider the view, the same drawn over the map and on it', () {
