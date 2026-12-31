@@ -106,4 +106,5 @@ One thing at a time (agreed with the TV review, 2026-12-30): travel, a photo or 
 
 - Drifting, the boat lies side on: the drift's course plus or minus 90 degrees, whichever is less of a turn when the drift starts, kept for the whole drift. The course comes only from points inside the drift. It sways about 6 to 8 degrees on the replay's own clock, so it stops when the replay does.
 - The opening comments wait until they get out of the car, to get in the boat or walk to the spot (Jason, 2026-12-30). With no car at the start, straight away.
+- Walking is a solid cream line (#FFF4D6) with a drift's width and edge, not dots (Jason, 2026-12-31). Points within 8 m of the last one drawn are passed over; the walk's last point is kept. Same as the TV review.
 - A drift ends where the next move begins (`cleanEnd`, run on each result of `withoutMoves`, with the TV's `END` numbers). The start keeps its hook. On the sample trip the page gives the same drifts as the app's test fixture.
