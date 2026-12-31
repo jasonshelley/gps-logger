@@ -9,6 +9,7 @@ import 'package:sqflite/sqflite.dart';
 import '../ble/protocol.dart';
 import '../core/battery_sets.dart';
 import '../core/catch_events.dart';
+import '../core/fish_judging.dart';
 import '../core/geo.dart';
 import '../core/log_csv.dart';
 import '../core/crc32.dart';
@@ -676,6 +677,21 @@ class Repository {
     } else {
       await ex.insert('settings', {'key': key, 'value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
     }
+  }
+
+  // The big fish they've judged (core/fish_judging.dart). Kept through an erase,
+  // because it's their own answers and nothing could bring it back; it goes by
+  // time, so it fits its trips again if those return.
+  static const _judgingKey = 'judged_fish';
+
+  Future<Judging> judging() async {
+    final raw = await _setting(_judgingKey);
+    return raw == null ? const Judging() : Judging.fromJson(jsonDecode(raw) as Map<String, Object?>);
+  }
+
+  Future<void> setJudging(Judging j) async {
+    await _setSetting(db, _judgingKey, jsonEncode(j.toJson()));
+    _notify();
   }
 
   /// Whether the logger this phone last met records while a phone is connected

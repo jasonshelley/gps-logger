@@ -256,6 +256,20 @@ Photos are looked up by when they were taken (`session_photos.dart`), not when t
 
 The app picks photos taken from 5 min before the trip to 30 min after it. It also takes ones from another time on the same date if they were taken within 300 m of the track (`photoMoment`). Each photo goes to the catch made up to 20 min before it, or up to 3 min after it to allow for clock skew. Time before a catch counts double, so a photo goes to the catch it follows. Photos that don't match a catch are counted as "other photos from this trip".
 
+### Judging the biggest fish
+
+Jason, 2026-12-31: size matters to who's winning, but "we actually generally make it up. From memory." Nothing gets measured on the boat, so they judge it from the photos, "on the couch at home. And not out on the boat."
+
+**Biggest fish** in a session's menu (`ui/fish_judging_screen.dart`, rules in `core/fish_judging.dart`):
+
+1. The photos near each catch of that day come up together (`PhotoService`, on the phone only). They tap the big fish, biggest first, and stop when the rest aren't big. A photo with no fish in it just isn't tapped, so the app doesn't have to know what's a fish. A tap on the name says who really caught it (it changes this judging, not the catch count), and a big fish with no photo can be added.
+2. The day's biggest meets the biggest of the trip's other days, two at a time, until one is left. "Can't split them" shares it.
+3. Then it says who's winning. The **trip champion is the best of three** (Jason's pick, 2026-12-31): most fish, biggest fish and most big fish count one each, and a tie in one gives it to nobody. Fishing from home goes by the day, a trip away by the trip, grouped as in the TV review (`tripGroup`).
+
+The app doesn't measure fish from photos: with nothing of known size in the picture it can't be trusted, and a fish held close to the camera looks bigger. The answers are kept as JSON in the `judged_fish` setting and stay through Start fresh, because nothing could bring them back.
+
+The TV review still gives Trip Champion to the most fish (`medals` in `assets/review/index.html`).
+
 ### Conditions
 
 - **Sun and moon** are calculated on the phone: sunrise and sunset, "40 min after sunrise", and the moon phase and illumination.

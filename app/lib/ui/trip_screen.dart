@@ -23,6 +23,7 @@ import '../data/repository.dart';
 import '../data/trip_ways.dart';
 import '../main.dart';
 import 'catch_card.dart';
+import 'fish_judging_screen.dart';
 import 'format.dart';
 import 'cabin.dart';
 import 'score_card.dart';
@@ -456,6 +457,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     if (mounted) setState(() => _allTime = all);
   }
 
+  void _judgeFish() => Navigator.of(context).push(FishJudgingScreen.route(widget.tripId));
+
   void _tvReview() => Navigator.of(context).push(TvReviewScreen.route(widget.tripId));
 
   void _focusCatch(StoredCatch c) {
@@ -638,6 +641,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
               right: 12,
               child: TripMenu(actions: [
                 (icon: Icons.tv_rounded, label: 'TV review', onTap: _tvReview),
+                (icon: Icons.emoji_events_outlined, label: 'Biggest fish', onTap: _judgeFish),
                 (icon: Icons.send_rounded, label: 'Send replay', onTap: _sendReplay),
                 (icon: Icons.movie_creation_outlined, label: 'Make video', onTap: _makeVideo),
                 (
