@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'geo.dart';
 import 'log_csv.dart';
 import 'place_time.dart';
+import 'stops.dart';
 import 'ways.dart';
 
 /// Where the replay page lives (web/replay/index.html in this repo). The link
@@ -267,9 +268,11 @@ String replayLinkWithin({
   String base = replayPageUrl,
 }) {
   var link = '';
+  // without the GPS's wander where they stopped, as the app draws it
+  final drawn = drawnTrack(points, [for (final c in catches) if (c.t != null) c.t!], ways);
   for (final k in const [1, 2, 4, 8, 16]) {
     final s = replaySessionFrom(
-        points: points, catches: catches, anglers: anglers, minMetres: 10.0 * k, maxGap: Duration(seconds: 30 * k), ways: ways);
+        points: drawn, catches: catches, anglers: anglers, minMetres: 10.0 * k, maxGap: Duration(seconds: 30 * k), ways: ways);
     link = replayLink(s, base: base);
     if (link.length <= maxLength) break;
   }

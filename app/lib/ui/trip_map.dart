@@ -11,6 +11,7 @@ import '../core/geo.dart';
 import '../core/log_csv.dart';
 import '../core/replay_camera.dart';
 import '../core/trips.dart';
+import '../core/stops.dart';
 import '../core/ways.dart';
 import '../data/repository.dart';
 import 'hotspots.dart';
@@ -73,11 +74,16 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   // more on it.
   late List<Drift> _drifts = _findDrifts();
   List<Drift> _findDrifts() => findDrifts(
-      widget.data.track, [for (final c in widget.data.catches) if (c.event.t != null) c.event.t!],
+      widget.data.points, [for (final c in widget.data.catches) if (c.event.t != null) c.event.t!],
       ways: widget.ways);
+  // The trip as it's drawn, without the GPS's wander where they stopped
+  // (core/stops.dart). As many points as logged, so a drift's still fit.
+  late TripData _data = _drawn();
+  TripData _drawn() =>
+      TripData(widget.data.trip, settle(widget.data.points, widget.ways, _drifts), widget.data.catches);
   late List<bool> _inDrift = _markDrifts();
   List<bool> _markDrifts() {
-    final l = List.filled(widget.data.track.length, false);
+    final l = List.filled(_data.track.length, false);
     for (final d in _drifts) {
       for (var i = d.i0 + 1; i <= d.i1; i++) {
         l[i] = true;
@@ -89,7 +95,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   static const _drift = ['==', ['get', 'drift'], true];
   // The stretches on foot, and what's a line rather than dots.
   late List<List<int>> _walks = _findWalks();
-  List<List<int>> _findWalks() => walkLines(widget.data.track, widget.ways, _inDrift, gapMs: segmentGap.inMilliseconds);
+  List<List<int>> _findWalks() => walkLines(_data.track, widget.ways, _inDrift, gapMs: segmentGap.inMilliseconds);
   late List<bool> _isLine = _markLines();
   List<bool> _markLines() {
     final l = [..._inDrift];
@@ -122,9 +128,9 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   // stays 10 to 20 px on screen and a dot never moves (as dots() on the page
   // and TV review).
   late List<TrackDot> _trackDots = _findDots();
-  List<TrackDot> _findDots() => widget.data.track.isEmpty
+  List<TrackDot> _findDots() => _data.track.isEmpty
       ? const []
-      : trackDots(widget.data.track, _isLine, dotStepM(widget.data.track.first.lat), gapMs: segmentGap.inMilliseconds);
+      : trackDots(_data.track, _isLine, dotStepM(_data.track.first.lat), gapMs: segmentGap.inMilliseconds);
   Map<String, dynamic> _dotsGeoJson() {
     return {
       'type': 'FeatureCollection',
@@ -163,6 +169,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     }
     if (identical(oldWidget.ways, widget.ways)) return;
     _drifts = _findDrifts();
+    _data = _drawn();
     _inDrift = _markDrifts();
     _walks = _findWalks();
     _isLine = _markLines();
@@ -198,9 +205,9 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
 
   Map<String, dynamic> _routeGeoJson() {
     final features = <Map<String, dynamic>>[];
-    final index = {for (var i = 0; i < widget.data.track.length; i++) widget.data.track[i]: i};
+    final index = {for (var i = 0; i < _data.track.length; i++) _data.track[i]: i};
     bool inDrift(TrackPoint p) => _inDrift[index[p] ?? 0];
-    for (final seg in splitSegments(widget.data.track)) {
+    for (final seg in splitSegments(_data.track)) {
       // Runs of up to 8 legs with similar speed share one feature, which keeps
       // the feature count down while the replay can still reveal them smoothly.
       var run = <TrackPoint>[];
@@ -234,7 +241,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
       }
       flush();
     }
-    final pts = widget.data.track;
+    final pts = _data.track;
     for (final w in _walks) {
       for (var i = 1; i < w.length; i++) {
         final a = pts[w[i - 1]], b = pts[w[i]];
@@ -305,7 +312,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   }
 
   HeatmapLayerProperties _hotspots() => HeatmapLayerProperties(
-      heatmapRadius: hotRadius(widget.data.track.isEmpty ? 0 : widget.data.track.first.lat),
+      heatmapRadius: hotRadius(_data.track.isEmpty ? 0 : _data.track.first.lat),
       heatmapWeight: 1,
       heatmapIntensity: hotIntensity(_heat.top),
       heatmapColor: hotRamp(_heat.top),
@@ -329,7 +336,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   }
 
   Map<String, dynamic> _endsGeoJson() {
-    final pts = widget.data.track;
+    final pts = _data.track;
     if (pts.isEmpty) return const {'type': 'FeatureCollection', 'features': []};
     Map<String, dynamic> f(TrackPoint p, String kind) => {
           'type': 'Feature',
@@ -379,7 +386,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
 
   LatLngBounds? _bounds() {
     final b = widget.data.trip.stats.bounds ??
-        GeoBounds.of([for (final p in widget.data.track) (p.lat, p.lon)]);
+        GeoBounds.of([for (final p in _data.track) (p.lat, p.lon)]);
     if (b == null) return null;
     // Pad a single-point trip so the camera has something to fit.
     const e = 0.002;
@@ -417,7 +424,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
       for (final (kmh, c) in speedRamp) ...[kmh, colorHex(c)],
     ];
 
-    final lat = widget.data.track.isEmpty ? 0.0 : widget.data.track.first.lat;
+    final lat = _data.track.isEmpty ? 0.0 : _data.track.first.lat;
     await m.addHeatmapLayer(
         'heat',
         'hotspots',
@@ -522,7 +529,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     _fitted = true;
     if (_want != _have) unawaited(_apply());
     // The second map for the replay, once this one has had time to load.
-    if (!_two && widget.data.track.length > 1) {
+    if (!_two && _data.track.length > 1) {
       Future<void>.delayed(const Duration(milliseconds: 1500), () {
         if (!mounted) return;
         setState(() => _two = true);
@@ -656,7 +663,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   List<Way>? _viewWays;
   List<ReplayView> _viewsAt(int speed) {
     if (_views == null || _viewSpeed != speed || !identical(_viewWays, widget.ways)) {
-      _views = replayViews(widget.data.track, _drifts, speed, ways: widget.ways);
+      _views = replayViews(_data.track, _drifts, speed, ways: widget.ways);
       _viewSpeed = speed;
       _viewWays = widget.ways;
     }
@@ -693,7 +700,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   late final _eased = CurvedAnimation(parent: _zoom, curve: Curves.easeInOutCubic);
   final _time = ValueNotifier<int>(0);
   late ReplayTrack _track = _makeTrack();
-  ReplayTrack _makeTrack() => ReplayTrack(widget.data, _drifts, _trackDots, walks: _walks);
+  ReplayTrack _makeTrack() => ReplayTrack(_data, _drifts, _trackDots, walks: _walks);
 
   /// Sends map [i] to [c] and loads what it shows there.
   Future<void> _load(int i, ReplayCamera c) {
@@ -955,7 +962,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
           await m.setLayerFilter('catch-pin', shown);
           await m.setLayerFilter('catch-halo', shown);
           await m.setLayerFilter('hotspots', shown);
-          final pos = positionAt(widget.data.track, t);
+          final pos = positionAt(_data.track, t);
           if (pos != null) {
             await m.setGeoJsonSource('boat', _point(pos.$1, pos.$2, wayAt(widget.ways, t), _track.heading(t)));
           }

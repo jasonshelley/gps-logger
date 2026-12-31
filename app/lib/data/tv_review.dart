@@ -5,6 +5,7 @@ import '../core/drifts.dart';
 import '../core/geo.dart';
 import '../core/place_time.dart';
 import '../core/replay_link.dart';
+import '../core/stops.dart';
 import '../core/ways.dart';
 import 'repository.dart';
 
@@ -160,7 +161,7 @@ int _offset(DateTime t) => t.timeZoneOffset.inMinutes;
 
 Map<String, Object?> _session(TripData d, List<String> two, List<ReviewPhoto> photos, List<Way> ways) {
   final drifts = findDrifts(d.points, [for (final c in d.catches) if (c.event.t != null) c.event.t!], ways: ways);
-  final thin = thinTrack(d.points, ways: ways, times: [for (final f in drifts) ...[f.startMs, f.endMs]]);
+  final thin = thinTrack(settle(d.points, ways, drifts), ways: ways, times: [for (final f in drifts) ...[f.startMs, f.endMs]]);
   final start = thin.first.time.millisecondsSinceEpoch ~/ 1000;
   int since(int ms) => ms ~/ 1000 - start;
   final pts = <int>[];
