@@ -7,6 +7,7 @@ import 'package:catch_log/core/geo.dart';
 import 'package:catch_log/core/log_csv.dart';
 import 'package:catch_log/core/replay_camera.dart';
 import 'package:catch_log/core/trips.dart';
+import 'package:catch_log/core/ways.dart';
 import 'package:catch_log/data/repository.dart';
 import 'package:catch_log/ui/trip_map.dart';
 import 'package:flutter/foundation.dart';
@@ -341,6 +342,36 @@ void main() {
     expect(map.props['hotspots']!['heatmap-intensity'], closeTo(1 / .3989422804 / 5, 1e-6));
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('a walk that is only known once the map is up turns from dots into a line', (tester) async {
+    final old = MapLibrePlatform.createInstance;
+    addTearDown(() => MapLibrePlatform.createInstance = old);
+    _FakeMap.all.clear();
+    var n = 0;
+    MapLibrePlatform.createInstance = () {
+      final m = _FakeMap(n++);
+      _FakeMap.all.add(m);
+      return m;
+    };
+    final data = _sample(), p = data.track;
+    Future<void> show(List<Way> ways) async {
+      await tester.pumpWidget(MaterialApp(home: TripMap(data: data, bottomPadding: 0, ways: ways)));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    List<Map> features(String id) => [for (final f in _FakeMap.all.first.sources[id]!['features'] as List) f as Map];
+    bool walk(Map f) => (f['properties'] as Map)['d'] == -2;
+    int early(Iterable<Map> l) => l.where((f) => ((f['properties'] as Map)['t'] as int) < p[40].t).length;
+    await show(const []);
+    expect(features('route').where(walk), isEmpty);
+    expect(early(features('dots')), greaterThan(0));
+    await show([Way(p.first.t, By.foot), Way(p[40].t, By.boat)]);
+    expect(features('route').where(walk), isNotEmpty);
+    expect(early(features('dots')), 0);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('both maps are satellite pictures, and a slow view holds the boat only until it has loaded', (tester) async {

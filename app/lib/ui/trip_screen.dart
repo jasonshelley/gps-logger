@@ -802,7 +802,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
           const SizedBox(height: 12),
           const _SpeedLegend(),
           const SizedBox(height: 8),
-          Align(alignment: Alignment.centerLeft, child: _DriftLegend(tripAnglers(d.trip.stats.catchesByAngler).take(2).toList())),
+          Align(alignment: Alignment.centerLeft, child: _DriftLegend(tripAnglers(d.trip.stats.catchesByAngler).take(2).toList(), walked: _ways.any((w) => w.by == By.foot))),
         ],
       ),
     );
@@ -1012,8 +1012,9 @@ class MomentBanner extends StatelessWidget {
 }
 
 class _DriftLegend extends StatelessWidget {
-  const _DriftLegend(this.anglers);
+  const _DriftLegend(this.anglers, {this.walked = false});
   final List<String> anglers;
+  final bool walked;
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
@@ -1022,9 +1023,16 @@ class _DriftLegend extends StatelessWidget {
       runSpacing: 4,
       children: [
         Text('Drifts, by who caught more', style: style),
-        for (final (c, name) in [for (final a in anglers) (driftColor(a), a), (kDriftTie, 'Tie'), (kDriftNone, 'No fish')])
+        for (final (c, name) in [for (final a in anglers) (driftColor(a), a), (kDriftTie, 'Tie'), (kDriftNone, 'No fish'), if (walked) (kWalk, 'On foot')])
           Row(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: 16, height: 6, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(3))),
+            Container(
+                width: 16,
+                height: 6,
+                decoration: BoxDecoration(
+                    color: c,
+                    borderRadius: BorderRadius.circular(3),
+                    // as pale as the page behind it, so it has the track's edge
+                    border: c == kWalk ? Border.all(color: kTrackOutline) : null)),
             const SizedBox(width: 6),
             Text(name, style: style),
           ]),

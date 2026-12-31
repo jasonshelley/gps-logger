@@ -71,6 +71,10 @@ int _bucket(double? kmh) => ((kmh ?? 0) / _speedStep).round().clamp(0, _speedCol
 /// "grey for no catches, and orange for a tie").
 const kDriftNone = Color(0xFFA9B2B8), kDriftTie = Color(0xFFFF9800);
 
+/// The line for a stretch on foot. Not a speed colour: walking pace is the
+/// purple and blue that a drift has for the two anglers.
+const kWalk = Color(0xFFFFF4D6);
+
 /// An angler's colour for a drift, light enough to show on a satellite picture.
 Color driftColor(String angler) {
   final c = anglerColor(angler);
@@ -88,8 +92,17 @@ class _Points {
 
 /// A trip's track, ready to be drawn over the map by [ReplayTrackPainter].
 class ReplayTrack {
-  ReplayTrack(this.data, List<Drift> drifts, List<TrackDot> dots)
+  ReplayTrack(this.data, List<Drift> drifts, List<TrackDot> dots, {List<List<int>> walks = const []})
       : _drifts = drifts,
+        _walks = [
+          for (final l in walks)
+            _Points(
+              Float64List.fromList([for (final i in l) mercatorX(data.track[i].lon)]),
+              Float64List.fromList([for (final i in l) mercatorY(data.track[i].lat)]),
+              Int64List.fromList([for (final i in l) data.track[i].t]),
+              Uint8List(l.length),
+            )
+        ],
         _lines = [
           for (final d in drifts)
             _Points(
@@ -176,14 +189,15 @@ class ReplayTrack {
 
   final List<Drift> _drifts;
   final List<_Points> _lines; // one for each drift
+  final List<_Points> _walks; // and for each stretch on foot
   final _Points _dots;
   final Uint8List _levels;
 
-  // The lines with only as many points as show at a scale, per doubling of it.
+  // The lines, the drifts and then the walks, with only as many points as show at a scale, per doubling of it.
   final _thinned = <int, List<_Points>>{};
   List<_Points> _linesAt(double k) => _thinned.putIfAbsent((math.log(k) / math.ln2).floor(), () {
         final gap = 1 / math.pow(2, (math.log(k) / math.ln2).floor());
-        return [for (final l in _lines) _thin(l, gap)];
+        return [for (final l in [..._lines, ..._walks]) _thin(l, gap)];
       });
 
   static _Points _thin(_Points l, double gap) {
@@ -280,12 +294,12 @@ class ReplayTrackPainter extends CustomPainter {
         pxPerM,
         top: heat.top);
 
-    // the drifts, as lines
+    // the drifts and the stretches on foot, as lines
     final ahead = ui.Path(), edge = ui.Path();
     final colours = <Color, ui.Path>{};
     final tints = track.driftColors(now);
     for (final (n, l) in track._linesAt(k).indexed) {
-      final p = colours.putIfAbsent(tints[n], ui.Path.new);
+      final p = colours.putIfAbsent(n < tints.length ? tints[n] : kWalk, ui.Path.new);
       int? pen; // 1 is what's been drawn, -1 what's still to come
       for (var i = 1; i < l.length; i++) {
         final ax = sx(l.x[i - 1]), ay = sy(l.y[i - 1]);
@@ -306,6 +320,9 @@ class ReplayTrackPainter extends CustomPainter {
           final ex = bx, ey = by;
           bx = ax + (bx - ax) * f;
           by = ay + (by - ay) * f;
+          // on foot the points between were passed over, so right to where they are
+          final at = n < tints.length ? null : positionAt(track.data.track, now);
+          if (at != null) (bx, by) = (sx(mercatorX(at.$2)), sy(mercatorY(at.$1)));
           ahead
             ..moveTo(bx, by)
             ..lineTo(ex, ey);
