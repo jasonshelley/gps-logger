@@ -130,7 +130,6 @@ svg text{font-family:Fredoka,sans-serif}
 #ban span{display:inline-block;font:700 84px/1 Fredoka,sans-serif;color:#fff;border:8px solid var(--gold);border-radius:34px;padding:22px 56px 28px;animation:ban 2.4s both}
 @keyframes ban{0%{opacity:0;transform:scale(.4)}12%{opacity:1;transform:scale(1.08)}18%,82%{opacity:1;transform:none}100%{opacity:0;transform:scale(.95)}}
 #ban .hi{position:absolute;left:0;top:20px}/* beside the drift the camera has closed in on */
-#ban .dry{background:rgba(20,25,29,.92);border-color:#fff;font-size:60px;padding:20px 50px 26px;animation-duration:4s}#ban .dry small{display:block;font-size:34px;font-weight:500;margin-top:14px}
 #ban .vs{background:rgba(20,25,29,.92);animation-duration:3s}#ban .vs i{font-style:normal;border-radius:22px;padding:4px 30px 12px}
 /* a photo, when the boat reaches the time it was taken */
 #pic{position:absolute;left:0;top:0}
@@ -329,8 +328,8 @@ let cam={k:1,x:0,y:0},view=null,world=null,move=null,gl=null;
 // they can't be had, with no signal say, the drawn map: the shapes built in, or OpenFreeMap's tiles somewhere else.
 let sat=!!TILES;const pics=()=>sat||!!world.ground;        // pics: the land is ready-made pictures that slide
 function setGround(w){if(w===world)return;world=w;view=null;dry=null;const g=pics();land.forEach(c=>{show1(c,0);c.world=null});$('gl').className=g?'':gl?'on':'';if(!g)tiles()}
-// The satellite tiles, each {img, ok, bad}, the latest used last. One canvas holds all that a view shows, so a zoom only
-// has to slide and fade it.
+// The satellite tiles, each {img, ok, bad}, the latest used last. One canvas holds all that a view shows, so a move
+// between screens only has to slide and fade it.
 const DEEP='#16323a',tileOf=new Map();let had=0,lost=0,soon=0;
 function tile(z,x,y){const n=2**z,url=TILES.url.replace('{z}',z).replace('{x}',(x%n+n)%n).replace('{y}',y);let t=tileOf.get(url);
  if(t){tileOf.delete(url);tileOf.set(url,t);return t}
@@ -403,7 +402,7 @@ const TILE_STYLE={version:8,sources:{omt:{type:'vector',url:'https://tiles.openf
 // Everything the move shows is drawn before it starts. Then each picture gets its whole path at once, and the browser
 // slides them without this script (Web Animations), so a busy phone can't hold the camera up. o.also gives more things
 // to move, each [element, transform at a view, opacity at a time from 0 to 1], and o.done runs on arrival.
-const ZOOM_MS=1200,ramp=(f,a,b)=>Math.max(0,Math.min(1,(f-a)/(b-a)));
+const ramp=(f,a,b)=>Math.max(0,Math.min(1,(f-a)/(b-a)));
 const camAt=(b,s)=>{const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1]));return{k,x:(s[0]+s[2])/2-(b[0]+b[2])/2*k,y:(s[1]+s[3])/2-(b[1]+b[3])/2*k}};
 // the way from one view to another: the middle of the screen moves in a straight line on the map while the scale eases
 // When one takes in the whole of the other, one point stays still, so that it does all the way.

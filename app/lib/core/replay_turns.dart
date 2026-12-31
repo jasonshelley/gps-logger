@@ -5,21 +5,20 @@ import 'dart:math' as math;
 
 /// Where the replay stops for a photo.
 class PhotoStop {
-  const PhotoStop(this.at, {this.afterZoom = false});
+  const PhotoStop(this.at);
   final int at; // ms, as the track's times
-  final bool afterZoom; // it shares its stop with a zoom, which goes first
 }
 
 /// What the replay shows, for [ReplayTurns] to direct.
 abstract class ReplayShow {
-  /// The camera is on its way.
-  bool get zooming;
+  /// The replay isn't up on the map yet.
+  bool get starting;
 
-  /// The camera should be somewhere else by now.
-  bool get zoomDue;
+  /// The next picture should be up by now.
+  bool get cutDue;
 
-  /// Sends it there, if that view has loaded.
-  void zoom();
+  /// Puts it up, if it has loaded. Whether it did.
+  bool cut();
 
   /// Shows photo [i]: true if it's up, false if it can't be read, and null if
   /// it hasn't loaded yet. With no [i], puts the last one away.
@@ -29,23 +28,25 @@ abstract class ReplayShow {
 /// One thing at a time, with the boat still in between (Jason, 2026-12-30: "The
 /// synchronization between the traveling and the photos and the zooming is still
 /// a problem", then "a distinct pause, please"). The TV review and the replay
-/// page keep the same times.
+/// page keep the same times. A cut to the next picture takes no time, and the
+/// boat doesn't wait for it (Jason, 2027-01-01: "Let's try and avoid waiting").
 class ReplayTurns {
   ReplayTurns(this.stops);
 
   final List<PhotoStop> stops;
 
   static const settle = Duration(milliseconds: 400); // as the boat stops
-  static const hold = Duration(milliseconds: 700); // after a photo stop or a zoom
+  static const hold = Duration(milliseconds: 700); // after a photo stop
   static const wait = Duration(milliseconds: 2500); // at most, for what's next to load
   static const photoFor = Duration(milliseconds: 3200);
   static const nearMs = 1500; // on screen
 
-  /// Where to stop for photos taken at [photos] (in order), with the camera
-  /// moving at [zooms]. Photos close together share a stop, and one close to a
-  /// zoom shares the zoom's, so there's no tiny hop between two stops.
-  /// [speedAt] is the replay's speed at a time.
-  static List<PhotoStop> plan(List<int> photos, List<int> zooms, double Function(int t) speedAt) {
+  /// Where to stop for photos taken at [photos] (in order), with a cut at each
+  /// of [cuts]. Photos close together share a stop, and one that comes just
+  /// after a cut waits a moment, so there's time to see where they are.
+  /// [speedAt] is the replay's speed at a time, and [end] is when it's over.
+  static List<PhotoStop> plan(List<int> photos, List<int> cuts, double Function(int t) speedAt,
+      {required int end}) {
     final out = <PhotoStop>[];
     int? first;
     for (final t in photos) {
@@ -55,10 +56,10 @@ class ReplayTurns {
         continue;
       }
       first = t;
-      final z = zooms.where((z) => (z - t).abs() <= near).firstOrNull;
-      out.add(z == null ? PhotoStop(t) : PhotoStop(z, afterZoom: t >= z));
+      final cut = cuts.where((c) => c <= t && t - c < near).lastOrNull;
+      out.add(PhotoStop(cut == null ? t : math.max(t, math.min(end, (cut + near).round()))));
     }
-    // two photos near one zoom, or a zoom between two photos, keep their order
+    // one that waited doesn't change the order
     for (var i = 1; i < out.length; i++) {
       if (out[i].at < out[i - 1].at) out[i] = out[i - 1];
     }
@@ -69,7 +70,7 @@ class ReplayTurns {
 
   /// Where the boat is.
   int? at;
-  bool _photo = false, _zoomed = false, _still = false;
+  bool _photo = false, _still = false;
   Duration _until = Duration.zero;
   Duration? _late;
 
@@ -84,7 +85,7 @@ class ReplayTurns {
       if (_next < 0) _next = stops.length;
     }
     at = t;
-    _photo = _zoomed = _still = false;
+    _photo = _still = false;
     _until = Duration.zero;
     _late = null;
   }
@@ -94,7 +95,6 @@ class ReplayTurns {
     .._next = math.min(_next, stops.length)
     ..at = at
     .._photo = _photo
-    .._zoomed = _zoomed
     .._still = _still
     .._until = _until;
 
@@ -114,19 +114,9 @@ class ReplayTurns {
       _until = now + hold;
       return false;
     }
-    if (show.zooming) {
-      _zoomed = true;
-      return false;
-    }
-    if (_zoomed) {
-      _zoomed = false;
-      _still = true;
-      _until = now + hold;
-    }
-    if (now < _until) return false;
-    final zoom = show.zoomDue;
-    final photo = _next < stops.length && stops[_next].at <= t && !(zoom && stops[_next].afterZoom);
-    if (!photo && !zoom) {
+    if (show.starting || now < _until) return false;
+    if (show.cutDue && !show.cut()) return false; // the map gives a view 2.5 s to load
+    if (_next >= stops.length || stops[_next].at > t) {
       _still = false;
       _late = null;
       return true;
@@ -136,17 +126,13 @@ class ReplayTurns {
       _until = now + settle;
       return false;
     }
-    if (photo) {
-      final late = _late ??= now + wait;
-      final up = show.photo(_next);
-      if (up == null && now < late) return false; // it waits for it here
-      _late = null;
-      _next++;
-      _photo = up == true;
-      _until = _photo ? now + photoFor : now;
-      return false;
-    }
-    show.zoom(); // the map gives a view 2.5 s to load
+    final late = _late ??= now + wait;
+    final up = show.photo(_next);
+    if (up == null && now < late) return false; // it waits for it here
+    _late = null;
+    _next++;
+    _photo = up == true;
+    _until = _photo ? now + photoFor : now;
     return false;
   }
 

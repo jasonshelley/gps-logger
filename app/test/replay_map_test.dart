@@ -9,6 +9,7 @@ import 'package:catch_log/core/replay_camera.dart';
 import 'package:catch_log/core/trips.dart';
 import 'package:catch_log/core/ways.dart';
 import 'package:catch_log/data/repository.dart';
+import 'package:catch_log/ui/mini_map.dart';
 import 'package:catch_log/ui/trip_map.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -200,21 +201,7 @@ void main() {
     expect(back.k / c.k, closeTo(1, 1e-6));
   });
 
-  test('a zoom keeps one point still, and leaves nothing bare', () {
-    final wide = ReplayCamera.of(-37.75, 149.1, 13), close = ReplayCamera.of(-37.752, 149.103, 17);
-    final u = (close.x * close.k - wide.x * wide.k) / (close.k - wide.k); // the still point
-    for (final f in [.2, .5, .8]) {
-      final m = wide.towards(close, f);
-      expect((u - m.x) * m.k, closeTo((u - wide.x) * wide.k, .01));
-    }
-    expect(wide.bareTowards(close, 360, 780), lessThan(.02));
-    expect(close.bareTowards(wide, 360, 780), lessThan(.02));
-    // a drift five screens away can't be slid to
-    final far = ReplayCamera(close.x + 5 * 360 / close.k, close.y, close.k);
-    expect(close.bareTowards(far, 360, 780), greaterThan(.5));
-  });
-
-  testWidgets('a playing replay leaves the map on screen alone, and holds while it zooms', (tester) async {
+  testWidgets('a playing replay leaves the map on screen alone, and cuts from one to the other', (tester) async {
     tester.view
       ..physicalSize = const Size(720, 1560)
       ..devicePixelRatio = 2;
@@ -257,40 +244,39 @@ void main() {
     expect(first.props['route-ghost'], containsPair('line-width', 3.0));
 
     // Playing: as the trip screen does it, 60 steps a second.
-    var t = s.startMs, moves = 0, was = false, front = 0, held = 0;
+    var t = s.startMs, cuts = 0, front = 0, held = 0;
     map.setReplayTime(t, speed: speed, playing: true);
     for (var f = 0; f < 60 * 240 && t < s.endMs; f++) {
       await tester.pump(const Duration(milliseconds: 16));
-      if (map.moving) {
-        held++;
-        if (moves < 6 && held % 12 == 0) await save('m$moves-${held.toString().padLeft(3, '0')}');
-        expect(held, lessThan(300), reason: 'stuck');
-      } else {
-        if (was) {
-          moves++;
-          held = 0;
-          front = 1 - front;
-          if (moves > 1) {
-            for (final m in _FakeMap.all) {
-              m.calls.clear();
-            }
-          }
-          await save('v$moves');
-        }
-        final next = map.nextView(t, speed);
-        t += 16 * speed;
-        if (next != null && t > next) t = next;
-        map.setReplayTime(math.min(t, s.endMs), speed: speed, playing: true);
-        while (map.zoomDue(speed)) {
-          map.zoom(speed);
-          await tester.pump(const Duration(milliseconds: 16));
-          expect(held++, lessThan(300), reason: 'stuck');
-        }
-        if (moves > 1) expect([first, second][front].calls, isEmpty, reason: 'the map on screen was touched');
+      if (map.starting) {
+        expect(held++, lessThan(300), reason: 'stuck');
+        continue;
       }
-      was = map.moving;
+      if (map.cutDue(speed)) {
+        if (!map.cut(speed)) {
+          expect(held++, lessThan(300), reason: 'stuck');
+          continue;
+        }
+        expect(map.cutDue(speed), isFalse, reason: 'it takes no time');
+        expect([first, second][1 - front].camera.value.zoom, isNot(12), reason: 'it was there already');
+        cuts++;
+        front = 1 - front;
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 250));
+        await save('c$cuts');
+        for (final m in _FakeMap.all) {
+          m.calls.clear();
+        }
+      }
+      held = 0;
+      final next = map.nextView(t, speed);
+      t += 16 * speed;
+      if (next != null && t > next) t = next;
+      map.setReplayTime(math.min(t, s.endMs), speed: speed, playing: true);
+      if (cuts > 0) expect([first, second][front].calls, isEmpty, reason: 'the map on screen was touched');
     }
-    expect(moves, greaterThan(3));
+    expect(cuts, greaterThan(2));
+    expect(find.byType(MiniMap), findsOneWidget);
     expect(first.hidden, contains('route-line'));
 
     // Over: the first map has it back, with its layers.
@@ -300,7 +286,8 @@ void main() {
     }
     await save('end');
     expect(first.hidden, isEmpty);
-    expect(map.moving, isFalse);
+    expect(map.starting, isFalse);
+    expect(find.byType(MiniMap), findsNothing);
     // and "Show all" brings back the whole trip
     map.setReplayTime(null);
     await tester.pump(const Duration(milliseconds: 100));
@@ -403,26 +390,22 @@ void main() {
     expect(first.props['dots-ghost'], containsPair('circle-color', '#ffffff'));
 
     // Playing with a slow signal: a view that's late holds the boat, 2.5 s at
-    // most and then the zoom, and it never goes on without its view.
+    // most, and it never goes on without its view.
     first.idleAfter = second.idleAfter = const Duration(milliseconds: 2000);
-    var t = s.startMs + 600000, held = 0, most = 0, waits = 0;
+    var t = s.startMs + 600000, waits = 0, cuts = 0;
     for (var f = 0; f < 60 * 40; f++) {
       await tester.pump(const Duration(milliseconds: 16));
-      if (map.moving) {
-        most = math.max(most, ++held);
-        continue;
-      }
-      held = 0;
-      if (map.zoomDue(120)) {
+      if (map.starting) continue;
+      if (map.cutDue(120) && !map.cut(120)) {
         expect(++waits * 16, lessThan(2600));
-        map.zoom(120);
         continue;
       }
+      if (waits > 0) cuts++;
       waits = 0;
       t += 16 * 120;
       map.setReplayTime(math.min(t, s.endMs), speed: 120, playing: true);
     }
-    expect(most * 16, inInclusiveRange(1100, 1400));
+    expect(cuts, greaterThan(0));
     expect(first.hidden, contains('route-line'));
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
