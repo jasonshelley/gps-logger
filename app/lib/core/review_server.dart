@@ -23,6 +23,9 @@ class ReviewServer {
   /// spot on the shore. Nothing else is given out by name.
   static const scripts = {'rocks.js', 'rocks_scene.js', 'rocks_sky.js', 'three.module.min.js'};
 
+  /// The pictures of the bottom (tools/make_review_bed.py).
+  static final bed = RegExp(r'^bed-[a-z0-9-]+\.webp$');
+
   /// Answer other devices on the Wi-Fi too.
   bool shared = false;
   int _wrong = 0;
@@ -105,6 +108,10 @@ class ReviewServer {
           ..contentType = ContentType.json
           ..set(HttpHeaders.cacheControlHeader, 'no-store');
         res.write(keys);
+      } else if (path.length == 2 && bed.hasMatch(path[1])) {
+        final bytes = await _script(path[1]);
+        res.headers.contentType = ContentType('image', 'webp');
+        res.add(bytes);
       } else if (path.length == 2 && scripts.contains(path[1])) {
         final bytes = await _script(path[1]);
         res.headers.contentType = ContentType('text', 'javascript', charset: 'utf-8');

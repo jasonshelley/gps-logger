@@ -69,7 +69,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
 
   ReviewServer? _server;
   String? _address;
-  String _asset = '', _ground = '';
+  String _asset = '', _ground = '', _beds = '[]';
   Uint8List _font = Uint8List(0);
   late final AppLifecycleListener _life;
 
@@ -119,6 +119,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
       }
       _asset = await rootBundle.loadString('assets/review/index.html', cache: false);
       _ground = await rootBundle.loadString('assets/review/ground.json', cache: false);
+      _beds = await rootBundle.loadString('assets/review/beds.json', cache: false);
       _font = (await rootBundle.load('assets/fonts/Fredoka.ttf')).buffer.asUint8List();
       _all = all;
       _home = home;
@@ -185,7 +186,7 @@ class _TvReviewScreenState extends State<TvReviewScreen> {
         );
 
   Future<ReviewServer> _serve() async => _server ??= await ReviewServer.start(
-        page: () => reviewPage(_asset, ground: _ground, font: _font, data: _data, tiles: reviewTiles),
+        page: () => reviewPage(_asset, ground: _ground, beds: _beds, font: _font, data: _data, tiles: reviewTiles),
         photo: (i) async => i >= 0 && i < _shots.length ? _shots[i].read() : null,
         script: (name) async => (await rootBundle.load('assets/review/$name')).buffer.asUint8List(),
       );
