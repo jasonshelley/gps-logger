@@ -6,6 +6,8 @@
 
 #include <stdint.h>
 
+#include "sync_progress.h"
+
 namespace bletx {
 
 struct Status {
@@ -13,8 +15,7 @@ struct Status {
   bool connected = false;
   bool sending = false;
   char segment[24] = "";    // piece being sent, or last sent, e.g. "track 30 Nov"
-  uint32_t sent = 0;        // bytes of that piece sent so far
-  uint32_t size = 0;
+  SyncProgress progress;    // of the whole sync, not just that piece
   int32_t bytesLeft = -1;   // bytes the connected phone doesn't have yet; -1 = unknown
   char lastMsg[48] = "";    // e.g. "Up to date"
 };

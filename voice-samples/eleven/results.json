@@ -1,0 +1,216 @@
+{
+ "voices": {
+  "status": 200,
+  "all": [
+   [
+    "Roger - Laid-Back, Casual, Resonant",
+    "premade",
+    "american"
+   ],
+   [
+    "Sarah - Mature, Reassuring, Confident",
+    "premade",
+    "american"
+   ],
+   [
+    "Laura - Enthusiast, Quirky Attitude",
+    "premade",
+    "american"
+   ],
+   [
+    "Charlie - Deep, Confident, Energetic",
+    "premade",
+    "australian"
+   ],
+   [
+    "George - Warm, Captivating Storyteller",
+    "premade",
+    "british"
+   ],
+   [
+    "Callum - Husky Trickster",
+    "premade",
+    "american"
+   ],
+   [
+    "River - Relaxed, Neutral, Informative",
+    "premade",
+    "american"
+   ],
+   [
+    "Harry - Fierce Warrior",
+    "premade",
+    "american"
+   ],
+   [
+    "Liam - Energetic, Social Media Creator",
+    "premade",
+    "american"
+   ],
+   [
+    "Alice - Clear, Engaging Educator",
+    "premade",
+    "british"
+   ],
+   [
+    "Matilda - Knowledgable, Professional",
+    "premade",
+    "american"
+   ],
+   [
+    "Will - Relaxed Optimist",
+    "premade",
+    "american"
+   ],
+   [
+    "Jessica - Playful, Bright, Warm",
+    "premade",
+    "american"
+   ],
+   [
+    "Eric - Smooth, Trustworthy",
+    "premade",
+    "american"
+   ],
+   [
+    "Bella - Professional, Bright, Warm",
+    "premade",
+    "american"
+   ],
+   [
+    "Chris - Charming, Down-to-Earth",
+    "premade",
+    "american"
+   ],
+   [
+    "Brian - Deep, Resonant and Comforting",
+    "premade",
+    "american"
+   ],
+   [
+    "Daniel - Steady Broadcaster",
+    "premade",
+    "british"
+   ],
+   [
+    "Lily - Velvety Actress",
+    "premade",
+    "british"
+   ],
+   [
+    "Adam - Dominant, Firm",
+    "premade",
+    "american"
+   ],
+   [
+    "Bill - Wise, Mature, Balanced",
+    "premade",
+    "american"
+   ]
+  ]
+ },
+ "library": {
+  "found": [
+   {
+    "name": "Maurice - Australian Ads",
+    "voice_id": "NuKmd2SdjmAFaiRGFW7W",
+    "use_case": "advertisement",
+    "descriptive": "deep",
+    "description": "Australian ad voice. Mid-deep, warm, believable bloke with a bit of Queensland, not bogan. Built for commercials, promos, and brand spots. Also great for narration.\n"
+   },
+   {
+    "name": "Danny - Thick Australian Accent",
+    "voice_id": "dSX8MUEljgxrFygPwhF5",
+    "use_case": "characters_animation",
+    "descriptive": "casual",
+    "description": "Thick Aussie bloke with a broad, laid-back Australian accent and dry, deadpan humour. Drawn-out vowels, natural slang, and a cheeky grin in every line. Best for funny Aussie ads and promos, comedy skits, game characters, animated shorts, and social media voiceovers."
+   },
+   {
+    "name": "Scotty - Newsreader from Australia",
+    "voice_id": "PHu8g8qpgxBEhHYfNhFa",
+    "use_case": "entertainment_tv",
+    "descriptive": "professional",
+    "description": "Warm and authoritative news anchor to deliver breaking news, sport and weather across international radio, television and social news bulletins."
+   },
+   {
+    "name": "Charlie - Deep, Confident, Energetic",
+    "voice_id": "7AJyv0vI6pBx5JTb9p6C",
+    "use_case": "informative_educational",
+    "descriptive": "confident",
+    "description": "Upbeat Australian 25-45 yo Australian Male. The guy who you trust, giving you 'the good oil' while still remaining genuine. Aussie upbeat positive tradie, training, podcasting, IVR. Recorded on Protools 192k, 48k, Neumann U89, no eq or compression. On of the original Elevenlabs Default voices. "
+   },
+   {
+    "name": "Stuart - Energetic and enthusiastic",
+    "voice_id": "HDA9tsk27wYi3uq0fPcK",
+    "use_case": "informative_educational",
+    "descriptive": "upbeat",
+    "description": "A 40-year-old Australian male He speaks with a softer Australian accent, not the broad, stereotypical twang often associated with the Outback, but rather a gentler, more refined tone that reflects his maturity and sophistication."
+   },
+   {
+    "name": "Milo - Australian Conversational Relaxed",
+    "voice_id": "7lDYSekkmDRR23uqajah",
+    "use_case": "conversational",
+    "descriptive": "relaxed",
+    "description": "Australian male, mid-low pitched, conversational and relaxed. Talks at a quick, energetic pace and gets faster when explaining or pitching. Natural and unscripted, with casual Aussie phrasing, occasional laughs, and a thinking-aloud style. Suits conversational narration, explainers and podcasts."
+   },
+   {
+    "name": "Aussie Alan - The Ultimate Aussie",
+    "voice_id": "lUMjW1Qh3J9FUtrEo5H7",
+    "use_case": "characters_animation",
+    "descriptive": "excited",
+    "description": "A quintessential Aussie character with a big personality! A larger-than-life, unmistakably Australian ocker voice, full of enthusiasm, cheeky humour and adventurous spirit. Expressive, energetic and entertaining, with plenty of Aussie charm and over-the-top reactions. Great for character narrations, advertising, online content and audiobooks."
+   },
+   {
+    "name": "Majd - Natural, Calm & Conversational",
+    "voice_id": "hIAfb8i9T5pHHpcx2aX4",
+    "use_case": "narrative_story",
+    "descriptive": "casual",
+    "description": "A natural, relatable male voice with a calm, friendly and engaging delivery. Conversational with a touch of personality and humour, making content feel authentic rather than robotic. Ideal for narration, storytelling, podcasts, documentaries, explainer videos, commercials and social media content. Versatile enough for both relaxed conversations and energetic storytelling."
+   },
+   {
+    "name": "Sam J - Calm",
+    "voice_id": "bJ16cQjCYy5FnkzW6Dof",
+    "use_case": "narrative_story",
+    "descriptive": "calm",
+    "description": "A young male voice with a natural Australian accent and a punchy, energetic delivery, ideal for short-form talking-head videos, social media content, and engaging narration."
+   },
+   {
+    "name": "Blake - Brand & Promo Voice",
+    "voice_id": "M4FiuEOcSLrYgftiXoq9",
+    "use_case": "advertisement",
+    "descriptive": "deep",
+    "description": "A confident, energetic voice designed for advertising and promotional content. Clear, engaging, and persuasive, it works perfectly for commercials, brand videos, product promos, social media ads, and marketing campaigns. The tone is modern and upbeat while remaining professional, making it ideal for businesses and creators who want a voice that grabs attention and drives engagement."
+   },
+   {
+    "name": "Henry- Upbeat & Engaging Narrator",
+    "voice_id": "8AhzPX8Hll0IUrRKqLix",
+    "use_case": "narrative_story",
+    "descriptive": "professional",
+    "description": "Middle-aged 'Aussie' narrator, educator and storyteller with an upbeat and energetic tone."
+   },
+   {
+    "name": "James ",
+    "voice_id": "KvGNt2kFTJThvOILJU7E",
+    "use_case": "conversational",
+    "descriptive": "excited",
+    "description": "Young, energetic, kind Australian male."
+   }
+  ],
+  "try1": {
+   "name": "Aussie Alan - The Ultimate Aussie",
+   "status": 402,
+   "error": "{\"detail\":{\"type\":\"payment_required\",\"code\":\"paid_plan_required\",\"message\":\"Free users cannot use library voices via the API. Please upgrade your subscription to use this voice.\",\"status\":\"payment_required\",\"request_id\":\"0203fce044fd5eae557a4e6db1548d97\"}}"
+  },
+  "try2": {
+   "name": "Scotty - Newsreader from Australia",
+   "status": 402,
+   "error": "{\"detail\":{\"type\":\"payment_required\",\"code\":\"paid_plan_required\",\"message\":\"Free users cannot use library voices via the API. Please upgrade your subscription to use this voice.\",\"status\":\"payment_required\",\"request_id\":\"8f36b409772775344cc816bf449b025a\"}}"
+  },
+  "try3": {
+   "name": "Stuart - Energetic and enthusiastic",
+   "status": 402,
+   "error": "{\"detail\":{\"type\":\"payment_required\",\"code\":\"paid_plan_required\",\"message\":\"Free users cannot use library voices via the API. Please upgrade your subscription to use this voice.\",\"status\":\"payment_required\",\"request_id\":\"1b715390f7e83bd316f2fbf8439fa731\"}}"
+  }
+ },
+ "subscription": 401
+}

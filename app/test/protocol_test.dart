@@ -72,6 +72,24 @@ void main() {
       expect(() => decodeEvent(Uint8List.fromList([0x99])), throwsA(isA<ProtocolException>()));
     });
 
+    test('GPS features', () {
+      expect(encodeGetGps(), [0x1B]);
+      expect(encodeSetGps(const GpsFeatures(sea: true, southPan: true)), [0x1C, 3]);
+      final e = decodeEvent(Uint8List.fromList([0x9B, 3, 2, 3, 4, 2, 11, ...ascii.encode('00070000')])) as GpsEvent;
+      expect(e.features, const GpsFeatures(sea: true, southPan: true));
+      expect((e.sea, e.southPan, e.powerSave), (GpsSettingState.ok, GpsSettingState.refused, GpsSettingState.noAnswer));
+      expect((e.quality, e.sats, e.chipName, e.checking), (2, 11, 'u-blox 7', false));
+      expect(() => decodeEvent(Uint8List.fromList([0x9B, 3, 2])), throwsA(isA<ProtocolException>()));
+    });
+
+    test('SouthPAN and power save switch each other off', () {
+      const both = GpsFeatures(sea: true, southPan: true);
+      expect(both.withPowerSave(true), const GpsFeatures(sea: true, powerSave: true));
+      expect(both.withPowerSave(true).withSouthPan(true), both);
+      expect(both.withPowerSave(false), both);
+      expect(both.withSea(false), const GpsFeatures(southPan: true));
+    });
+
     test('start fresh', () {
       expect(encodeStartFresh(), [0x1A, 0x46, 0x52, 0x45, 0x53, 0x48]); // "FRESH"
       final e = decodeEvent(Uint8List.fromList([0x9A, ...'/archive/20261210-004512'.codeUnits])) as FreshEvent;

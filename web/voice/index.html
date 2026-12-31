@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Voice recorder</title>
+<style>
+ :root{--bg:#14191D;--card:#1E262B;--ink:#F8FAFC;--dim:#9AA7B0;--me:#A97FE8;--rec:#E74C3C;--ok:#2ECC71}
+ *{box-sizing:border-box}
+ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,-apple-system,Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+ header{padding:14px 18px 6px;display:flex;justify-content:space-between;align-items:baseline}
+ header b{font-size:18px}
+ #count{color:var(--dim);font-size:15px}
+ #bar{height:5px;background:#2A343A;margin:0 18px;border-radius:3px;overflow:hidden}
+ #bar i{display:block;height:100%;width:0;background:var(--me);transition:width .2s}
+ main{flex:1;padding:18px;display:flex;flex-direction:column;gap:16px}
+ #mood{color:var(--me);font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-size:13px}
+ #prompt{font-size:30px;line-height:1.25;font-weight:700;min-height:3.8em}
+ #hint{color:var(--dim);font-size:15px}
+ #takes{display:flex;flex-direction:column;gap:8px}
+ .take{display:flex;align-items:center;gap:10px;background:var(--card);border:2px solid transparent;border-radius:12px;padding:10px 12px}
+ .take.sel{border-color:var(--ok)}
+ .take button{flex:none}
+ .take span{flex:1;color:var(--dim)}
+ .take.sel span{color:var(--ink)}
+ button{font:inherit;color:var(--ink);background:#2A343A;border:0;border-radius:12px;padding:12px 16px}
+ button:disabled{opacity:.35}
+ #recBtn{width:100%;padding:22px;font-size:22px;font-weight:700;background:var(--rec);border-radius:16px}
+ #recBtn.on{animation:pulse 1s infinite}
+ @keyframes pulse{50%{background:#8E2A20}}
+ footer{display:flex;gap:10px;padding:12px 18px calc(16px + env(safe-area-inset-bottom))}
+ footer button{flex:1;padding:16px}
+ #next{background:var(--me);font-weight:700}
+ #done{display:none;padding:24px;gap:14px;flex-direction:column}
+ #done.show{display:flex}
+ #done button{padding:18px;font-size:19px}
+ #share{background:var(--me);font-weight:700}
+ .small{color:var(--dim);font-size:14px}
+ #lvl{height:10px;background:#2A343A;border-radius:5px;overflow:hidden}
+ #lvl i{display:block;height:100%;width:0;background:var(--ok)}
+</style>
+</head>
+<body>
+<header><b>Voice recorder</b><span id="count"></span></header>
+<div id="bar"><i></i></div>
+<main id="rec">
+ <div id="mood"></div>
+ <div id="prompt"></div>
+ <div id="hint">Read it like you're calling the fishing. Change the words if you like. Record as many takes as you want, then tap the best one.</div>
+ <button id="recBtn">● Record</button>
+ <div id="lvl"><i></i></div>
+ <div id="takes"></div>
+</main>
+<footer id="nav"><button id="back">Back</button><button id="next">Next</button></footer>
+<section id="done">
+ <div id="prompt2" style="font-size:26px;font-weight:700">All done. Thanks!</div>
+ <div id="summary" class="small"></div>
+ <button id="share">Share the recording</button>
+ <button id="dl">Save to phone</button>
+ <div class="small">This makes one sound file with your best take of each line. Attach it in the Claude chat. Nothing is uploaded by this page: the takes stay on this phone until you share the file.</div>
+ <button id="again">Go back to the lines</button>
+ <button id="wipe" style="background:#3A2420">Delete all takes on this phone</button>
+</section>
+<script>
+const PROMPTS=[
+ ['Calm','Righto, lines in. Here we go.'],
+ ['Calm','Drift one. Nice and slow.'],
+ ['Calm','Drift three. Quiet now.'],
+ ['Calm','Nothing yet. Give it time.'],
+ ['Calm','Bit of breeze pushing us along.'],
+ ["Calm","We're on the move. Trying a new spot."],
+ ['Calm',"Still two all. Anyone's game."],
+ ['Calm',"One hour gone, and it's tight."],
+ ['Warming up',"Hang on, there's a bite."],
+ ['Warming up',"That's one for me. We're away!"],
+ ['Warming up',"Matt's on the board. One all."],
+ ['Warming up',"Matt's caught me, three all."],
+ ['Warming up',"I'll take the lead, thanks."],
+ ['Warming up',"That's two in two minutes!"],
+ ['Excited',"I'm on! I'm on!"],
+ ['Excited',"Yes! I'm in front, three to two!"],
+ ['Excited',"Oh no, Matt's got another one!"],
+ ['Excited',"Matt hits the front, five to four!"],
+ ['Excited',"Last drift, and it's all square!"],
+ ['Excited',"Full time! Matt takes it, six to five. Shout's on me."],
+ ['Normal talk','Talk normally for about 30 seconds about your best day on the water.']];
+const $=id=>document.getElementById(id);
+let i=0,takes={},sel={},rec=null,stream=null,ac=null,an=null,raf=0;
+// keep takes in IndexedDB so a reload or a call doesn't lose them
+let db;const open=()=>new Promise(r=>{const q=indexedDB.open('voice-rec',1);q.onupgradeneeded=()=>q.result.createObjectStore('t');q.onsuccess=()=>{db=q.result;r()};q.onerror=()=>r()});
+const put=(k,v)=>db&&db.transaction('t','readwrite').objectStore('t').put(v,k);
+const getAll=()=>new Promise(r=>{if(!db)return r({});const o={},st=db.transaction('t').objectStore('t'),c=st.openCursor();c.onsuccess=()=>{const x=c.result;if(!x)return r(o);o[x.key]=x.value;x.continue()}});
+const save=()=>{put('takes',takes);put('sel',sel);put('i',i)};
+function draw(){
+ $('count').textContent=`${Math.min(i+1,PROMPTS.length)} of ${PROMPTS.length}`;
+ $('bar').firstChild.style.width=(i/PROMPTS.length*100)+'%';
+ const [m,p]=PROMPTS[i];$('mood').textContent=m;$('prompt').textContent=p;
+ const t=takes[i]||[];$('takes').innerHTML='';
+ t.forEach((b,k)=>{const d=document.createElement('div');d.className='take'+(sel[i]===k?' sel':'');
+  const pl=document.createElement('button');pl.textContent='▶';pl.onclick=e=>{e.stopPropagation();new Audio(URL.createObjectURL(b.blob)).play()};
+  const s=document.createElement('span');s.textContent=`Take ${k+1}  ·  ${b.secs.toFixed(1)} s`+(sel[i]===k?'  ✓ using this':'');
+  const x=document.createElement('button');x.textContent='✕';x.onclick=e=>{e.stopPropagation();t.splice(k,1);if(sel[i]>=t.length||sel[i]===k)sel[i]=t.length-1;if(!t.length)delete sel[i];save();draw()};
+  d.onclick=()=>{sel[i]=k;save();draw()};d.append(pl,s,x);$('takes').append(d)});
+ $('back').disabled=i===0;$('next').textContent=i===PROMPTS.length-1?'Finish':'Next';
+}
+async function mic(){
+ if(stream)return;
+ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+ ac=new AudioContext();an=ac.createAnalyser();an.fftSize=1024;ac.createMediaStreamSource(stream).connect(an);
+}
+function meter(){const a=new Float32Array(an.fftSize);an.getFloatTimeDomainData(a);let m=0;for(const v of a)m=Math.max(m,Math.abs(v));
+ const el=$('lvl').firstChild;el.style.width=Math.min(100,m*110)+'%';el.style.background=m>.95?'#E74C3C':'#2ECC71';raf=requestAnimationFrame(meter)}
+$('recBtn').onclick=async()=>{
+ if(rec){rec.stop();return}
+ try{await mic()}catch(e){alert('The microphone is blocked. Allow it for this page in the browser settings, then try again.');return}
+ if(ac.state==='suspended')await ac.resume();
+ const chunks=[],t0=performance.now(),k=i;rec=new MediaRecorder(stream);
+ rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+ rec.onstop=()=>{rec=null;cancelAnimationFrame(raf);$('lvl').firstChild.style.width=0;$('recBtn').classList.remove('on');$('recBtn').textContent='● Record';
+  const blob=new Blob(chunks,{type:chunks[0]?.type||'audio/webm'});(takes[k]=takes[k]||[]).push({blob,secs:(performance.now()-t0)/1000});sel[k]=takes[k].length-1;save();draw()};
+ rec.start();meter();$('recBtn').classList.add('on');$('recBtn').textContent='■ Stop';
+};
+const go=d=>{if(rec)rec.stop();i=Math.max(0,i+d);if(i>=PROMPTS.length){i=PROMPTS.length-1;finish();return}save();draw()};
+$('back').onclick=()=>go(-1);$('next').onclick=()=>go(1);
+function finish(){
+ $('rec').style.display=$('nav').style.display='none';$('done').classList.add('show');
+ const have=PROMPTS.filter((_,k)=>takes[k]&&takes[k].length).length;
+ $('summary').textContent=`${have} of ${PROMPTS.length} lines recorded.`+(have<PROMPTS.length?' Missing lines are fine, they just get skipped.':'');
+ $('bar').firstChild.style.width='100%';
+}
+$('again').onclick=()=>{$('rec').style.display='';$('nav').style.display='';$('done').classList.remove('show');draw()};
+$('wipe').onclick=()=>{if(!confirm('Delete every take on this phone?'))return;takes={};sel={};i=0;save();$('again').onclick()};
+// one WAV: each chosen take, 24 kHz mono 16-bit, with 1 s of silence between lines
+async function build(){
+ const SR=24000,gap=SR,ctx=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,1,SR),parts=[];
+ for(let k=0;k<PROMPTS.length;k++){const t=takes[k];if(!t||!t.length)continue;const b=t[sel[k]??t.length-1].blob;
+  const buf=await ctx.decodeAudioData(await b.arrayBuffer());
+  // resample to 24 kHz mono
+  const oc=new OfflineAudioContext(1,Math.ceil(buf.duration*SR),SR),src=oc.createBufferSource();src.buffer=buf;src.connect(oc.destination);src.start();
+  parts.push((await oc.startRendering()).getChannelData(0))}
+ if(!parts.length)throw new Error('none');
+ const n=parts.reduce((a,p)=>a+p.length+gap,gap),wav=new DataView(new ArrayBuffer(44+n*2));
+ const str=(o,s)=>[...s].forEach((c,j)=>wav.setUint8(o+j,c.charCodeAt(0)));
+ str(0,'RIFF');wav.setUint32(4,36+n*2,true);str(8,'WAVEfmt ');wav.setUint32(16,16,true);wav.setUint16(20,1,true);wav.setUint16(22,1,true);
+ wav.setUint32(24,SR,true);wav.setUint32(28,SR*2,true);wav.setUint16(32,2,true);wav.setUint16(34,16,true);str(36,'data');wav.setUint32(40,n*2,true);
+ let o=44+gap*2;for(const p of parts){for(const v of p){wav.setInt16(o,Math.max(-1,Math.min(1,v))*32767,true);o+=2}o+=gap*2}
+ return new File([wav],`jason-voice-${new Date().toISOString().slice(0,10)}.wav`,{type:'audio/wav'});
+}
+const busy=(b,on,txt)=>{b.disabled=on;if(txt)b.textContent=txt};
+$('share').onclick=async()=>{const b=$('share');busy(b,true,'Making the file…');
+ try{const f=await build();if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f],title:'Voice recording'});else{dl(f);alert('Sharing isn\'t available here, so it was saved to your Downloads instead.')}}
+ catch(e){if(e.name!=='AbortError')alert(e.message==='none'?'No takes recorded yet.':'Could not make the file: '+e.message)}
+ busy(b,false,'Share the recording')};
+const dl=f=>{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()};
+$('dl').onclick=async()=>{const b=$('dl');busy(b,true,'Making the file…');try{dl(await build())}catch(e){alert(e.message==='none'?'No takes recorded yet.':'Could not make the file: '+e.message)}busy(b,false,'Save to phone')};
+window.addEventListener('pagehide',()=>{if(rec)rec.stop()});
+open().then(getAll).then(o=>{takes=o.takes||{};sel=o.sel||{};i=Math.min(o.i||0,PROMPTS.length-1);draw()});
+</script>
+</body>
+</html>

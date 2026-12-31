@@ -4,9 +4,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:photo_manager/photo_manager.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/astro.dart';
 import '../core/gpx.dart';
@@ -17,10 +19,12 @@ import '../main.dart';
 import 'catch_card.dart';
 import 'format.dart';
 import 'cabin.dart';
+import 'score_card.dart';
 import 'trip_scoreboard.dart';
 import 'theme.dart';
 import 'trip_extras.dart';
 import 'trip_map.dart';
+import 'tv_review_screen.dart';
 import 'widgets.dart';
 
 class TripScreen extends StatefulWidget {
@@ -57,6 +61,24 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
   int _nextCatch = 0;
   StoredCatch? _moment;
   Timer? _momentTimer;
+  // The trip's photos (Jason, 2026-12-28: "use all the photos during the time
+  // of the track"): each shows for a few seconds as the replay reaches the time
+  // it was taken, with the replay held.
+  static const _photoHold = Duration(milliseconds: 3200);
+  int _nextPhoto = 0;
+  AssetEntity? _photo;
+  Duration? _photoUntil;
+  List<(int, AssetEntity)> get _replayPhotos {
+    final ph = _photos, d = _data;
+    if (ph == null || d == null) return const [];
+    final s = d.trip.stats;
+    final l = <(int, AssetEntity)>[
+      for (final a in [...ph.byCatch.values.expand((x) => x), ...ph.unmatched])
+        if (a.createDateTime.millisecondsSinceEpoch >= s.startMs && a.createDateTime.millisecondsSinceEpoch <= s.endMs)
+          (a.createDateTime.millisecondsSinceEpoch, a)
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    return l;
+  }
 
   static const _sheetInitial = 0.42;
 
@@ -163,6 +185,8 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       _playing = false;
       _replayT = null;
       _moment = null;
+      _photo = null;
+      _photoUntil = null;
     });
     _mapKey.currentState?.setReplayTime(null);
   }
@@ -172,7 +196,12 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     _replayT = t;
     _nextCatch = d.catches.indexWhere((c) => (c.event.t ?? 0) > t);
     if (_nextCatch < 0) _nextCatch = d.catches.length;
-    _mapKey.currentState?.setReplayTime(t);
+    final ph = _replayPhotos;
+    _nextPhoto = ph.indexWhere((x) => x.$1 > t);
+    if (_nextPhoto < 0) _nextPhoto = ph.length;
+    _photo = null;
+    _photoUntil = null;
+    _mapKey.currentState?.setReplayTime(t, speed: _speeds[_speedIndex]);
   }
 
   void _tick(Duration elapsed) {
@@ -180,6 +209,15 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     final s = d.trip.stats;
     final dt = _lastTick == null ? Duration.zero : elapsed - _lastTick!;
     _lastTick = elapsed;
+    // a photo on screen holds the replay
+    if (_photoUntil != null) {
+      if (elapsed < _photoUntil!) return;
+      setState(() {
+        _photo = null;
+        _photoUntil = null;
+      });
+      return;
+    }
     var t = (_replayT ?? s.startMs) + dt.inMicroseconds * _speeds[_speedIndex] ~/ 1000;
     if (t >= s.endMs) {
       t = s.endMs;
@@ -191,8 +229,14 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       final c = d.catches[_nextCatch++];
       if (c.event.t != null) _showMoment(c);
     }
+    final ph = _replayPhotos;
+    if (_nextPhoto < ph.length && ph[_nextPhoto].$1 <= t) {
+      t = ph[_nextPhoto].$1;
+      _photo = ph[_nextPhoto++].$2;
+      _photoUntil = elapsed + _photoHold;
+    }
     _replayT = t;
-    _mapKey.currentState?.setReplayTime(t);
+    _mapKey.currentState?.setReplayTime(t, speed: _speeds[_speedIndex]);
     setState(() {});
   }
 
@@ -249,14 +293,61 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sending the long link instead. $e')));
       }
     }
+    // A picture of the final score goes with the link, so the message is the
+    // teaser before the tap (lib/ui/score_card.dart). The link still goes on its own if that fails.
+    XFile? card;
+    try {
+      final session = replaySessionFrom(
+        points: d.points,
+        catches: [for (final c in d.catches) c.event],
+        anglers: tripAnglers(d.trip.stats.catchesByAngler),
+      );
+      final png = await renderScoreCard(
+        session,
+        day: Fmt.dayLong(local),
+        sub: '${Fmt.timeMs(d.trip.stats.startMs)} to ${Fmt.timeMs(d.trip.stats.endMs)} · ${Fmt.distance(d.trip.stats.distanceM)} on the water',
+      );
+      final dir = await getTemporaryDirectory();
+      final f = File(p.join(dir.path, 'fishing-score-${d.trip.stats.startMs}.png'));
+      await f.writeAsBytes(png, flush: true);
+      card = XFile(f.path, mimeType: 'image/png');
+    } catch (_) {
+      card = null;
+    }
     if (!mounted) return;
     await SharePlus.instance.share(
       ShareParams(
         text: 'Replay of ${Fmt.dayLong(local)}: $link',
         subject: 'Fishing replay, ${Fmt.dayLong(local)}',
+        files: card == null ? null : [card],
       ),
     );
   }
+
+  /// Opens this trip's replay in the phone's browser, where "Make a video"
+  /// records it as an MP4 to send to Matt (docs/replay.md). The long link
+  /// carries the session itself, so it needs no shortener. It's also copied,
+  /// in case the browser doesn't open.
+  Future<void> _makeVideo() async {
+    final d = _data!;
+    final link = replayLinkWithin(
+      points: d.points,
+      catches: [for (final c in d.catches) c.event],
+      anglers: tripAnglers(d.trip.stats.catchesByAngler),
+      maxLength: 100000,
+    );
+    await Clipboard.setData(ClipboardData(text: link));
+    final opened = await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication).catchError((_) => false);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(opened
+          ? 'Opened the replay in your browser. Tap Make a video there.'
+          : "Couldn't open the browser. The replay link is copied: paste it into Chrome."),
+    ));
+  }
+
+  /// The score review for the big screen: this session, its day, trip and year.
+  void _tvReview() => Navigator.of(context).push(TvReviewScreen.route(widget.tripId));
 
   void _focusCatch(StoredCatch c) {
     HapticFeedback.selectionClick();
@@ -334,7 +425,11 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                     onTap: () => _mapKey.currentState?.fitRoute(),
                   ),
                   const SizedBox(width: 8),
+                  _RoundButton(icon: Icons.tv_rounded, tooltip: 'TV review', onTap: _tvReview),
+                  const SizedBox(width: 8),
                   _RoundButton(icon: Icons.send_rounded, tooltip: 'Send replay', onTap: _sendReplay),
+                  const SizedBox(width: 8),
+                  _RoundButton(icon: Icons.movie_creation_outlined, tooltip: 'Make video', onTap: _makeVideo),
                   const SizedBox(width: 8),
                   _RoundButton(icon: Icons.ios_share_rounded, tooltip: 'Share GPX', onTap: _shareGpx),
                 ],
@@ -358,6 +453,17 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
                   child: _moment == null
                       ? const SizedBox.shrink()
                       : MomentBanner(key: ValueKey(_moment!.id), data: d, c: _moment!),
+                ),
+              ),
+            ),
+            // A photo from the trip, as the replay reaches it.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: _photo == null
+                      ? const SizedBox.shrink()
+                      : ReplayPhoto(key: ValueKey(_photo!.id), asset: _photo!, bottom: _sheetInitial * 0.75),
                 ),
               ),
             ),
@@ -478,6 +584,7 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
             '${Fmt.timeMs(s.startMs)} – ${Fmt.timeMs(s.endMs)}',
             style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
           ),
+          if (d.trip.source case final from?) OldTripNote(from),
         ],
       ),
     );
@@ -704,10 +811,24 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
       child: Column(
         children: [
           FilledButton.icon(
+            onPressed: _tvReview,
+            icon: const Icon(Icons.tv_rounded),
+            label: const Text('TV review'),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
             onPressed: _sendReplay,
             icon: const Icon(Icons.send_rounded),
             label: const Text('Send replay'),
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _makeVideo,
+            icon: const Icon(Icons.movie_creation_outlined),
+            label: const Text('Make video'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
@@ -722,6 +843,35 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Under an old trip's times: which of its figures are estimates.
+class OldTripNote extends StatelessWidget {
+  const OldTripNote(this.source, {super.key});
+  final OldSource source;
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.history_rounded, size: 18, color: cs.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              switch (source) {
+                OldSource.myMaps => 'From Google My Maps. Catch times and speeds are estimates.',
+                OldSource.gpx => 'From a GPX file. Catch times are from where each pin sits on the track.',
+              },
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
           ),
         ],
       ),

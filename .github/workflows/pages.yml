@@ -1,0 +1,40 @@
+# Publishes the site (Matt's replay page and the rest of the repository) to GitHub Pages, filling in the MapTiler
+# key from the MAPTILER_KEY secret so it never sits in the code. Jason chose this on 2026-12-29: his plan allows one
+# key, and it is already readable in the public beta APKs. Needs Settings > Pages > Source = "GitHub Actions".
+name: Publish site
+on:
+  push:
+    branches: [claude/project-thread-7i8kx3]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fill in the map key
+        env:
+          MAPTILER_KEY: ${{ secrets.MAPTILER_KEY }}
+        run: |
+          f=web/replay/index.html
+          grep -q "^const MT_KEY='';" "$f"
+          if [ -n "$MAPTILER_KEY" ]; then
+            case "$MAPTILER_KEY" in *[!A-Za-z0-9_-]*) echo "unexpected characters in key"; exit 1;; esac
+            sed -i "s/^const MT_KEY='';/const MT_KEY='$MAPTILER_KEY';/" "$f"
+          fi
+          rm -rf .git
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deploy
+        uses: actions/deploy-pages@v4

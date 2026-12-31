@@ -14,6 +14,7 @@
 #include "crc32.h"
 #include "datalog.h"
 #include "fw_version.h"
+#include "gps.h"
 #include "ota.h"
 #include "storage.h"
 #include "syncstore.h"
@@ -49,6 +50,8 @@ enum : uint8_t {
   CMD_GET_DEMO = 0x18,
   CMD_SET_DEMO = 0x19,     // on:u8
   CMD_START_FRESH = 0x1A,  // "FRESH": archive every log on the card and start the trip from zero
+  CMD_GET_GPS = 0x1B,
+  CMD_SET_GPS = 0x1C,      // flags:u8 (gps_config.h)
   CMD_FW_INFO = 0x20,
   CMD_OTA_BEGIN = 0x21,    // size:u32 build:u32 flags:u8 (bit 0: allow an older build)
   CMD_OTA_DATA = 0x22,     // offset:u32 then bytes
@@ -73,6 +76,7 @@ enum : uint8_t {
   EVT_HOME = 0x98,         // set:u8 lat_e7:i32 lon_e7:i32 radius_m:u16 away:u8
   EVT_DEMO = 0x99,         // on:u8
   EVT_FRESH = 0x9A,        // the archive folder's path (ASCII)
+  EVT_GPS = 0x9B,          // flags sea southpan power_save quality sats (u8 each) then the chip (ASCII)
   EVT_ERROR = 0xEE,
 };
 
@@ -88,6 +92,7 @@ enum : uint8_t {
   ERR_NOT_SENT = 13,       // ACK for something that isn't the piece just sent
   ERR_BAD_HOME = 14,       // SET_HOME outside the world or with a silly radius
   ERR_BAD_FRESH = 15,      // START_FRESH without the word FRESH
+  ERR_BAD_GPS = 16,        // SET_GPS with SouthPAN and power save together, or an unknown flag
 };
 
 // Commands are short, except OTA_DATA, which fills a write at the MTU of 247.
@@ -131,7 +136,7 @@ static bool s_haveList = false;
 static File s_file;
 static uint8_t s_pieceStream = 0;
 static uint32_t s_pieceDay = 0;
-static uint32_t s_pieceStart = 0, s_pieceLen = 0;
+static uint32_t s_pieceStart = 0, s_pieceLen = 0, s_pieceSent = 0;
 static uint32_t s_crc = 0;
 static uint8_t s_pending[5 + kMaxChunk];  // a chunk waiting for a free notify buffer
 static size_t s_pendingLen = 0;
@@ -248,6 +253,7 @@ static bool refreshList() {
   s_cursor = 0;
   s_haveList = true;
   s_status.bytesLeft = syncstore::haveClient() ? bytesLeft() : -1;
+  s_status.progress.start(s_status.bytesLeft > 0 ? s_status.bytesLeft : 0);
   return true;
 }
 
@@ -311,7 +317,7 @@ static void handleSync() {
   if (!syncstore::haveClient()) return sendError(ERR_NO_PHONE_ID, "Send HELLO with a phone id first");
   if (!s_haveList && !refreshList()) return sendError(ERR_SD, "SD card not available");
   while (s_cursor < s_segments.size()) {
-    const syncstore::Segment& seg = s_segments[s_cursor];
+    syncstore::Segment& seg = s_segments[s_cursor];
     uint32_t from = syncstore::acked(seg.stream, seg.day);
     char path[48];
     if (!syncstore::segmentPath(seg.stream, seg.day, path, sizeof(path))) {
@@ -334,6 +340,10 @@ static void handleSync() {
       storage::markFailed();
       return sendError(ERR_READ, "Read failed");
     }
+    if (size > seg.size) {
+      s_status.progress.grew(size - seg.size);
+      seg.size = size;
+    }
     uint32_t len = size - from;
     if (len > kMaxPiece) len = kMaxPiece;  // the rest comes at the next SYNC
     s_file = f;
@@ -341,11 +351,11 @@ static void handleSync() {
     s_pieceDay = seg.day;
     s_pieceStart = from;
     s_pieceLen = len;
+    s_pieceSent = 0;
     s_crc = 0;
     s_pendingLen = 0;
     s_status.sending = true;
-    s_status.sent = 0;
-    s_status.size = len;
+    s_status.progress.pieceStarted();
     describe(seg.stream, seg.day, s_status.segment, sizeof(s_status.segment));
     snprintf(s_status.lastMsg, sizeof(s_status.lastMsg), "Syncing");
     uint8_t buf[14];
@@ -376,6 +386,7 @@ static void handleAck(const uint8_t* arg, size_t len) {
   if (crc != s_doneCrc) return sendError(ERR_CRC_MISMATCH, "CRC doesn't match; send SYNC again");
   if (!syncstore::recordAck(stream, day, end)) return sendError(ERR_SD, "Couldn't save the upload log");
   s_haveDone = false;
+  s_status.progress.pieceAcked();
   if (s_status.bytesLeft > 0) s_status.bytesLeft = bytesLeft();
   uint8_t buf[10];
   buf[0] = EVT_ACKED;
@@ -461,6 +472,33 @@ static void handleSetDemo(const uint8_t* arg, size_t len) {
   demo::set(arg[0] != 0);
   Serial.printf("[ble] demo mode %s\n", demo::on() ? "on" : "off");
   sendDemo();
+}
+
+// ---- The GPS module's features (gps_config.h) ----
+
+static void sendGps() {
+  const gpscfg::Configurator& c = gpsrx::config();
+  bool waiting = gpsrx::powered() && c.sea() == gpscfg::State::Unknown;  // set, but not started on yet
+  auto state = [waiting](gpscfg::State s) { return (uint8_t)(waiting ? gpscfg::State::Checking : s); };
+  uint8_t buf[20] = {EVT_GPS,
+                     gpsrx::features(),
+                     state(c.sea()),
+                     state(c.southPan()),
+                     state(c.powerSave()),
+                     gpsrx::fixQuality(),
+                     (uint8_t)gpsrx::parser().satellitesStats.nrSatsTracked()};
+  size_t n = strlen(c.hardware());
+  if (n > sizeof(buf) - 7) n = sizeof(buf) - 7;
+  memcpy(buf + 7, c.hardware(), n);
+  sendEvent(buf, 7 + n);
+}
+
+// Answers straight away; the phone asks again (GET_GPS) until nothing is "checking".
+static void handleSetGps(const uint8_t* arg, size_t len) {
+  if (len < 1) return sendError(ERR_BAD_LENGTH, "SET_GPS needs flags");
+  if (!gpsrx::setFeatures(arg[0])) return sendError(ERR_BAD_GPS, "SouthPAN or power save, not both");
+  Serial.printf("[ble] GPS features %u\n", arg[0]);
+  sendGps();
 }
 
 // ---- Start fresh (storage::archiveLogs) ----
@@ -703,6 +741,10 @@ static void handleCommand(const Cmd& c) {
       return sendDemo();
     case CMD_SET_DEMO:
       return handleSetDemo(arg, argLen);
+    case CMD_GET_GPS:
+      return sendGps();
+    case CMD_SET_GPS:
+      return handleSetGps(arg, argLen);
     case CMD_START_FRESH:
       return handleStartFresh(arg, argLen);
     case CMD_SET_HOME:
@@ -736,11 +778,11 @@ static void pumpTransfer() {
   if (!s_status.sending) return;
   for (int burst = 0; burst < 16; burst++) {
     if (s_pendingLen == 0) {
-      if (s_status.sent >= s_pieceLen) break;
+      if (s_pieceSent >= s_pieceLen) break;
       size_t want = chunkSize();
-      if (want > s_pieceLen - s_status.sent) want = s_pieceLen - s_status.sent;
+      if (want > s_pieceLen - s_pieceSent) want = s_pieceLen - s_pieceSent;
       s_pending[0] = EVT_DATA;
-      put32(s_pending + 1, s_pieceStart + s_status.sent);
+      put32(s_pending + 1, s_pieceStart + s_pieceSent);
       int n = s_file.read(s_pending + 5, want);
       if (n <= 0) {
         closePiece();
@@ -753,11 +795,12 @@ static void pumpTransfer() {
       s_pendingBytes = n;
     }
     if (!s_tx->notify(s_pending, s_pendingLen, s_connHandle)) return;  // out of buffers; retry next pass
-    s_status.sent += s_pendingBytes;
+    s_pieceSent += s_pendingBytes;
+    s_status.progress.pieceSent(s_pendingBytes);
     s_pendingLen = 0;
   }
 
-  if (s_pendingLen == 0 && s_status.sent >= s_pieceLen) {
+  if (s_pendingLen == 0 && s_pieceSent >= s_pieceLen) {
     uint32_t end = s_pieceStart + s_pieceLen;
     uint8_t buf[14];
     buf[0] = EVT_SEGMENT_END;

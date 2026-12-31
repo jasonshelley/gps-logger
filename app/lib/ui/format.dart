@@ -22,7 +22,11 @@ abstract final class Fmt {
 
   static String timeMs(int ms) => time(local(ms));
 
-  static String dayLong(DateTime t) => DateFormat('EEEE d MMMM').format(t.toLocal());
+  /// "Saturday 25 February", with the year when it isn't this year.
+  static String dayLong(DateTime t, {DateTime? now}) {
+    final l = t.toLocal();
+    return DateFormat(l.year == (now ?? DateTime.now()).year ? 'EEEE d MMMM' : 'EEEE d MMMM y').format(l);
+  }
 
   static String dayShort(DateTime t) => DateFormat('EEE d MMM').format(t.toLocal());
 

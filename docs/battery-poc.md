@@ -307,6 +307,11 @@ is on the details page (`src/battery_gauge.cpp`).
   count, and on the same pack the percentage only ever goes down. If the
   screen stays bright for over 10 minutes (`BATT_STEADY_FALLBACK_MS`), the
   bright reading plus the measured sag stands in.
+- **Not in Transfer mode.** Bluetooth is extra load too. Until 2026-12-23 the
+  gauge kept learning while Transfer mode waited for a phone with the screen
+  dim, and because the percentage only goes down, the dip stayed: it looked
+  like a big drop at every firmware update. Now it waits until Bluetooth has
+  been off for 30 s.
 - **Sag:** each time the screen dims, the logger measures how far the bright
   screen had pulled the voltage down (`status` on the console). A large sag
   means a high-resistance pack: weak cells, a poor connection or thin wires.

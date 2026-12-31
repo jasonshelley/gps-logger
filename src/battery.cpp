@@ -25,6 +25,8 @@ static const uint32_t kSaveEveryMs = 10UL * 60 * 1000;
 // pulls the voltage down.
 static uint8_t s_backlight = BACKLIGHT_BRIGHT_PERCENT;  // the screen starts bright
 static uint32_t s_backlightSinceMs = 0;
+static bool s_transfer = false;       // Bluetooth is on
+static uint32_t s_transferSinceMs = 0;  // ... or off since then
 static uint16_t s_mvBright = 0;       // smoothed voltage just before the screen dimmed, 0 if not usable
 static bool s_sagPending = false;     // measure the sag at the first steady reading
 static uint16_t s_sagMv = 0;          // bright screen's sag, averaged; 0 until measured
@@ -86,16 +88,17 @@ void poll(uint32_t nowMs) {
   Source src = source();
   if (src == Source::Battery) {
     bool dim = s_backlight < BACKLIGHT_BRIGHT_PERCENT;
-    bool steady = dim && nowMs - s_backlightSinceMs >= BATT_SETTLE_MS;
+    bool steady = dim && !s_transfer && nowMs - s_backlightSinceMs >= BATT_SETTLE_MS &&
+                  nowMs - s_transferSinceMs >= BATT_SETTLE_MS;
     uint16_t mv = s_mv;
     if (steady && s_sagPending) {
       s_sagPending = false;
       int sag = (int)s_mv - (int)s_mvBright;
       if (s_mvBright && sag >= 0 && sag <= 400) s_sagMv = s_sagMv ? (uint16_t)((s_sagMv * 3 + sag + 2) / 4) : (uint16_t)sag;
     }
-    // Bright for a long time (a phone connected, say): the bright reading plus the
+    // Bright for a long time in Logging mode (buttons pressed often): the bright reading plus the
     // measured sag stands in, so the gauge doesn't stall.
-    if (!steady && !dim && s_sagMv && nowMs - s_backlightSinceMs >= BATT_STEADY_FALLBACK_MS &&
+    if (!steady && !dim && !s_transfer && s_sagMv && nowMs - s_backlightSinceMs >= BATT_STEADY_FALLBACK_MS &&
         (!s_lastSteadyMs || nowMs - s_lastSteadyMs >= BATT_STEADY_FALLBACK_MS)) {
       steady = true;
       mv = (uint16_t)(s_mv + s_sagMv);
@@ -129,10 +132,18 @@ void setBacklight(uint8_t percent, uint32_t nowMs) {
   bool wasBright = s_backlight >= BACKLIGHT_BRIGHT_PERCENT;
   bool dimming = wasBright && percent < BACKLIGHT_BRIGHT_PERCENT;
   // A sag measured only from a bright spell long enough for the smoothing to follow it.
-  s_mvBright = dimming && nowMs - s_backlightSinceMs >= 10000 ? s_mv : 0;
+  s_mvBright = dimming && !s_transfer && nowMs - s_transferSinceMs >= 10000 && nowMs - s_backlightSinceMs >= 10000 ? s_mv : 0;
   s_sagPending = dimming && s_mvBright;
   s_backlight = percent;
   s_backlightSinceMs = nowMs;
+}
+
+void setTransfer(bool on, uint32_t nowMs) {
+  if (on == s_transfer) return;
+  s_transfer = on;
+  s_transferSinceMs = nowMs;
+  s_mvBright = 0;  // a sag measured across the change would have Bluetooth's in it
+  s_sagPending = false;
 }
 
 uint16_t brightSagMv() { return s_sagMv; }

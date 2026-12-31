@@ -151,7 +151,7 @@ void main() {
     }
 
     Future<SyncController> sync(FakeLogger logger) async {
-      final c = SyncController(repo);
+      final c = SyncController(repo)..gpsPollEvery = Duration.zero;
       await c.runSession(LoggerSession(logger));
       return c;
     }
@@ -216,6 +216,31 @@ void main() {
       expect((await repo.db.rawQuery('SELECT COUNT(*) FROM points')).first.values.first as int?, 600);
     });
 
+    test('progress climbs once over the whole sync, however many pieces', () async {
+      final logger = aDay(maxPiece: 1000);
+      final c = SyncController(repo)..gpsPollEvery = Duration.zero;
+      final seen = <double>[];
+      c.addListener(() {
+        if (c.phase == SyncPhase.transferring) seen.add(c.receivedBytes / c.totalBytes);
+      });
+      await c.runSession(LoggerSession(logger));
+      expect(c.summary.pieces, greaterThan(40));
+      expect(seen.first, 0);
+      expect(seen.last, 1);
+      for (var i = 1; i < seen.length; i++) {
+        expect(seen[i], greaterThanOrEqualTo(seen[i - 1]));
+      }
+    });
+
+    test('a piece sent twice counts once in the progress', () async {
+      final logger = aDay(maxPiece: 1000)..refuseNextAck = true;
+      final all = logger.segments.values.fold(0, (a, s) => a + s.length);
+      final c = await sync(logger);
+      expect(c.phase, SyncPhase.done, reason: c.error);
+      expect(c.totalBytes, all);
+      expect(c.receivedBytes, all);
+    });
+
     test('a refused ACK just sends the piece again', () async {
       final logger = aDay()..refuseNextAck = true;
       final c = await sync(logger);
@@ -278,6 +303,50 @@ void main() {
       // What's logged from now on syncs as usual.
       logger.addRows(LogStream.track, 20261201, [for (var i = 0; i < 10; i++) _trackRow(i)]);
       expect((await sync(logger)).summary.newPoints, 10);
+    });
+
+    test('GPS features go to the logger, and the chip\'s answer is kept', () async {
+      final logger = aDay()..gpsSouthPanState = 3;
+      await repo.setGpsFeatures(const GpsFeatures(sea: true, southPan: true));
+      final c = await sync(logger);
+      expect(c.phase, SyncPhase.done);
+      expect(logger.gpsFlags, 3);
+      expect(await repo.gpsFeaturesPending(), isNull);
+      final (_, r) = (await repo.gpsReport())!;
+      expect((r.sea, r.southPan, r.chipName), (GpsSettingState.ok, GpsSettingState.refused, 'u-blox 7'));
+      // Another phone changed them: this one follows, and sends nothing.
+      logger.gpsFlags = 4;
+      logger.sent.clear();
+      await sync(logger);
+      expect(logger.sent, isNot(contains(Cmd.setGps)));
+      expect(await repo.gpsFeatures(), const GpsFeatures(powerSave: true));
+    });
+
+    test('a GPS change made while another is on its way stays queued', () async {
+      const first = GpsFeatures(sea: true);
+      await repo.setGpsFeatures(first);
+      await repo.setGpsFeatures(const GpsFeatures(southPan: true));
+      await repo.gpsFromLogger(
+          const GpsEvent(
+              features: first,
+              sea: GpsSettingState.ok,
+              southPan: GpsSettingState.ok,
+              powerSave: GpsSettingState.ok,
+              quality: 1,
+              sats: 8,
+              chip: ''),
+          delivered: first);
+      expect(await repo.gpsFeaturesPending(), const GpsFeatures(southPan: true));
+      expect(await repo.gpsFeatures(), const GpsFeatures(southPan: true));
+    });
+
+    test('GPS features on firmware from before them stay queued, and the sync still runs', () async {
+      final logger = aDay()..supportsGps = false;
+      await repo.setGpsFeatures(const GpsFeatures(sea: true));
+      final c = await sync(logger);
+      expect(c.phase, SyncPhase.done);
+      expect(await repo.gpsFeaturesPending(), const GpsFeatures(sea: true));
+      expect(await repo.gpsReport(), isNull);
     });
 
     test('start fresh on firmware from before it stops the sync and stays queued', () async {

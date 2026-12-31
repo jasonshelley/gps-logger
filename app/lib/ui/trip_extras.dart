@@ -1,8 +1,12 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../core/conditions.dart';
 import '../core/photo_match.dart';
 import '../data/repository.dart';
+import '../data/tv_review.dart';
 import '../main.dart';
 
 // ---- Photos ----
@@ -46,18 +50,8 @@ class PhotoService {
     if (access != PhotoAccess.granted && access != PhotoAccess.limited) {
       return TripPhotos(access, const {}, const []);
     }
-    final s = d.trip.stats;
-    // Photos up to 30 minutes after the last record still belong to the trip.
-    final from = DateTime.fromMillisecondsSinceEpoch(s.startMs - 5 * 60000);
-    final to = DateTime.fromMillisecondsSinceEpoch(s.endMs + 30 * 60000);
-    final filter = FilterOptionGroup(
-      createTimeCond: DateTimeCond(min: from, max: to),
-      orders: [const OrderOption(type: OrderOptionType.createDate, asc: true)],
-    );
-    final count = await PhotoManager.getAssetCount(filterOption: filter, type: RequestType.image);
-    if (count == 0) return TripPhotos(access, const {}, const []);
-    final assets = await PhotoManager.getAssetListRange(
-        start: 0, end: count.clamp(1, 400), filterOption: filter, type: RequestType.image);
+    final assets = await _taken(d.trip);
+    if (assets.isEmpty) return TripPhotos(access, const {}, const []);
     final byId = {for (final a in assets) a.id: a};
     final m = matchPhotos(
       [for (final a in assets) PhotoRef(a.id, a.createDateTime.millisecondsSinceEpoch)],
@@ -71,6 +65,27 @@ class PhotoService {
       {for (final e in m.byCatch.entries) e.key: [for (final p in e.value) byId[p.id]!]},
       [for (final p in m.unmatched) byId[p.id]!],
     );
+  }
+
+  /// Every photo taken during these sessions, for the TV review. None without photo access.
+  static Future<List<AssetEntity>> during(List<Trip> trips) async {
+    final access = await current();
+    if (access != PhotoAccess.granted && access != PhotoAccess.limited) return const [];
+    return [for (final t in trips) ...await _taken(t)];
+  }
+
+  /// Photos up to 30 minutes after the last record still belong to the trip.
+  static Future<List<AssetEntity>> _taken(Trip t) async {
+    final from = DateTime.fromMillisecondsSinceEpoch(t.stats.startMs).subtract(photosBefore);
+    final to = DateTime.fromMillisecondsSinceEpoch(t.stats.endMs).add(photosAfter);
+    final filter = FilterOptionGroup(
+      createTimeCond: DateTimeCond(min: from, max: to),
+      orders: [const OrderOption(type: OrderOptionType.createDate, asc: true)],
+    );
+    final count = await PhotoManager.getAssetCount(filterOption: filter, type: RequestType.image);
+    if (count == 0) return const [];
+    return PhotoManager.getAssetListRange(
+        start: 0, end: count.clamp(1, 400), filterOption: filter, type: RequestType.image);
   }
 }
 
@@ -133,4 +148,52 @@ Future<TripConditions?> loadConditions(AppServices s, TripData d, {bool refresh 
     lat: lat,
     lon: lon,
   );
+}
+
+/// A trip photo shown over the map during the replay, like a print laid on
+/// the chart, with the time it was taken.
+class ReplayPhoto extends StatelessWidget {
+  const ReplayPhoto({super.key, required this.asset, this.bottom = 0.3});
+  final AssetEntity asset;
+
+  /// Part of the screen's height covered at the bottom (the sheet).
+  final double bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final t = asset.createDateTime;
+    final hh = t.hour % 12 == 0 ? 12 : t.hour % 12, mm = t.minute.toString().padLeft(2, '0');
+    return Padding(
+      padding: EdgeInsets.fromLTRB(28, 120, 28, size.height * bottom + 16),
+      child: Center(
+        child: FutureBuilder<Uint8List?>(
+          future: asset.thumbnailDataWithSize(const ThumbnailSize(1080, 1080)),
+          builder: (context, snap) {
+            final b = snap.data;
+            if (b == null) return const SizedBox.shrink();
+            return Transform.rotate(
+              angle: (asset.id.hashCode.isEven ? 1 : -1) * 0.03,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8F4E3),
+                  boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 18, offset: Offset(0, 6))],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(child: Image.memory(b, fit: BoxFit.contain, gaplessPlayback: true)),
+                    const SizedBox(height: 4),
+                    Text('$hh:$mm ${t.hour >= 12 ? 'pm' : 'am'}',
+                        style: const TextStyle(color: Color(0xFF14191D), fontWeight: FontWeight.w600, fontSize: 12)),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 }

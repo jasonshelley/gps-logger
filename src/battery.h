@@ -26,6 +26,9 @@ uint16_t rawMillivolts();
 // The screen's backlight changed (it's the biggest load that changes). The gauge
 // only learns from readings with the screen dim and settled; see battery_gauge.h.
 void setBacklight(uint8_t percent, uint32_t nowMs);
+// Transfer mode came on or went off. Bluetooth pulls the voltage down as a bright
+// screen does, so the gauge learns nothing until it's off and things have settled.
+void setTransfer(bool on, uint32_t nowMs);
 // How far a bright screen pulls the voltage down, in millivolts, measured each
 // time it dims. 0 until measured. On the console, as a check on the pack.
 uint16_t brightSagMv();
