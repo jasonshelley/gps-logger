@@ -305,6 +305,34 @@ List<TrackDot> trackDots(List<TrackPoint> pts, List<bool> inDrift, double stepM,
   return out;
 }
 
+/// The stretches on foot, each as the points its line goes through (Jason,
+/// 2026-12-31: "I'd like the walking to be lines rather than dots"). Points
+/// under [stepM] from the last one are passed over, so that standing still
+/// doesn't make a scribble of the GPS's wander. [inDrift] as in [trackDots].
+List<List<int>> walkLines(List<TrackPoint> p, List<Way> ways, List<bool> inDrift, {double stepM = 8, int gapMs = 5 * 60 * 1000}) {
+  final out = <List<int>>[];
+  if (!ways.any((w) => w.by == By.foot)) return out;
+  List<int>? line;
+  void end(int i) {
+    if (line == null) return;
+    if (line!.last != i) line!.add(i);
+    out.add(line!);
+    line = null;
+  }
+
+  for (var i = 1; i < p.length; i++) {
+    if (inDrift[i] || p[i].t - p[i - 1].t > gapMs || wayAt(ways, p[i - 1].t) != By.foot) {
+      end(i - 1);
+      continue;
+    }
+    line ??= [i - 1];
+    final a = p[line!.last];
+    if (haversineM(a.lat, a.lon, p[i].lat, p[i].lon) >= stepM) line!.add(i);
+  }
+  if (p.isNotEmpty) end(p.length - 1);
+  return out;
+}
+
 /// Which of [ds] a fish caught at [t] counts for: the drift it was caught on,
 /// or just before or after it, since a press is often late. -1 for none. The
 /// same as the replay page and the TV review.

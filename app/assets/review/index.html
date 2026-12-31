@@ -184,7 +184,7 @@ const put=(w,lon,lat)=>[(mercX(lon)-w.ox)*w.k,(mercY(lat)-w.oy)*w.k];
 // Drifts are the slow stretches between motoring, on the water (Jason, 2026-12-26). Slow at the water's edge before the
 // first run or after the last one is launching or docking. A drift goes 1 or 2 km/h and a boat under way 8 or more, so
 // 5 km/h tells them apart. A burst of speed that covers less than 60 m isn't motoring.
-const DRIFT_KMH=5,MIN_DRIFT_S=180,GAP_S=300,BURST_M=60,RUN_M=100,SAME_PLACE_M=200,PRESS_MIN=1;
+const DRIFT_KMH=5,MIN_DRIFT_S=180,GAP_S=300,BURST_M=60,RUN_M=100,SAME_PLACE_M=200,PRESS_MIN=1,WALK_M=8;
 // is this place on the water? Only known where the shapes are built in; null elsewhere
 const onWater=(()=>{let g,w;return p=>{const L=WORLD.ground;if(!L)return null;if(!g){g=document.createElement('canvas').getContext('2d');w=new Path2D(L.water)}return g.isPointInPath(w,p.x,p.y)}})();
 // stretches of points with the same mark, as [first, last]
@@ -248,6 +248,9 @@ function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
  const at=t=>P.findIndex(p=>p.s>=t);if(s.drifts)slow=s.drifts.map(([a,b])=>[at(a),at(b)]).filter(([a,b])=>a>=0&&b>a);
  slow.forEach(([a,b])=>D.push({n:D.length,s:i,i0:a,i1:b,t0:P[a].t,t1:P[b].t,a:[P[a].x,P[a].y],b:[P[b].x,P[b].y],sc:[0,0]}));
  D.forEach(d=>{d.now=[0,0];for(let k=d.i0+1;k<=d.i1;k++){P[k].on=1;P[k].dr=d}});
+ // On foot it's a line too (Jason, 2026-12-31: "I'd like the walking to be lines rather than dots"). It passes over points
+ // close to the last one, so that standing still doesn't make a scribble. The same as walkLines in drifts.dart.
+ let q0=null;for(let k=1;k<n;k++){const p=P[k];if(P[k-1].by!==2||p.m==='g'||p.on){q0=null;continue}p.foot=1;q0=q0||P[k-1];if(dist(q0,p)<WALK_M)p.pass=1;else q0=p}
  // a fish counts for the drift it was caught on, or just before or after it. Caught anywhere else it still counts in the score.
  let ct=0;for(let q=0;q+1<s.catches.length;q+=2){ct+=s.catches[q+1];const c={w:s.catches[q],t:m0+ct/60,s:i,d:-1,i:0};
   const p=along(P,c.t);c.i=p.i;c.x=p.x;c.y=p.y;let bd=PRESS_MIN;D.forEach((d,z)=>{const g=c.t<d.t0?d.t0-c.t:c.t>d.t1?c.t-d.t1:0;if(g<=bd){bd=g;c.d=z}});
@@ -264,13 +267,13 @@ function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
 // by the time it was taken, never by its own location, which can be far out.
 function shots(l,m0,t1){const F=[];l.forEach(([sec,url])=>{const at=m0+sec/60,f=F[F.length-1];if(f&&at-f.at<=1.5)f.l.push({at,url});else F.push({at,t:Math.max(m0,Math.min(t1,at)),l:[{at,url}]})});
  F.forEach(f=>{const n=f.l.length;if(n>4)f.l=[0,1,2,3].map(k=>f.l[Math.round(k*(n-1)/3)])});return F}
-// Drifts are drawn as lines, and everything else, motoring and docking, as dots (Jason, 2026-12-28). A dot is a step
+// Drifts and walks are drawn as lines, and everything else, motoring and docking, as dots (Jason, 2026-12-28). A dot is a step
 // from the last one in a straight line, so a boat sitting still doesn't pile them up. The step is a power of two, so
 // that dots stay where they are when the camera moves in and out, with more or fewer between them.
 const DOT_PX=20,stepAt=k=>Math.pow(2,Math.round(Math.log2(DOT_PX/k)));
 const dotted=new WeakMap();
 function dots(P,step){let m=dotted.get(P);if(!m)dotted.set(P,m=new Map());if(m.has(step))return m.get(step);const l=[];let q=null;
- for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i];if(b.m==='g'||b.on){q=null;continue}if(!q)q=a;
+ for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i];if(b.m==='g'||b.on||b.foot){q=null;continue}if(!q)q=a;
   for(let u=0;;){// the next place on the way from a to b that is a step from the last dot
    const dx=b.x-a.x,dy=b.y-a.y,ex=a.x-q.x,ey=a.y-q.y,A2=dx*dx+dy*dy,B2=ex*dx+ey*dy,z=B2*B2-A2*(ex*ex+ey*ey-step*step);if(!A2||z<0)break;
    const v=(-B2+Math.sqrt(z))/A2;if(v<=u||v>1)break;u=v;l.push(q={i,t:a.t+(b.t-a.t)*v,x:a.x+dx*v,y:a.y+dy*v,v:b.v})}}
@@ -279,7 +282,7 @@ function dots(P,step){let m=dotted.get(P);if(!m)dotted.set(P,m=new Map());if(m.h
 const dotPath=l=>l.map(p=>`M${p.x.toFixed(2)},${p.y.toFixed(2)}h.01`).join('');
 // where the boat was at a time (minutes), between the two points either side
 function along(P,t){if(!P.length)return{i:0,x:0,y:0};let lo=0,hi=P.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(P[m].t<=t)lo=m;else hi=m-1}
- const a=P[lo],b=P[Math.min(P.length-1,lo+1)],u=b.t>a.t&&!b.cut?Math.max(0,Math.min(1,(t-a.t)/(b.t-a.t))):0;return{i:lo,x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,m:b.m,on:b.on}}
+ const a=P[lo],b=P[Math.min(P.length-1,lo+1)],u=b.t>a.t&&!b.cut?Math.max(0,Math.min(1,(t-a.t)/(b.t-a.t))):0;return{i:lo,x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,m:b.m,on:b.on,foot:b.foot}}
 const S=DATA?DATA.sessions.map(build):[];
 // How each drift went: how long, how fast the boat went over the ground and which way (degrees from north). Taken two
 // minutes at a time, so GPS wobble doesn't add to the speed.
@@ -317,7 +320,7 @@ const $=i=>document.getElementById(i);
 const LAND={fill:'#9BD770',wood:'#6FBF4A',wet:'#8CCB8A',sand:'#F6DE8D'};
 const PAINT=['#7440B4','#0B5FA5'];      // on the water, light blue needs to be darker
 // A drift is the colour of whoever caught more on it: grey for no fish, orange for a tie (Jason, 2026-12-30).
-const NONE='#A9B2B8',TIE='#FF9800',LINE=['#A97FE8','#4FB8EC'],whose=(sc,c=PAINT)=>sc[0]+sc[1]?sc[0]===sc[1]?TIE:c[sc[0]>sc[1]?0:1]:NONE;
+const NONE='#A9B2B8',TIE='#FF9800',LINE=['#A97FE8','#4FB8EC'],WALK='#FFF4D6',whose=(sc,c=PAINT)=>sc[0]+sc[1]?sc[0]===sc[1]?TIE:c[sc[0]>sc[1]?0:1]:NONE;
 let cam={k:1,x:0,y:0},view=null,world=null,move=null,gl=null;
 // What lies under the marks: satellite pictures (Jason, 2026-12-29: "Let's replace the cartoon background"). Only if
 // they can't be had, with no signal say, the drawn map: the shapes built in, or OpenFreeMap's tiles somewhere else.
@@ -443,9 +446,10 @@ function drifts(ds,o){const best=bestDrift(ds),a=px(1);marks({list:[]},{nums:ds,
  $('lay').insertAdjacentHTML('afterbegin',[...new Set(ds.map(d=>d.s))].map(i=>dotsIn(S[i].P,o.rank?.45:.85,-1)).join('')+ds.map((d,i)=>{const n=d.sc[0]+d.sc[1],p=line(thin(S[d.s].P.slice(d.i0,d.i1+1))),c=whose(d.sc);
   return`<g ${popAt(d.b[0],d.b[1],.3+i*.3)}>${[[d===best?30:n?22:14,d===best?'#FFD04A':'#fff'],[n?14:7,c]].map(([z,k])=>`<path d="${p}" fill="none" stroke="${k}" stroke-width="${z*a}" stroke-linecap="round" stroke-linejoin="round"/>`).join('')}${d.dir===null?'':`<path d="M0,-34L20,4H-20Z" fill="${c}" stroke="${d===best?'#FFD04A':'#fff'}" stroke-width="5" stroke-linejoin="round" transform="translate(${d.b[0]},${d.b[1]}) scale(${a}) rotate(${Math.round(d.dir)})"/>`}</g>`}).join('')
   +ds.map((d,i)=>S[d.s].C.filter(c=>c.d===d.n).map(c=>`<g ${popAt(c.x,c.y,.5+i*.3)}><circle cx="${c.x}" cy="${c.y}" r="${11*a}" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="${4*a}"/></g>`).join('')).join(''))}
-// the motoring as white dots, coming in along the way when it takes d seconds from t0
+// the motoring as white dots and the walks as white lines, coming in along the way when it takes d seconds from t0
 function dotsIn(P,op,t0,d){const l=dots(P,stepAt(cam.k)),n=t0<0?1:24,by=Array.from({length:n},()=>[]);l.forEach(p=>by[Math.min(n-1,Math.floor(p.i/P.length*n))].push(p));
- return`<g opacity="${op}" fill="none" stroke="#fff" stroke-width="${px(6)}" stroke-linecap="round">${by.map((q,i)=>q.length?`<path d="${dotPath(q)}" ${n>1?`class="in" style="animation-delay:${(t0+i/n*d).toFixed(2)}s"`:''}/>`:'').join('')}</g>`}
+ const walks=by.map(()=>'');for(let i=1,c='';i<P.length;i++){const p=P[i],r=P[i+1];if(!p.foot)continue;if(!P[i-1].foot)c=`M${P[i-1].x.toFixed(2)},${P[i-1].y.toFixed(2)}`;if(!p.pass||!r||!r.foot)c+=`L${p.x.toFixed(2)},${p.y.toFixed(2)}`;if(!r||!r.foot)walks[Math.min(n-1,Math.floor(i/P.length*n))]+=c}
+ return`<g opacity="${op}" fill="none" stroke="#fff" stroke-width="${px(6)}" stroke-linecap="round">${by.map((q,i)=>q.length||walks[i]?`<path d="${dotPath(q)}${walks[i]}" ${n>1?`class="in" style="animation-delay:${(t0+i/n*d).toFixed(2)}s"`:''}/>`:'').join('')}</g>`}
 // a track with the points left out that wouldn't show, so that a long day stays quick to draw
 function thin(a){const d=px(1.5);let q=null;return a.filter((p,i)=>{if(!q||i===a.length-1||p.m==='g'||Math.hypot(p.x-q.x,p.y-q.y)>=d){q=p;return true}return false})}
 function marks(r,o){const all=r.list.reduce((a,s)=>a+s.P.length,0);let k=0;const dur=o.dur===undefined?5:o.dur,times=o.times;let ci=0;
@@ -573,8 +577,8 @@ function speedColour(v){let i=1;while(i<SPEEDS.length-1&&SPEEDS[i][0]<v)i++;cons
 // Points i0 to i1 as path data: all of it, and a [colour, path] for each stretch of the same colour. Points closer
 // together than d are passed over.
 function trace(P,i0,i1,d){const at=p=>p.x.toFixed(2)+','+p.y.toFixed(2);let all='',run=null,c=null,q=P[i0];const runs=[];
- for(let i=i0+1;i<=i1;i++){const p=P[i];if(p.m==='g'||!p.on){q=p;run=null;continue}if(i<i1&&P[i+1].on&&P[i+1].m!=='g'&&Math.hypot(p.x-q.x,p.y-q.y)<d)continue;
-  const s=whose(p.dr.now,LINE);if(!run||s!==c){if(!run)all+='M'+at(q);runs.push(run=[c=s,'M'+at(q)])}const l='L'+at(p);run[1]+=l;all+=l;q=p}
+ for(let i=i0+1;i<=i1;i++){const p=P[i];if(p.m==='g'||!p.on&&!p.foot){q=p;run=null;continue}const r=P[i+1];if(i<i1&&r.m!=='g'&&(p.on?r.on:r.foot)&&(p.pass||Math.hypot(p.x-q.x,p.y-q.y)<d))continue;
+  const s=p.foot?WALK:whose(p.dr.now,LINE);if(!run||s!==c){if(!run)all+='M'+at(q);runs.push(run=[c=s,'M'+at(q)])}const l='L'+at(p);run[1]+=l;all+=l;q=p}
  return{all,runs}}
 // The dots after point i0 up to point i1 (and up to time t): the same, for dots.
 function dotTrace(P,i0,i1,step,t){const l=dots(P,step).filter(p=>p.i>i0&&p.i<=i1&&(t===undefined||p.t<=t)),by=new Map();l.forEach(p=>{const s=speedStep(p.v||0);if(!by.has(s))by.set(s,[]);by.get(s).push(p)});
@@ -587,7 +591,7 @@ const heatOf=(q,now)=>{while(q.k+1<q.T.length&&q.T[q.k+1][0]<=now)q.k++;return M
 function race(s){const L=64,R=130,B=52,mx=Math.max(...s.sc,3),span=Math.max(1,s.t1-s.t0),X=t=>L+(t-s.t0)/span*(RW-L-R),Y=n=>RH-B-n/mx*(RH-B-70);let g='';for(let n=0;n<=mx;n+=Math.ceil(mx/4))g+=`<line x1="${L}" x2="${RW-R}" y1="${Y(n)}" y2="${Y(n)}" stroke="#fff" opacity=".12" stroke-width="2"/><text x="${L-18}" y="${Y(n)+10}" text-anchor="end" font-size="28" fill="#B9C7CC">${n}</text>`;
  const hour=[],every=span>540?120:60;if(!s.heads)for(let t=Math.ceil(s.t0/every)*every;t<s.t1;t+=every)hour.push(t);
  return{X,Y,h:`<div class="low race"><svg class="board" viewBox="0 0 ${RW} ${RH}" width="${RW}" height="${RH}">${s.D.map((d,i)=>{const w=X(d.t1)-X(d.t0);return`<rect x="${X(d.t0)}" y="16" width="${w}" height="${RH-B-16}" fill="#3FB6E8" opacity=".14" rx="${Math.min(10,w/2)}"/>${w<(d.name?90:34)?'':`<text x="${(X(d.t0)+X(d.t1))/2}" y="46" text-anchor="middle" font-size="26" fill="#B9C7CC">${d.name||(w<110?i+1:'Drift '+(i+1))}</text>`}`}).join('')}${g}${hour.map(t=>`<text x="${X(t)}" y="${RH-16}" text-anchor="middle" font-size="28" fill="#B9C7CC">${clock(t).replace(':00','')}</text>`).join('')}
- <path id="r0" fill="none" stroke="#A97FE8" stroke-width="10" stroke-linejoin="round"/><path id="r1" fill="none" stroke="#4FB8EC" stroke-width="10" stroke-linejoin="round"/></svg><div id="ends"><i class="e" id="e0" style="background:#A97FE8"></i><i class="e" id="e1" style="background:#4FB8EC"></i><i class="ph" id="ph" style="top:16px;height:${RH-B-16}px"></i>${[0,1].map(w=>`<b class="n b${w}" id="b${w}">0</b>`).join('')}</div></div><div class="spd">${s.heads?`<b>${days.length>1?'The whole trip':'The whole day'}</b>`:''}<span>slow <i style="background:linear-gradient(90deg,${SPEEDS.map(e=>`${e[1]} ${e[0]/SPEEDS[SPEEDS.length-1][0]*100}%`).join()})"></i> fast</span><span class="dk">Drift <i style="background:${LINE[0]}"></i><i style="background:${LINE[1]}"></i>ahead <i style="background:${TIE}"></i>tie <i style="background:${NONE}"></i>no fish</span>${s.C.length?'<span class="gw"><i></i>Brighter: fish came quicker</span>':''}</div><div class="clk" id="clk"></div><div id="ban"></div><div id="pic"></div>`}}
+ <path id="r0" fill="none" stroke="#A97FE8" stroke-width="10" stroke-linejoin="round"/><path id="r1" fill="none" stroke="#4FB8EC" stroke-width="10" stroke-linejoin="round"/></svg><div id="ends"><i class="e" id="e0" style="background:#A97FE8"></i><i class="e" id="e1" style="background:#4FB8EC"></i><i class="ph" id="ph" style="top:16px;height:${RH-B-16}px"></i>${[0,1].map(w=>`<b class="n b${w}" id="b${w}">0</b>`).join('')}</div></div><div class="spd">${s.heads?`<b>${days.length>1?'The whole trip':'The whole day'}</b>`:''}<span>slow <i style="background:linear-gradient(90deg,${SPEEDS.map(e=>`${e[1]} ${e[0]/SPEEDS[SPEEDS.length-1][0]*100}%`).join()})"></i> fast${s.P.some(p=>p.foot)?` <i style="background:${WALK};width:34px;height:10px;margin:0 8px 0 24px;vertical-align:middle"></i>on foot`:''}</span><span class="dk">Drift <i style="background:${LINE[0]}"></i><i style="background:${LINE[1]}"></i>ahead <i style="background:${TIE}"></i>tie <i style="background:${NONE}"></i>no fish</span>${s.C.length?'<span class="gw"><i></i>Brighter: fish came quicker</span>':''}</div><div class="clk" id="clk"></div><div id="ban"></div><div id="pic"></div>`}}
 // ---------------------------------------------------------------- the sun over the map
 // The light at a moment on the water. The sun goes round the edge of the map the way it really lies (east on the right,
 // north at the top), low sun warms the map from its side, and dusk and night darken the map but nothing drawn on it.
@@ -633,7 +637,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
  if(P.length)['boat','tail'].forEach(i=>$(i).classList.add('on'));$('ends').style.transform=`translate(${(1728-1684)/2}px,4px) scale(${308/RH})`;
  // The trace so far is a picture. The last bit of it, up to the boat, is a small picture of its own drawn each frame,
  // and joins the big one every few seconds. When the camera moves, the old picture slides and a new one fades in.
- // Lines (a drift) and dots (the rest) each have an edge and, over it, their colours: INK is [edge, colour] widths.
+ // Lines (a drift or a walk) and dots (the rest) each have an edge and, over it, their colours: INK is [edge, colour] widths.
  let first=0,until=P.length-1,dark=false,fresh=true;$('tail').width=$('tail').width;const drawn=[0,0],INK=[[12,7],[8,5]];
  const edge=()=>dark?'#F8FAFC':'#14191D';
  const bits=(i0,i1,d,st)=>[trace(P,i0,i1,d),dotTrace(P,i0,i1,st)];
@@ -646,14 +650,14 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
   if(first>0){g.globalAlpha=.35;ink(g,bits(0,first-1,d,st),k)}g.globalAlpha=1;ink(g,bits(first,i,d,st),k)};
  // the points since the last time join the big picture. Its colours start a little further back, over the new edge's end.
  const join=i=>{const c=trails[0],i0=drawn[0],k=c.v.k;if(i<=i0)return;const g=pen(c,c.v),B=bits(i0,i,.8/k,c.step);ink(g,B,k);
-  let j=i0;while(j>first&&P[j].on&&P[j].m!=='g'&&Math.hypot(P[j].x-P[i0].x,P[j].y-P[i0].y)*k<14)j--;trace(P,j,i0,.8/k).runs.forEach(([v,d])=>stroke(g,d,v,INK[0][1]/k));drawn[0]=i};
+  let j=i0;while(j>first&&(P[j].on||P[j].foot)&&P[j].m!=='g'&&Math.hypot(P[j].x-P[i0].x,P[j].y-P[i0].y)*k<14)j--;trace(P,j,i0,.8/k).runs.forEach(([v,d])=>stroke(g,d,v,INK[0][1]/k));drawn[0]=i};
  const trail=(b,X,Y)=>{const v=trails[0].v;
   if(fresh||!v||v.k!==view.k||v.x!==view.x||v.y!==view.y){whole1(0,view,b.i);fresh=false}
   else{const p=P[drawn[0]];if(b.i-drawn[0]>80||Math.hypot(p.x-b.x,p.y-b.y)*view.k>190)join(b.i)}
   show1(trails[0],1);show1(trails[1],0);css(trails[0],'transform',slide(trails[0].v,view)+pane.up);
   // the last bit, on a small canvas that goes along with the boat
   const c=$('tail'),g=c.getContext('2d'),q=pane.q,k=view.k,x=Math.round(X),y=Math.round(Y);g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);css(c,'transform',`translate(${x}px,${y}px)`);
-  g.setTransform(q*k,0,0,q*k,q*(view.x-x+240),q*(view.y-y+240));g.lineJoin=g.lineCap='round';const i0=Math.max(first,drawn[0]),Q=P.slice(i0,b.i+1);if(b.on)Q.push({...b,m:'d',dr:P[b.i+1].dr});
+  g.setTransform(q*k,0,0,q*k,q*(view.x-x+240),q*(view.y-y+240));g.lineJoin=g.lineCap='round';const i0=Math.max(first,drawn[0]),Q=P.slice(i0,b.i+1);if(b.on||b.foot)Q.push({...b,m:'d',dr:P[b.i+1].dr});
   [trace(Q,0,Q.length-1,0),dotTrace(P,i0,b.i+1,trails[0].step,now)].forEach((T,n)=>{if(!T.all)return;g.lineWidth=INK[n][0]/k;g.strokeStyle=edge();g.stroke(new Path2D(T.all));g.lineWidth=INK[n][1]/k;T.runs.forEach(([v,r])=>{g.strokeStyle=v;g.stroke(new Path2D(r))})})};
  // Hotspots, fish and photo marks: each a small picture that keeps its size while the camera moves in and out.
  const pins=[];let pv=null;const pin=(x,y,e)=>{const d=document.createElement('div');d.append(e);$('spots').append(d);pins.push([d,x,y]);pv=null};

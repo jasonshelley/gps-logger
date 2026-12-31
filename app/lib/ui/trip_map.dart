@@ -60,14 +60,16 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
 
   static const _always = ['>=', ['get', 't'], 0];
 
-  // The track (Jason, 2026-12-28): a line for each drift, dots for everything
-  // else (motoring, the ramp). Same drift rule and look as the replay page and
+  // The track (Jason, 2026-12-28): a line for each drift and each stretch on
+  // foot, dots for everything else (motoring, driving, the ramp). Same drift rule and look as the replay page and
   // the TV review. The dots are coloured by speed, and a drift by who caught
   // more on it.
-  late final List<Drift> _drifts = findDrifts(
+  late List<Drift> _drifts = _findDrifts();
+  List<Drift> _findDrifts() => findDrifts(
       widget.data.track, [for (final c in widget.data.catches) if (c.event.t != null) c.event.t!],
       ways: widget.ways);
-  late final List<bool> _inDrift = () {
+  late List<bool> _inDrift = _markDrifts();
+  List<bool> _markDrifts() {
     final l = List.filled(widget.data.track.length, false);
     for (final d in _drifts) {
       for (var i = d.i0 + 1; i <= d.i1; i++) {
@@ -75,31 +77,47 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
       }
     }
     return l;
-  }();
+  }
+
   static const _drift = ['==', ['get', 'drift'], true];
+  // The stretches on foot, and what's a line rather than dots.
+  late List<List<int>> _walks = _findWalks();
+  List<List<int>> _findWalks() => walkLines(widget.data.track, widget.ways, _inDrift, gapMs: segmentGap.inMilliseconds);
+  late List<bool> _isLine = _markLines();
+  List<bool> _markLines() {
+    final l = [..._inDrift];
+    for (final w in _walks) {
+      l.fillRange(w.first + 1, w.last + 1, true);
+    }
+    return l;
+  }
+
   int _driftOf(int t) => _drifts.indexWhere((d) => t > d.startMs && t <= d.endMs);
 
+  static const _onFoot = -2; // in place of a drift's number
+
   LineLayerProperties _driftLine(List<Color> colours) => LineLayerProperties(
-      lineColor: colours.isEmpty
-          ? colorHex(kDriftNone)
-          : [
-              'match',
-              ['get', 'd'],
-              for (final (i, c) in colours.indexed) ...[i, colorHex(c)],
-              colorHex(kDriftNone),
-            ],
+      lineColor: [
+        'match',
+        ['get', 'd'],
+        _onFoot,
+        colorHex(kWalk),
+        for (final (i, c) in colours.indexed) ...[i, colorHex(c)],
+        colorHex(kDriftNone),
+      ],
       lineWidth: 4.5,
       lineJoin: 'round',
       lineCap: 'round');
   List<Color>? _driftShown;
 
-  // Dots off the drifts, each with its level: how many times its number along
+  // Dots off the lines, each with its level: how many times its number along
   // the stretch halves evenly. Zooming out drops the lower levels, so the gap
   // stays 10 to 20 px on screen and a dot never moves (as dots() on the page
   // and TV review).
-  late final List<TrackDot> _trackDots = widget.data.track.isEmpty
+  late List<TrackDot> _trackDots = _findDots();
+  List<TrackDot> _findDots() => widget.data.track.isEmpty
       ? const []
-      : trackDots(widget.data.track, _inDrift, dotStepM(widget.data.track.first.lat), gapMs: segmentGap.inMilliseconds);
+      : trackDots(widget.data.track, _isLine, dotStepM(widget.data.track.first.lat), gapMs: segmentGap.inMilliseconds);
   Map<String, dynamic> _dotsGeoJson() {
     return {
       'type': 'FeatureCollection',
@@ -125,6 +143,37 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     ['step', ['zoom'], kDotZoom, for (var z = 1; z <= kDotZoom; z++) ...[z, kDotZoom - z]],
   ];
   static List<Object> _and(List<Object> a, List<Object> b) => ['all', a, b];
+
+  // Where they walked or drove can come in after the map is up: the first time
+  // somewhere new it's looked up on the internet. Then the lines and dots are
+  // worked out again.
+  @override
+  void didUpdateWidget(TripMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.ways, widget.ways)) return;
+    _drifts = _findDrifts();
+    _inDrift = _markDrifts();
+    _walks = _findWalks();
+    _isLine = _markLines();
+    _trackDots = _findDots();
+    _track = _makeTrack();
+    if (_styleReady) unawaited(_showTrack());
+  }
+
+  Future<void> _showTrack() async {
+    final m = _map, ways = widget.ways;
+    if (m == null) return;
+    try {
+      await m.setGeoJsonSource('route', _routeGeoJson());
+      await m.setGeoJsonSource('dots', _dotsGeoJson());
+      await m.setLayerProperties('route-line', _driftLine(_driftShown = _track.driftColors(_want == _whole ? null : _want)));
+    } catch (_) {
+      // the style is loading again, and puts them on itself
+    }
+    _waysShown = ways;
+  }
+
+  List<Way>? _waysShown; // what the track on the map was made with
 
   @override
   void dispose() {
@@ -173,6 +222,20 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
         run.add(p);
       }
       flush();
+    }
+    final pts = widget.data.track;
+    for (final w in _walks) {
+      for (var i = 1; i < w.length; i++) {
+        final a = pts[w[i - 1]], b = pts[w[i]];
+        features.add({
+          'type': 'Feature',
+          'properties': {'speed': 0, 't': b.t, 'drift': true, 'd': _onFoot},
+          'geometry': {
+            'type': 'LineString',
+            'coordinates': [[a.lon, a.lat], [b.lon, b.lat]],
+          },
+        });
+      }
     }
     return {'type': 'FeatureCollection', 'features': features};
   }
@@ -273,6 +336,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     final m = _map;
     if (m == null) return;
     final ratio = MediaQuery.devicePixelRatioOf(context);
+    _waysShown = widget.ways;
     await m.addGeoJsonSource('route', _routeGeoJson());
     await m.addGeoJsonSource('ends', _endsGeoJson());
     await m.addGeoJsonSource('catches', _catchesGeoJson());
@@ -374,6 +438,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     });
 
     _styleReady = true;
+    if (!identical(_waysShown, widget.ways)) unawaited(_showTrack()); // came in while the style loaded
     if (_stage) {
       // the style loaded again under a playing replay
       await m.setLayersVisibility(_layers, false);
@@ -553,7 +618,8 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   late final _zoom = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
   late final _eased = CurvedAnimation(parent: _zoom, curve: Curves.easeInOutCubic);
   final _time = ValueNotifier<int>(0);
-  late final _track = ReplayTrack(widget.data, _drifts, _trackDots);
+  late ReplayTrack _track = _makeTrack();
+  ReplayTrack _makeTrack() => ReplayTrack(widget.data, _drifts, _trackDots, walks: _walks);
 
   /// Sends map [i] to [c] and loads what it shows there.
   Future<void> _load(int i, ReplayCamera c) {

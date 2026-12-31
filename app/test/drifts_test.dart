@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:catch_log/core/drifts.dart';
 import 'package:catch_log/core/log_csv.dart';
@@ -98,6 +99,28 @@ void main() {
     test('a fish just before the end does not hold on to the move after it', () {
       expect(ends(6, fishAt: [745]).$2, closeTo(750, 8));
     });
+  });
+
+  test('a stretch on foot is a line, and standing still does not scribble', () {
+    // Jason, 2026-12-31: "I'd like the walking to be lines rather than dots."
+    final t0 = DateTime.utc(2026, 12, 28);
+    final pts = <TrackPoint>[];
+    var y = 0.0;
+    for (var s = 0; s <= 500; s++) {
+      // the car, a walk of 100 m, ten steps back and forth for 5 minutes, the boat
+      final wander = s >= 200 && s < 500 ? 3 * math.sin(s / 4) : 0.0;
+      pts.add(TrackPoint(time: t0.add(Duration(seconds: s)), lat: -37.6 + (y + wander) / 111320, lon: 149.5));
+      y += s < 100 ? 12 : (s < 200 ? 1 : 0);
+    }
+    final none = List.filled(pts.length, false);
+    final ways = [Way(pts[0].t, By.car), Way(pts[100].t, By.foot), Way(pts[450].t, By.boat)];
+    final l = walkLines(pts, ways, none).single;
+    expect([l.first, l.last], [100, 450]);
+    expect(l.length, inInclusiveRange(12, 16));
+    expect(walkLines(pts, const [], none), isEmpty, reason: "the boat when it isn't known");
+    // and there are no dots on it
+    final dots = trackDots(pts, [for (var i = 0; i < pts.length; i++) i > l.first && i <= l.last], 5);
+    expect(dots.where((d) => d.t > pts[100].t && d.t < pts[450].t), isEmpty);
   });
 
   test('no drifts in a short track', () {
