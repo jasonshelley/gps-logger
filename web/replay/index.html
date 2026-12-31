@@ -295,6 +295,12 @@ function boot(R){
  const WALK_S=3,WALKS=(R.V||[]).flatMap((v,j)=>{if(v.k!==2)return[];const a=v.t,b=j+1<R.V.length?R.V[j+1].t:T;let skip=0;
   for(let i=1;i<P.length;i++)if(P[i].m==='g')skip+=Math.max(0,Math.min(b,P[i].t)-Math.max(a,P[i-1].t));
   const played=b-a-skip;return played>0?[{a,b,pace:Math.min(SPEED,played/WALK_S)}]:[]});
+ // Sitting still, parked at home or at the ramp say, isn't worth watching: a stretch that stays within IDLE_M for
+ // IDLE_S or more, outside a drift and with no fish, plays in about a second (Jason, 2026-12-31: "The replay is still
+ // stuck with the car at home"). Drifts keep their pace.
+ const IDLE_M=15,IDLE_S=120,IDLE=[];
+ for(let i=0;i<P.length;){let j=i;while(j+1<P.length&&P[j+1].d===undefined&&P[i].d===undefined&&dist(P[i],P[j+1])<IDLE_M)j++;
+  if(j>i&&P[j].t-P[i].t>=IDLE_S&&!C.some(c=>c.t>=P[i].t&&c.t<=P[j].t))IDLE.push({a:P[i].t,b:P[j].t});i=j>i?j:i+1}
  const lats=P.map(p=>p.lat),lons=P.map(p=>p.lon);
  const bb=P.length?[[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]]:[[150,-34],[151,-33]];
  const merc=p=>[(p.lon+180)/360,(1-Math.log(Math.tan(Math.PI/4+p.lat*Math.PI/360))/Math.PI)/2];
@@ -604,7 +610,7 @@ function boot(R){
   if(!step&&hold<=0&&!pshow&&pi<PH.length){const ph=PH[pi],nb=nextB();
    const due=ph.t<=now&&!(nb!==null&&nb-ph.t<=near&&nb>now),soon=ph.t>now&&frame.lastB!=null&&now-frame.lastB<1&&ph.t-frame.lastB<=near;
    if(due||soon){pshow={...ph,t0:performance.now(),tilt:(pi%2?1:-1)*.03};pi++;step='photo';hold=PHOTO_S}}
-  if(!step&&hold<=0){const b=at(now,live.XY);const wk=WALKS.find(x=>now>=x.a&&now<x.b);now+=dt*(b.m==='g'?GAP_SPEED:wk?wk.pace:SPEED);if(!opened&&OPEN_AT&&now>=OPEN_AT){now=OPEN_AT;opening()}else if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
+  if(!step&&hold<=0){const b=at(now,live.XY);const wk=WALKS.find(x=>now>=x.a&&now<x.b),id=IDLE.find(x=>now>=x.a&&now<x.b&&!PH.some(h=>h.t>=x.a&&h.t<=x.b));now+=dt*(b.m==='g'?GAP_SPEED:id?Math.max(SPEED,id.b-id.a):wk?wk.pace:SPEED);if(id&&now>id.b)now=id.b;if(!opened&&OPEN_AT&&now>=OPEN_AT){now=OPEN_AT;opening()}else if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
   if(now>=T){finish();return}
   live.fdt=dt;if(rec&&rec.v)rec.v.fdt=dt;if(!rec)draw();ui();requestAnimationFrame(frame)}
  function reset(){for(const k in times)delete times[k];now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;quiet.said=undefined;pi=0;pshow=null;frame.vb=null;step=null;camLock=null;frame.lastB=null;ban=chap=cap=null;ended=false;opened=false;$('dl').innerHTML='';lookAt();
