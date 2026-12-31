@@ -29,6 +29,10 @@ const Duration tripSpan = Duration(days: 14);
 bool _within((double, double)? a, (double, double)? b, double km) =>
     a != null && b != null && haversineM(a.$1, a.$2, b.$1, b.$2) <= km * 1000;
 
+/// Whether [t] is home fishing, which goes by the day, not a trip away.
+bool fromHome(Trip t, HomeSetting? home) =>
+    home != null && home.set && _within(_centre(t), (home.lat, home.lon), awayKm);
+
 DateTime _localDay(Trip t) {
   final d = t.stats.start;
   return DateTime.utc(d.year, d.month, d.day);
