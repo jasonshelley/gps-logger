@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io' show ZLibCodec;
 import 'dart:typed_data';
 
+import 'drifts.dart';
 import 'geo.dart';
 import 'log_csv.dart';
 import 'place_time.dart';
@@ -52,12 +53,14 @@ class ReplayCatch {
 }
 
 /// The logged points thinned for the link: a point is kept when the boat has
-/// moved [minMetres] from the last kept one or [maxGap] has passed. The first
-/// and last points are always kept, and so is each change of [ways] and each of
-/// [times] (in ms). At one fix a second this takes a five-hour session from about
+/// moved [minMetres] from the last kept one or [maxGap] has passed. On foot it's a
+/// fifth of that, 2 m as a rule, as where exactly they stood is the point. The
+/// first and last points are always kept, and so is each change of [ways] and
+/// each of [times] (in ms). At one fix a second this takes a five-hour session from about
 /// 18,000 points to a few thousand.
 List<ReplayPoint> thinTrack(List<TrackPoint> pts, {double minMetres = 10, Duration maxGap = const Duration(seconds: 30), List<Way> ways = const [], Iterable<int> times = const []}) {
   final changes = {for (final w in ways) w.t, ...times};
+  final footMetres = minMetres * walkStepM / 10;
   final out = <ReplayPoint>[];
   TrackPoint? last;
   for (var i = 0; i < pts.length; i++) {
@@ -66,7 +69,7 @@ List<ReplayPoint> thinTrack(List<TrackPoint> pts, {double minMetres = 10, Durati
         changes.contains(p.t) ||
         i == pts.length - 1 ||
         p.time.difference(last.time) >= maxGap ||
-        haversineM(last.lat, last.lon, p.lat, p.lon) >= minMetres;
+        haversineM(last.lat, last.lon, p.lat, p.lon) >= (wayAt(ways, p.t) == By.foot ? footMetres : minMetres);
     if (keep) {
       out.add(ReplayPoint(p.time, p.lat, p.lon));
       last = p;
