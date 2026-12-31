@@ -106,7 +106,7 @@ One thing at a time (agreed with the TV review, 2026-12-30): travel, a photo or 
 
 - Drifting, the boat lies side on: the drift's course plus or minus 90 degrees, whichever is less of a turn when the drift starts, kept for the whole drift. The course comes only from points inside the drift. It sways about 6 to 8 degrees on the replay's own clock, so it stops when the replay does.
 - The opening comments wait until they get out of the car, to get in the boat or walk to the spot (Jason, 2026-12-30). With no car at the start, straight away.
-- Walking is a solid cream line (#FFF4D6) with a drift's width and edge, not dots (Jason, 2026-12-31). Points within 8 m of the last one drawn are passed over; the walk's last point is kept. Same as the TV review.
+- Walking is a solid cream line (#FFF4D6) with a drift's width and edge, not dots (Jason, 2026-12-31). Points within 2 m of the last one drawn are passed over (8 m until 2026-12-31: Jason wanted to see which side of the rocks he was on); the walk's last point is kept. Same as the TV review.
 - Sitting still (within 15 m for 2 min or more, outside a drift, no fish or photo), such as parked at home, plays in about a second (Jason, 2026-12-31: "stuck with the car at home").
 - Making a video: the page shows the video as it's made in place of its own map, which isn't redrawn while recording (Jason, 2026-12-31: "The picture froze while it was being made").
 - Making a video: a drawing error never stops the picture (it used to freeze while the commentary went on); the first error shows under the finished video so it can be reported.

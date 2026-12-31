@@ -441,7 +441,7 @@ function boot(R){
  // a drift's width and edge; still to come, a drift's faint line. The step to point k is on foot if point k-1 is, it's not
  // across a gap and not in a drift. Points within WALK_M of the last one drawn are passed over so standing still doesn't
  // scribble; the walk's last point is kept. Same as the TV review.
- const WALK_COL='#FFF4D6',WALK_M=8,FOOT=P.map((p,i)=>i>0&&p.m!=='g'&&byAt(R,P[i-1].t)===2&&!(p.d!==undefined&&P[i-1].d===p.d)),PASS=P.map(()=>false);
+ const WALK_COL='#FFF4D6',WALK_M=2,FOOT=P.map((p,i)=>i>0&&p.m!=='g'&&byAt(R,P[i-1].t)===2&&!(p.d!==undefined&&P[i-1].d===p.d)),PASS=P.map(()=>false);
  {let last=null;for(let i=1;i<P.length;i++){if(!FOOT[i]){last=null;continue}if(last===null)last=i-1;const end=i+1>=P.length||!FOOT[i+1];if(!end&&dist(P[last],P[i])<WALK_M)PASS[i]=true;else last=i}}
  function track(g,v,done){const XY=v.XY;if(!XY.length)return;const cut=done?idx(Math.min(now,T)):0,from=done?0:cut,to=done?cut:P.length-1;if(to<=from&&done)return;
   const sp=Math.pow(2,Math.floor(Math.log2(20/(v.ppu||1e9)))),dots=[];let lx=null,ly=null;const lines=[];let cur=null;
