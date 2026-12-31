@@ -58,8 +58,8 @@ By wayAt(List<Way> ways, int t) {
 /// How fast a replay at [speed] (trip time per screen time) goes at [t]. A walk
 /// gets at least [walkMs] on screen: at the usual speed the one from the car to
 /// the boat is over in a blink (Jason, 2026-12-30, asked whether to slow down
-/// for it: "Yes I think so"). A long one keeps the usual speed.
-double replaySpeed(List<Way> ways, int t, int endMs, int speed, {int walkMs = 3000}) {
+/// for it: "Yes I think so"), and it's long enough for its own close picture. A long one keeps the usual speed.
+double replaySpeed(List<Way> ways, int t, int endMs, int speed, {int walkMs = 6000}) {
   for (var i = 0; i < ways.length; i++) {
     final from = ways[i].t, to = i + 1 < ways.length ? ways[i + 1].t : endMs;
     if (ways[i].by == By.foot && t >= from && t < to) return math.min(speed.toDouble(), (to - from) / walkMs);

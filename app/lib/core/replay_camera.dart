@@ -46,33 +46,6 @@ class ReplayCamera {
   double get lon => x * 360 - 180;
   double get lat => math.atan((math.exp(math.pi * (1 - 2 * y)) - math.exp(-math.pi * (1 - 2 * y))) / 2) * 180 / math.pi;
 
-  /// The look [f] of the way from this one to [to]: an even zoom about the one
-  /// point that stays put.
-  ReplayCamera towards(ReplayCamera to, double f) {
-    if (f <= 0) return this;
-    if (f >= 1) return to;
-    final kk = k * math.pow(to.k / k, f), a = 1 / k, b = 1 / to.k;
-    final u = (b - a).abs() < a * 1e-3 ? f : (1 / kk - a) / (b - a);
-    return ReplayCamera(x + (to.x - x) * u, y + (to.y - y) * u, kk);
-  }
-
-  /// How much of a [w] x [h] view is bare on the way to [to], at the worst
-  /// moment, when all there is to show is the map as seen from each end.
-  double bareTowards(ReplayCamera to, double w, double h) {
-    (double, double, double, double) rect(ReplayCamera c) =>
-        (c.x - w / 2 / c.k, c.y - h / 2 / c.k, c.x + w / 2 / c.k, c.y + h / 2 / c.k);
-    (double, double, double, double) cut((double, double, double, double) p, (double, double, double, double) q) =>
-        (math.max(p.$1, q.$1), math.max(p.$2, q.$2), math.min(p.$3, q.$3), math.min(p.$4, q.$4));
-    double area((double, double, double, double) r) => math.max(0.0, r.$3 - r.$1) * math.max(0.0, r.$4 - r.$2);
-    final a = rect(this), b = rect(to);
-    var worst = 0.0;
-    for (var i = 1; i < 10; i++) {
-      final v = rect(towards(to, i / 10)), va = cut(v, a), vb = cut(v, b);
-      worst = math.max(worst, 1 - (area(va) + area(vb) - area(cut(va, b))) / area(v));
-    }
-    return worst;
-  }
-
   /// Whether [o] looks the same: under a pixel out, a [size] px widget over.
   bool sameAs(ReplayCamera o, double size) =>
       (x - o.x).abs() * k < 1 && (y - o.y).abs() * k < 1 && (o.k / k - 1).abs() * size < 1;
@@ -85,181 +58,197 @@ class ReplayCamera {
 
 /// What the replay shows from [t] on, until the next view.
 class ReplayView {
-  const ReplayView(this.t, this.box);
+  const ReplayView(this.t, this.camera);
   final int t;
-  final GeoBounds box;
+  final ReplayCamera camera;
 }
 
-GeoBounds _box(List<TrackPoint> pts, int i0, int i1, double marginM, [double leastM = 160]) {
-  final b = GeoBounds.of([for (var i = i0; i <= i1; i++) (pts[i].lat, pts[i].lon)])!;
-  final mLat = 111320.0, mLon = 111320.0 * math.cos(b.centerLat * math.pi / 180);
-  final dLat = math.max(marginM / mLat, (leastM / mLat - (b.maxLat - b.minLat)) / 2);
-  final dLon = math.max(marginM / mLon, (leastM / mLon - (b.maxLon - b.minLon)) / 2);
-  return GeoBounds(b.minLat - dLat, b.minLon - dLon, b.maxLat + dLat, b.maxLon + dLon);
+/// A rectangle on the screen that the track may be in.
+typedef ReplayRoom = ({double left, double top, double right, double bottom});
+
+// How a session is split into pictures. The TV review has the same numbers
+// (SHOT in assets/review/index.html), so tune both.
+const _leastMs = 5000; // on screen
+const _natural = 14.0, _other = 22.0; // what a cut costs where a drift or a walk starts or ends, and anywhere else
+const _slack = 1.4; // how much wider than it has to be a picture may be, to line it up with the one before
+const _stepMs = 100;
+
+/// Drifting, on foot, or the rest: motoring and driving. [weight] is what each
+/// second costs, times how wide the picture is; [edgeM] the room round the
+/// track; [closeM] how much of the ground there is from top to bottom at the
+/// closest.
+enum _Kind {
+  drift(1, 45, 230),
+  walk(1.2, 8, 45),
+  ride(.35, 45, 230);
+
+  const _Kind(this.weight, this.edgeM, this.closeM);
+  final double weight, edgeM, closeM;
 }
 
-/// The longer side, in degrees of latitude.
-double _size(GeoBounds b) =>
-    math.max(b.maxLat - b.minLat, (b.maxLon - b.minLon) * math.cos(b.maxLat * math.pi / 180));
-
-const _viewMs = 4000; // a view stays up this long
-const _closeKmh = 6.0, _slowKmh = 14.0;
-const _lookMs = 15000; // each side, for the speed
-const _hopM = 100.0;
-const _gapMs = 5 * 60 * 1000;
-const _leastM = [160.0, 480.0, 1200.0]; // across, for each kind of view
-
-/// A stretch between drifts at much the same speed: [tier] 0 is stopped,
-/// walking or creeping, 1 motoring slowly and 2 fast.
-class _Stretch {
-  _Stretch(this.i0, this.i1, this.tier, this.ms, this.walk);
-  int i0, i1; // points
-  int tier;
-  double ms; // on screen
-  bool walk;
-}
-
-/// The track from point [a] to [z], cut by speed. The shortest joins a
-/// neighbour until all are long enough. If it goes anywhere the view has to be
-/// as wide as it needs, so it keeps off a walk, and with nothing else to join
-/// it stays as it is.
-List<_Stretch> _cutUp(List<TrackPoint> p, int a, int z, int speed, List<Way> ways) {
-  double d(int a, int b) => haversineM(p[a].lat, p[a].lon, p[b].lat, p[b].lon);
-  final l = <_Stretch>[];
-  void together() {
-    for (var k = 1; k < l.length;) {
-      final q = l[k - 1], r = l[k];
-      if (q.tier != r.tier) {
-        k++;
-        continue;
-      }
-      q
-        ..i1 = r.i1
-        ..ms += r.ms
-        ..walk = q.walk || r.walk;
-      l.removeAt(k);
-    }
+class _Box {
+  double x0 = double.infinity, y0 = double.infinity, x1 = double.negativeInfinity, y1 = double.negativeInfinity;
+  void take(_Box b) {
+    x0 = math.min(x0, b.x0);
+    y0 = math.min(y0, b.y0);
+    x1 = math.max(x1, b.x1);
+    y1 = math.max(y1, b.y1);
   }
 
-  for (var k = a, i = a, j = a; k < z; k++) {
-    final gap = p[k + 1].t - p[k].t > _gapMs;
-    if (i > k || j < k) i = j = k;
-    while (p[k].t - p[i].t > _lookMs) {
+  void point(double x, double y, double edge) {
+    x0 = math.min(x0, x - edge);
+    y0 = math.min(y0, y - edge);
+    x1 = math.max(x1, x + edge);
+    y1 = math.max(y1, y + edge);
+  }
+}
+
+/// A moment of the replay: where they are, and all they've been over since the
+/// last one.
+class _Moment {
+  _Moment(this.t, this.kind, this.drift, this.x, this.y, this.box);
+  final int t, drift;
+  final _Kind kind;
+  final double x, y;
+  final _Box box;
+}
+
+class _Picture {
+  _Picture(this.t, this.box, this.room, this.k, this.first, this.last)
+      : dx = (room.left + room.right) / 2 - (box.x0 + box.x1) / 2 * k,
+        dy = (room.top + room.bottom) / 2 - (box.y0 + box.y1) / 2 * k;
+  final int t;
+  final _Box box;
+  final ReplayRoom room;
+  final double k;
+  final _Moment first, last; // at its start, and at the start of the next
+  double dx, dy; // a place on the map is at x * k + dx on the screen
+}
+
+/// The views of a replay at [speed] (trip time per screen time) in a [w] x [h]
+/// widget. There's no zooming: a session is a few still pictures with straight
+/// cuts between them, and only the boat moves (Jason, 2027-01-01: "is smooth
+/// zooming the right thing to do at all?", then "I think the fixed zoom
+/// works"). As in the TV review:
+/// - each picture takes in everything they do while it's up, in one of [rooms],
+///   whichever shows it closer;
+/// - where to cut is the cheapest way to split the session. A picture costs a
+///   little and so does every second in one that's wide, least while motoring.
+///   It never cuts within a drift, and rather where a drift or a walk starts or
+///   ends than anywhere else;
+/// - the pictures are lined up so the boat jumps as little as it can at a cut.
+///   Jason, of the first try: "After the cut I didn't know where we were and it
+///   took a second to find."
+List<ReplayView> replayViews(List<TrackPoint> pts, List<Drift> ds, int speed,
+    {List<Way> ways = const [], required double w, required double h, required List<ReplayRoom> rooms}) {
+  if (pts.length < 2 || pts.last.t <= pts.first.t) return const [];
+  final perM = 1 / (40075016 * math.cos(pts.first.lat * math.pi / 180)); // the world is 1 across
+  final xs = [for (final p in pts) mercatorX(p.lon)], ys = [for (final p in pts) mercatorY(p.lat)];
+
+  final q = <_Moment>[];
+  final end = pts.last.t;
+  // a long session played slowly is looked at less often, so this stays quick
+  final step = math.max(_stepMs.toDouble(), (end - pts.first.t) / speed / 3000);
+  for (var t = pts.first.t.toDouble(), i = 0, d = 0; t < end;) {
+    final now = t.round();
+    while (d < ds.length && ds[d].endMs <= now) {
+      d++;
+    }
+    final drift = d < ds.length && ds[d].startMs <= now && ds[d].i1 > ds[d].i0 ? d : -1;
+    final kind = drift >= 0
+        ? _Kind.drift
+        : ways.isNotEmpty && wayAt(ways, now) == By.foot
+            ? _Kind.walk
+            : _Kind.ride;
+    final box = _Box(), edge = kind.edgeM * perM;
+    while (i + 2 < pts.length && pts[i + 1].t <= now) {
       i++;
+      box.point(xs[i], ys[i], edge);
     }
-    while (i > 0 && p[k].t - p[i - 1].t <= _lookMs) {
-      i--;
-    }
-    j = math.max(j, k + 1);
-    while (j + 1 < p.length && p[j + 1].t - p[k].t <= _lookMs) {
-      j++;
-    }
-    final kmh = gap ? 0.0 : d(i, j) / math.max(1000, p[j].t - p[i].t) * 3600;
-    final walk = ways.isNotEmpty && wayAt(ways, p[k].t) == By.foot;
-    final tier = walk || kmh < _closeKmh ? 0 : (kmh < _slowKmh ? 1 : 2);
-    final ms = (p[k + 1].t - p[k].t) / replaySpeed(ways, p[k].t, p.last.t, speed);
-    if (l.isNotEmpty && l.last.tier == tier) {
-      l.last
-        ..i1 = k + 1
-        ..ms += ms
-        ..walk = l.last.walk || walk;
-    } else {
-      l.add(_Stretch(k, k + 1, tier, ms, walk));
-    }
+    final a = pts[i].t, b = pts[i + 1].t, u = b > a ? ((now - a) / (b - a)).clamp(0.0, 1.0) : 0.0;
+    final x = xs[i] + (xs[i + 1] - xs[i]) * u, y = ys[i] + (ys[i + 1] - ys[i]) * u;
+    q.add(_Moment(now, kind, drift, x, y, box..point(x, y, edge)));
+    t += math.max(1, step * replaySpeed(ways, now, end, speed));
   }
-  bool hop(_Stretch q) {
-    for (var k = q.i0 + 1; k <= q.i1; k++) {
-      if (d(q.i0, k) >= _hopM) return false;
+  q.last.box.point(xs.last, ys.last, q.last.kind.edgeM * perM);
+  final n = q.length;
+
+  // how many widths of the world to a px, at the closest that has it all
+  (double, ReplayRoom) fit(_Box b) {
+    (double, ReplayRoom)? best;
+    for (final r in rooms) {
+      final m = math.max((b.x1 - b.x0) / math.max(1, r.right - r.left), (b.y1 - b.y0) / math.max(1, r.bottom - r.top));
+      if (best == null || m < best.$1) best = (m, r);
     }
-    return true;
+    return best!;
   }
 
-  int cost(_Stretch q, int k) => k < 0 || k >= l.length || (l[k].walk && !hop(q)) ? 99 : (l[k].tier - q.tier).abs();
-  while (true) {
-    var n = -1;
-    for (var k = 0; k < l.length; k++) {
-      final q = l[k];
-      if (q.ms >= _viewMs || q.walk || math.min(cost(q, k - 1), cost(q, k + 1)) == 99) continue;
-      if (n < 0 || q.ms < l[n].ms) n = k;
-    }
-    if (n < 0) return l;
-    final q = l[n], back = cost(q, n - 1) < cost(q, n + 1), to = back ? l[n - 1] : l[n + 1];
-    to.ms += q.ms;
-    if (!hop(q)) to.tier = math.max(to.tier, q.tier);
-    back ? to.i1 = q.i1 : to.i0 = q.i0;
-    l.removeAt(n);
-    together();
-  }
-}
+  double closest(_Kind k, ReplayRoom r) => k.closeM * perM / math.max(1, r.bottom - r.top);
 
-/// The views of a replay at [speed] (trip time per screen time). The slower
-/// they go, the closer it is (Jason, 2026-12-30: "How about making the zoom
-/// relative to the speed?"), with the same rules as the replay page and the TV
-/// review:
-/// - a drift fills the view with about 100 m round it (160 m across at least);
-/// - between drifts there's a view for each stretch at much the same speed.
-///   Stopped, walking or creeping is close, so the ramp is one view from
-///   parking the car to the boat leaving. Motoring slowly is wider, and fast is
-///   wider still. The last before a drift has the drift in it;
-/// - a view stays up at least 4 s on screen, but for a walk. A short hop goes
-///   straight on to the next drift, unless that's too far off to slide to;
-/// - the replay stops while the camera moves, so a view that wouldn't be about
-///   twice as close or as wide as the last shares it, and so do drifts one
-///   after another in the same place.
-List<ReplayView> replayViews(List<TrackPoint> pts, List<Drift> ds, int speed, {List<Way> ways = const []}) {
-  if (pts.length < 2) return const [];
-  final last = pts.length - 1;
-  GeoBounds join(GeoBounds a, GeoBounds b) => GeoBounds(math.min(a.minLat, b.minLat), math.min(a.minLon, b.minLon),
-      math.max(a.maxLat, b.maxLat), math.max(a.maxLon, b.maxLon));
-  final hold = _viewMs * speed;
-  final v = <({int t, GeoBounds box, int tier, bool walk, bool drift})>[];
-  void run(int a, int z, int to) {
-    for (final q in _cutUp(pts, a, z, speed, ways)) {
-      final end = q.tier > 0 && q.i1 == z ? to : q.i1;
-      v.add((
-        t: pts[q.i0].t,
-        box: _box(pts, q.i0, end, 60, _leastM[q.tier]),
-        tier: q.tier,
-        walk: q.walk,
-        drift: false
-      ));
-    }
+  // where it may be cut, and what each costs
+  final at = <int>[0], cost = <double>[0];
+  for (var i = 1; i < n; i++) {
+    final change = q[i].kind != q[i - 1].kind || q[i].drift != q[i - 1].drift;
+    if (!change && (i % 5 != 0 || q[i].drift >= 0)) continue;
+    at.add(i);
+    cost.add(change ? _natural : _other);
   }
-
-  var from = 0;
-  for (final d in ds) {
-    if (d.i1 <= d.i0) continue;
-    if (d.i0 > from) {
-      final was = v.lastOrNull;
-      final far = was != null &&
-          was.drift &&
-          pts[d.i0].t - pts[from].t >= 1000 * speed &&
-          _size(join(was.box, _box(pts, d.i0, d.i1, 100))) >= 2.2 * math.max(_size(was.box), _size(_box(pts, d.i0, d.i1, 100)));
-      if (was == null || far || pts[d.i0].t - pts[from].t >= hold) run(from, d.i0, d.i1);
-    }
-    v.add((t: d.startMs, box: _box(pts, d.i0, d.i1, 100), tier: 0, walk: false, drift: true));
-    from = d.i1;
-  }
-  if (from < last && (v.isEmpty || pts[last].t - pts[from].t >= hold)) run(from, last, last);
-
-  final out = <ReplayView>[];
-  var least = 0.0;
-  ({int tier, bool walk, bool drift})? was;
-  for (final q in v) {
-    if (was != null && (was.drift == q.drift || (was.tier == 0 && q.tier == 0))) {
-      final both = join(out.last.box, q.box), small = math.min(least, _size(q.box));
-      if (_size(both) <= small * (was.tier != q.tier && (was.walk || q.walk) ? 1.5 : 2.2)) {
-        out.last = ReplayView(out.last.t, both);
-        least = small;
-        was = (tier: was.tier, walk: was.walk || q.walk, drift: was.drift || q.drift);
-        continue;
+  at.add(n);
+  final last = at.length - 1;
+  final best = List.filled(at.length, double.infinity), from = List.filled(at.length, 0);
+  best[0] = 0;
+  for (var a = 0; a < last; a++) {
+    if (best[a] == double.infinity) continue;
+    final b = _Box();
+    var seen = 0.0;
+    for (var z = a + 1; z <= last; z++) {
+      for (var i = at[z - 1]; i < at[z]; i++) {
+        b.take(q[i].box);
+        seen += step / 1000 * q[i].kind.weight;
+      }
+      if ((at[z] - at[a]) * step < _leastMs && (a > 0 || z < last)) continue;
+      final (m, r) = fit(b);
+      final c = best[a] + cost[a] + seen * math.log(math.max(m, closest(_Kind.walk, r)) / perM) / math.ln2;
+      if (c < best[z]) {
+        best[z] = c;
+        from[z] = a;
       }
     }
-    // the last view, of a hop or a short drift, isn't cut short, but for a walk
-    final stay = was == null || was.walk || q.walk ? 0 : (was.drift ? hold : 1000 * speed);
-    out.add(ReplayView(out.isEmpty ? q.t : math.max(q.t, out.last.t + stay), q.box));
-    least = _size(q.box);
-    was = (tier: q.tier, walk: q.walk, drift: q.drift);
   }
-  return out;
+
+  final v = <_Picture>[];
+  for (var z = last; z > 0; z = from[z]) {
+    final a = at[from[z]], e = at[z], b = _Box();
+    var walks = 0;
+    for (var i = a; i < e; i++) {
+      b.take(q[i].box);
+      if (q[i].kind == _Kind.walk) walks++;
+    }
+    final (m, r) = fit(b);
+    final k = 1 / math.max(m * _slack, closest(walks * 2 > e - a ? _Kind.walk : _Kind.drift, r));
+    v.insert(0, _Picture(q[a].t, b, r, k, q[a], q[math.min(n - 1, e)]));
+  }
+
+  // each picture moves towards where the boat is in the ones before and after,
+  // as far as it still has in it all it must
+  for (var round = 0; round < 80; round++) {
+    for (var i = 0; i < v.length; i++) {
+      final p = v[i], a = i > 0 ? v[i - 1] : null, z = i + 1 < v.length ? v[i + 1] : null, c = (a == null ? 0 : 1) + (z == null ? 0 : 1);
+      if (c == 0) break;
+      var x = 0.0, y = 0.0;
+      if (a != null) {
+        x += p.first.x * (a.k - p.k) + a.dx;
+        y += p.first.y * (a.k - p.k) + a.dy;
+      }
+      if (z != null) {
+        x += p.last.x * (z.k - p.k) + z.dx;
+        y += p.last.y * (z.k - p.k) + z.dy;
+      }
+      double keep(double v, double lo, double hi) => math.max(lo, math.min(hi, v));
+      p
+        ..dx = keep(x / c, p.room.left - p.box.x0 * p.k, p.room.right - p.box.x1 * p.k)
+        ..dy = keep(y / c, p.room.top - p.box.y0 * p.k, p.room.bottom - p.box.y1 * p.k);
+    }
+  }
+  return [for (final p in v) ReplayView(p.t, ReplayCamera((w / 2 - p.dx) / p.k, (h / 2 - p.dy) / p.k, p.k))];
 }

@@ -180,8 +180,9 @@ class _TripScreenState extends State<TripScreen> with SingleTickerProviderStateM
     if (map == null || _planSpeed == speed && identical(_planWays, _ways) && _turns.stops.length == _replayPhotos.length) return;
     _planSpeed = speed;
     _planWays = _ways;
-    _turns = _turns.replan(ReplayTurns.plan([for (final p in _replayPhotos) p.$1], map.zoomTimes(speed),
-        (t) => replaySpeed(_ways, t, d.trip.stats.endMs, speed)));
+    _turns = _turns.replan(ReplayTurns.plan([for (final p in _replayPhotos) p.$1], map.cutTimes(speed),
+        (t) => replaySpeed(_ways, t, d.trip.stats.endMs, speed),
+        end: d.trip.stats.endMs));
   }
 
   Future<ImageProvider?> _readPhoto(int i) async {
@@ -1073,11 +1074,11 @@ class _Show implements ReplayShow {
   final int speed;
   TripMapState? get _map => screen._mapKey.currentState;
   @override
-  bool get zooming => _map?.moving ?? false;
+  bool get starting => _map?.starting ?? false;
   @override
-  bool get zoomDue => _map?.zoomDue(speed) ?? false;
+  bool get cutDue => _map?.cutDue(speed) ?? false;
   @override
-  void zoom() => _map?.zoom(speed);
+  bool cut() => _map?.cut(speed) ?? true;
   @override
   bool? photo(int? i) => screen._showPhoto(i);
 }

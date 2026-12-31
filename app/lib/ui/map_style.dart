@@ -22,7 +22,7 @@ const _tiles = sharpSatellite
 /// in than `max` they're scaled up.
 final reviewTiles = {
   'url': _tiles,
-  'max': sharpSatellite ? 17 : 14,
+  'max': sharpSatellite ? 19 : 14, // a walk is about 100 m across
   'credit': satelliteCredit,
   'logo': sharpSatellite ? 'https://api.maptiler.com/resources/logo.svg' : null,
 };

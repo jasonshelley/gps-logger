@@ -62,7 +62,7 @@ double _length(List<TrackPoint> p, int fromMs, int toMs) {
 double _fromM(TrackPoint p, double x, double y) => haversineM(p.lat, p.lon, _lat + y / 111320, _lon + x / _mLon);
 
 void main() {
-  test('the car, the walkers and the boat stand still where they stop', () {
+  test('the car and the boat stand still where they stop', () {
     final w = _Trip()..go(1500, 0, 50);
     final parked = w.t;
     w.wait(600);
@@ -101,11 +101,42 @@ void main() {
     expect({for (final p in q.skip(200)) (p.lat, p.lon)}.length, 1);
   });
 
-  test('a slow walk and everything under way stay as logged', () {
-    final w = _Trip()
-      ..go(400, 0, 2.5)
-      ..go(400, 3000, 30);
-    final q = settle(w.points, [Way(w.points.first.t, By.foot)], const []);
+  test('on foot the jitter goes and where they were stays', () {
+    // Jason, 2026-12-31: "With noise, I could see which side of the rocks I was on."
+    for (final every in [1, 6]) {
+      final w = _Trip()..wander = .5;
+      final r = math.Random(5);
+      w
+        ..go(60, 0, 4)
+        ..wait(300)
+        ..go(60, 8, 2) // round to the other side
+        ..wait(300)
+        ..go(0, 8, 4);
+      final p = [
+        for (final (i, q) in w.points.indexed)
+          if (i % every == 0)
+            TrackPoint(time: q.time, lat: q.lat + (r.nextDouble() - .5) * 4 / 111320, lon: q.lon + (r.nextDouble() - .5) * 4 / _mLon, hdop: 1.1)
+      ];
+      final q = settle(p, [Way(p.first.t, By.foot)], const []);
+      expect([for (final k in q) k.t], [for (final k in p) k.t]);
+      TrackPoint at(int s) => q.lastWhere((k) => k.t <= p.first.t + s * 1000);
+      for (final (s, x, y) in [(30, 33.0, 0.0), (150, 60.0, 0.0), (300, 60.0, 0.0), (420, 60.0, 8.0), (600, 60.0, 8.0)]) {
+        expect(_fromM(at(s), x, y), lessThan(2.5), reason: 'after $s s, a fix every $every s');
+      }
+      final a = p.first.t + 80000, b = p.first.t + 340000;
+      expect(_length(q, a, b), lessThan(_length(p, a, b) * (every == 1 ? .15 : .4)));
+      expect(_length(q, a, b), greaterThan(3), reason: 'they were not nailed down');
+    }
+  });
+
+  test('a slow walk is all there, and everything under way stays as logged', () {
+    final w = _Trip()..go(400, 0, 2.5);
+    final foot = w.points.length;
+    w.go(400, 3000, 30);
+    final all = settle(w.points, [Way(w.points.first.t, By.foot), Way(w.points[foot].t, By.car)], const []);
+    expect(_length(all.sublist(0, foot), 0, 1 << 60), inInclusiveRange(380, 450));
+    final q = all.sublist(foot);
+    w.points.removeRange(0, foot);
     expect([for (var i = 0; i < q.length; i++) identical(q[i], w.points[i])], everyElement(isTrue));
   });
 
