@@ -210,9 +210,11 @@ Future<TripConditions?> loadConditions(AppServices s, TripData d, {bool refresh 
   if (centre == null) return null;
   final (lat, lon) = centre;
   final cached = await s.repo.cachedConditions(d.trip.id);
+  // Until 2027-01-01 the cloud wasn't asked for, so those get asked for again.
+  final had = cached?['weather'] as String?;
   final stale = cached == null ||
-      cached['weather'] == null &&
-          DateTime.now().millisecondsSinceEpoch - (cached['fetched_at'] as int) > 3600000;
+      had != null && !had.contains('cloud_cover_low') ||
+      had == null && DateTime.now().millisecondsSinceEpoch - (cached['fetched_at'] as int) > 3600000;
   if (cached != null && !refresh && !stale) {
     return TripConditions(
       weather: HourlySeries.fromJson(cached['weather'] as String?),
@@ -223,13 +225,15 @@ Future<TripConditions?> loadConditions(AppServices s, TripData d, {bool refresh 
   }
   final r = await fetchConditions(s.httpClient,
       lat: lat, lon: lon, start: d.trip.stats.start, end: d.trip.stats.end);
+  // With no signal, what we had is still good.
+  final weather = r.weather ?? had, marine = r.marine ?? cached?['marine'] as String?;
   if (r.weather != null || r.marine != null) {
-    await s.repo.saveConditions(d.trip.id, lat, lon, r.weather, r.marine);
+    await s.repo.saveConditions(d.trip.id, lat, lon, weather, marine);
   }
   return TripConditions(
-    weather: HourlySeries.fromJson(r.weather),
-    marine: HourlySeries.fromJson(r.marine),
-    error: r.error,
+    weather: HourlySeries.fromJson(weather),
+    marine: HourlySeries.fromJson(marine),
+    error: weather == null && marine == null ? r.error : null,
     lat: lat,
     lon: lon,
   );

@@ -80,6 +80,10 @@ void main() {
       expect(recent.queryParameters['start_date'], '2026-11-06');
       expect(recent.queryParameters['end_date'], '2026-11-07');
       expect(recent.queryParameters['wind_speed_unit'], 'kn');
+      expect(recent.queryParameters['hourly'], contains('cloud_cover_low'));
+      // only a rough place
+      expect(recent.queryParameters['latitude'], '-33.8');
+      expect(recent.queryParameters['longitude'], '151.3');
       final old = OpenMeteoUrls.weather(-33.84, 151.26, start, end, now: DateTime.utc(2027, 6, 1));
       expect(old.host, 'archive-api.open-meteo.com');
       final marine = OpenMeteoUrls.marine(-33.84, 151.26, start, end);

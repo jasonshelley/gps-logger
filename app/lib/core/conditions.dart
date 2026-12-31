@@ -145,6 +145,11 @@ class OpenMeteoUrls {
   /// archive (ERA5), which lags real time by about 5 days.
   static const recentDays = 80;
 
+  /// To about 10 km, so the weather service never gets a fishing spot (Jason,
+  /// 2027-01-01: "Everything should be local if it can be"). The weather's own
+  /// grid is no finer than that.
+  static String _rough(double deg) => deg.toStringAsFixed(1);
+
   static String _d(DateTime t) {
     final u = t.toUtc();
     return '${u.year.toString().padLeft(4, '0')}-${u.month.toString().padLeft(2, '0')}-${u.day.toString().padLeft(2, '0')}';
@@ -155,9 +160,10 @@ class OpenMeteoUrls {
     final host = recent ? 'api.open-meteo.com' : 'archive-api.open-meteo.com';
     final path = recent ? '/v1/forecast' : '/v1/archive';
     return Uri.https(host, path, {
-      'latitude': lat.toStringAsFixed(4),
-      'longitude': lon.toStringAsFixed(4),
-      'hourly': 'temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+      'latitude': _rough(lat),
+      'longitude': _rough(lon),
+      'hourly': 'temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,'
+          'cloud_cover_low,cloud_cover_mid,cloud_cover_high',
       'wind_speed_unit': 'kn',
       'timeformat': 'unixtime',
       'timezone': 'GMT',
@@ -171,8 +177,8 @@ class OpenMeteoUrls {
         'marine-api.open-meteo.com',
         '/v1/marine',
         {
-          'latitude': lat.toStringAsFixed(4),
-          'longitude': lon.toStringAsFixed(4),
+          'latitude': _rough(lat),
+          'longitude': _rough(lon),
           'hourly': 'wave_height,wave_direction,wave_period,sea_surface_temperature',
           'cell_selection': 'sea',
           'timeformat': 'unixtime',
