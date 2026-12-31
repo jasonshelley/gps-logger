@@ -108,5 +108,6 @@ One thing at a time (agreed with the TV review, 2026-12-30): travel, a photo or 
 - The opening comments wait until they get out of the car, to get in the boat or walk to the spot (Jason, 2026-12-30). With no car at the start, straight away.
 - Walking is a solid cream line (#FFF4D6) with a drift's width and edge, not dots (Jason, 2026-12-31). Points within 8 m of the last one drawn are passed over; the walk's last point is kept. Same as the TV review.
 - Sitting still (within 15 m for 2 min or more, outside a drift, no fish or photo), such as parked at home, plays in about a second (Jason, 2026-12-31: "stuck with the car at home").
+- Making a video: the page shows the video as it's made in place of its own map, which isn't redrawn while recording (Jason, 2026-12-31: "The picture froze while it was being made").
 - Making a video: a drawing error never stops the picture (it used to freeze while the commentary went on); the first error shows under the finished video so it can be reported.
 - A drift ends where the next move begins (`cleanEnd`, run on each result of `withoutMoves`, with the TV's `END` numbers). The start keeps its hook. On the sample trip the page gives the same drifts as the app's test fixture.

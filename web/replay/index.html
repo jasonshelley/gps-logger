@@ -69,6 +69,7 @@ button:disabled{opacity:.45;cursor:default}
 .vbox{margin-top:10px;color:var(--mute);font-size:14px;text-align:center}
 .vbox video{width:100%;max-height:70vh;border-radius:12px;background:#000}
 a.btn,label.btn{display:inline-flex;align-items:center;justify-content:center;font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--gold);background:var(--slate);color:var(--ink);text-decoration:none;flex:1}
+.rec .board,.rec .sub,.rec .cap,.rec .dl,.rec .race{display:none}.rec .fig{position:absolute;left:-9999px;width:100%}
 @media (prefers-reduced-motion:reduce){.n,.ban{transition:none}.cap.in{animation:none}}
 </style></head><body>
 <div class="wrap" id="app"><p class="msg" id="msg">Loading the replay…</p></div>
@@ -587,7 +588,7 @@ function boot(R){
   <div class="rows">${r.per.map((p,i)=>`<div><span>Drift ${i+1}${i===r.hot&&r.tot[i]>0?'<b class="hot">paid best</b>':''}</span><span>${p.join(' – ')}</span></div>`).join('')}${r.per.length&&r.loose.some(x=>x)?`<div><span>Between drifts</span><span>${r.loose.join(' – ')}</span></div>`:''}<div><span>Lead changes</span><span>${leadCh}</span></div></div>
   <div class="aw">${r.aw.map(a=>`<span>${esc(a)}</span>`).join('')}</div><div class="ctl"><button class="go" id="again">Watch again</button></div>`;
   $('end').classList.add('on');$('again').onclick=()=>{reset();start()}}
- function finish(){now=T;playing=false;ended=true;draw();ui();endCard();$('lead').textContent=leadText();$('play').textContent='Watch again';
+ function finish(){now=T;playing=false;ended=true;if(!rec)draw();ui();endCard();$('lead').textContent=leadText();$('play').textContent='Watch again';
   const r=result(),v={w:r.L>=0?A[r.L]:'',s:sc(score)};horn([.45,1.6]);
   // the ending: none, draw, pantsed (one on zero), thrashing (THRASH clear, loser on the board), or a win
   const lo=Math.min(...score),cat=r.mx===0?'none':r.tied||r.L<0?'draw':N===2&&lo===0?'pants':N===2&&r.mx-lo>=THRASH?'thrash':'win',who=cat==='pants'?score.indexOf(lo):cat==='win'||cat==='thrash'?r.L:-1;call(N===2?who:-1,[nextLine(cat)],v);
@@ -706,7 +707,7 @@ function boot(R){
   const chunks=[],mr=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:6e6});
   rec={mr,g:vcan.getContext('2d'),vm,v:{XY:[],hd:null,fdt:-1,map:!!vm,m:vm&&vm.m},endAt:0};aim(rec.v,MW,MH,true);
   mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-  mr.onstop=()=>{if(rec.vm){try{rec.vm.m.remove()}catch(e){}rec.vm.el.remove()}master.disconnect(recDest);recDest=null;rec=null;$('vid').disabled=false;$('play').disabled=false;$('skip').disabled=false;
+  mr.onstop=()=>{$('app').classList.remove('rec');try{if(map)map.resize();draw()}catch(e){}if(rec.vm){try{rec.vm.m.remove()}catch(e){}rec.vm.el.remove()}master.disconnect(recDest);recDest=null;rec=null;$('vid').disabled=false;$('play').disabled=false;$('skip').disabled=false;
    const ext=type.startsWith('video/mp4')?'mp4':'webm',d=local(0),two=n=>String(n).padStart(2,'0');
    const file=new File([new Blob(chunks,{type:type.split(';')[0]})],`fishing-replay-${d.getUTCFullYear()}${two(d.getUTCMonth()+1)}${two(d.getUTCDate())}.${ext}`,{type:type.split(';')[0]});
    const url=URL.createObjectURL(file);
@@ -716,7 +717,9 @@ function boot(R){
    // Android can refuse to share a big video (Jason, 2026-12-30: "The send button didn't work"): then save it and say where
    const saved=()=>{$('vsave').click();vbox.insertAdjacentHTML('beforeend','<p>Your phone wouldn\'t share a video this big from here, so it\'s been saved to your Downloads. Open Files or Gallery, find the video and share it from there.</p>')};
    $('vsend').onclick=()=>{try{navigator.share({files:[file],title:'Fishing replay, '+day}).catch(e=>{if(e.name!=='AbortError')saved()})}catch(e){saved()}}};
-  vbox.innerHTML='<p>Making the video. It plays through once in real time, so keep this screen on.</p>';vbad.said=0;vbad.msg=null;
+  // The page's own map isn't redrawn while recording (it slowed phones down), so show the video being made in its place,
+  // or it looks stuck (Jason, 2026-12-31: "The picture froze while it was being made but the video ended up being ok").
+  vbox.innerHTML='<p>Making the video. It plays through once in real time, so keep this screen on. This is the video as it\'s made:</p>';vcan.style.cssText='display:block;width:min(100%,360px);height:auto;margin:8px auto;border-radius:12px';vbox.appendChild(vcan);$('app').classList.add('rec');scrollTo(0,0);vbad.said=0;vbad.msg=null;
   mr.start(1000);if(hooks().onRecordStart)hooks().onRecordStart(performance.now());vloop();start()};
 
  reset();$('clock').textContent=fmt(0);$('spd').textContent='Ready';
