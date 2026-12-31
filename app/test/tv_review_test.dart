@@ -151,6 +151,21 @@ void main() {
     expect(page, contains('const TILES=null;'));
     expect(reviewPage(asset, ground: '{}', font: const [], data: null, tiles: reviewTiles),
         contains('const TILES={"url":"https://'));
+    expect(page, contains('BEDS=[]'), reason: 'no pictures of the bottom unless given');
+    expect(reviewPage(asset, ground: '{}', beds: '[{"src":"bed-x.webp"}]', font: const [], data: null), contains('BEDS=[{"src":"bed-x.webp"}]'));
+  });
+
+  test('every picture of the bottom is there, credited, and one the server gives', () {
+    final beds = jsonDecode(File('assets/review/beds.json').readAsStringSync()) as List;
+    expect(beds, isNotEmpty);
+    for (final b in beds.cast<Map<String, dynamic>>()) {
+      final src = b['src'] as String;
+      expect(ReviewServer.bed.hasMatch(src), isTrue, reason: src);
+      expect(File('assets/review/$src').existsSync(), isTrue, reason: src);
+      final box = (b['box'] as List).cast<num>();
+      expect(box[0] < box[2] && box[1] < box[3], isTrue, reason: src);
+      expect(b['credit'], contains('Copernicus Sentinel data'), reason: 'the licence asks for it');
+    }
   });
 
   group('when a photo was taken', () {
@@ -194,6 +209,15 @@ void main() {
       }
       expect((await get('${s.localUrl}ground.json')).$1, 404);
       expect((await get('http://127.0.0.1:${s.port}/1/rocks.js')).$1, 404, reason: 'behind the code too');
+    });
+
+    test('gives the pictures of the bottom, and nothing that only looks like one', () async {
+      final r = await (await client.getUrl(Uri.parse('${s.localUrl}bed-bemm-2023.webp'))).close();
+      expect([r.statusCode, r.headers.contentType?.mimeType], [200, 'image/webp']);
+      expect((await r.expand((b) => b).toList()).length, File('assets/review/bed-bemm-2023.webp').lengthSync());
+      for (final bad in ['beds.json', 'bed-..%2Findex.webp', 'bed-bemm-2023.webp.html']) {
+        expect((await get('${s.localUrl}$bad')).$1, 404, reason: bad);
+      }
     });
 
     test('every script the page asks for is one the server gives', () {
