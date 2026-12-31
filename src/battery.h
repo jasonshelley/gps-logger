@@ -5,6 +5,8 @@
 
 #include <stdint.h>
 
+#include "charge_detect.h"
+
 namespace battery {
 
 enum class Source : uint8_t {
@@ -18,10 +20,26 @@ void begin();
 void poll(uint32_t nowMs);
 
 Source source();
+// On battery: whether the cells are on charge, told from the voltage alone
+// (charge_detect.h). Always None on an External source.
+charge::State charging();
+// Nothing to save the battery for: an external supply, or the cells charging.
+// Not once they're full.
+bool onCharger();
 // Smoothed voltage at the 5V pin, in millivolts. 0 until the first reading.
 uint16_t millivolts();
 // The latest raw (unsmoothed) reading, for the console.
 uint16_t rawMillivolts();
+
+// The screen went bright, or dim or off (it's the biggest load that changes). The gauge
+// only learns from readings with it not bright and settled; see battery_gauge.h.
+void setBright(bool bright, uint32_t nowMs);
+// A phone connected or went. Bluetooth pulls the voltage down as a bright
+// screen does, so the gauge learns nothing until it's off and things have settled.
+void setTransfer(bool on, uint32_t nowMs);
+// How far a bright screen pulls the voltage down, in millivolts, measured each
+// time it goes off. 0 until measured. On the console, as a check on the pack.
+uint16_t brightSagMv();
 
 // The pack's level and learned time remaining (battery_gauge.h). Updated by
 // poll(); kept in NVS every few minutes and by save().

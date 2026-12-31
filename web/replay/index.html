@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fishing session replay</title>
+<meta name="description" content="Replay of a fishing session: the boat's track, drift by drift, and the race between the anglers.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<!--
+  Catch Log session replay. The app's "Send replay" button makes a link to this
+  page with the whole session packed after the '#' (app/lib/core/replay_link.dart,
+  docs/replay.md). Browsers never send the part after '#', so the host only
+  ever sees a request for this file.
+  Look: the logger's style guide (docs/art-direction.md): slate #1E262B cards,
+  white digits with a charcoal outline, player colours light purple and light blue, gold
+  borders. Agreed from the mock on 2026-12-11.
+-->
+<style>
+:root{color-scheme:dark;--bg:#12171a;--slate:#1E262B;--ink:#F8FAFC;--mute:#9fb0b8;--gold:#D4AF37;--char:#14191D}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:520px;margin:0 auto;padding:12px 12px 28px}
+h1{font:600 22px/1.15 Fredoka,sans-serif;margin:4px 2px 2px}
+.sub{color:var(--mute);font-size:13px;margin:0 2px 10px}
+.board{display:flex;align-items:center;justify-content:space-around;gap:8px;background:var(--slate);border:1.5px solid var(--gold);border-radius:14px;padding:10px 12px}
+.pl{display:flex;flex-direction:column;align-items:center;gap:2px;flex:1}
+.tag{font:600 15px Fredoka,sans-serif;color:var(--char);padding:2px 12px;border-radius:6px;clip-path:polygon(0 0,100% 0,94% 50%,100% 100%,0 100%,6% 50%);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.n{font:700 54px/1 Fredoka,sans-serif;color:var(--ink);-webkit-text-stroke:2px var(--char);paint-order:stroke;transition:transform .15s}
+.n.pop{transform:scale(1.35)}
+.mid{text-align:center;color:var(--mute);font-size:12px;line-height:1.3;flex:1.1}
+.mid b{display:block;font:600 18px Fredoka,sans-serif;color:var(--ink)}
+.fig{position:relative;height:min(108vw,560px);margin-top:10px;border-radius:14px;overflow:hidden;background:#2f3b28}
+#map,#ov{position:absolute;inset:0;width:100%;height:100%}
+#ov{pointer-events:none}
+.maplibregl-ctrl-attrib{font-size:10px}
+.chap{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(30,38,43,.9);border:1px solid var(--gold);border-radius:999px;padding:4px 14px;font:600 15px Fredoka,sans-serif;white-space:nowrap;opacity:0;transition:opacity .3s;pointer-events:none}
+.ban{position:absolute;left:50%;top:82%;transform:translate(-50%,-50%) scale(.6);opacity:0;padding:8px 20px;border-radius:10px;font:700 26px Fredoka,sans-serif;color:var(--char);transition:transform .25s cubic-bezier(.3,1.6,.5,1),opacity .2s;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.45);pointer-events:none}
+.ban.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.clock{position:absolute;right:10px;top:10px;background:rgba(30,38,43,.88);border-radius:8px;padding:2px 8px;font:600 14px Fredoka,sans-serif;pointer-events:none}
+.spd{position:absolute;left:10px;top:10px;background:rgba(30,38,43,.88);border-radius:8px;padding:2px 8px;font-size:12px;color:var(--mute);pointer-events:none}
+.race{position:relative;height:84px;margin-top:10px;background:var(--slate);border-radius:12px}
+.race canvas{position:absolute;inset:0;width:100%;height:100%}
+.ctl{display:flex;gap:8px;margin-top:10px;align-items:center}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--gold);background:var(--slate);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid #F1C40F;outline-offset:2px}
+button.go,label.go{background:var(--gold);color:var(--char);flex:1}
+.end{position:absolute;inset:0;background:rgba(18,23,26,.93);display:none;flex-direction:column;align-items:center;justify-content:safe center;padding:12px 14px;text-align:center;overflow-y:auto}
+.end.on{display:flex}
+.end h2{font:700 26px/1.05 Fredoka,sans-serif;margin:0 0 4px}
+.end button{flex:none;padding:0 28px}
+.end .sc{font:700 38px/1.1 Fredoka,sans-serif;-webkit-text-stroke:2px var(--char);paint-order:stroke}
+.rows{width:100%;max-width:300px;margin:8px 0;font-size:13px;color:var(--mute)}
+.rows div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #2c363c;padding:1px 0}
+.rows span:last-child{color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.hot{color:var(--gold);font-size:11px;margin-left:6px}
+.aw{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:4px 0 10px}
+.aw span{border:1px solid var(--gold);border-radius:999px;padding:2px 10px;font-size:13px}
+.dl table{width:100%;border-collapse:collapse;margin:8px 0;font-size:14px;font-variant-numeric:tabular-nums}.dl th{font:600 13px Fredoka,sans-serif;color:var(--mute);text-align:left;padding:2px 4px}
+.dl td{border-top:1px solid #2c363c;padding:5px 4px;white-space:nowrap}.dl small{color:var(--mute)}.dl .best td{background:rgba(212,175,55,.2)}.dl .best td:first-child{color:var(--gold);font-weight:600}.dl svg{vertical-align:-2px}
+.end .ctl{margin:0}.end .ctl button{padding:0 18px;flex:none}
+.msg{padding:40px 8px;text-align:center;color:var(--mute)}
+.foot{color:var(--mute);font-size:12px;margin-top:10px}
+.cap{min-height:2.7em;margin:8px 4px 0;text-align:center;font:600 17px/1.35 Fredoka,sans-serif;color:var(--ink)}
+.cap.in{animation:capin .25s ease-out}
+@keyframes capin{from{opacity:0;transform:translateY(4px)}}
+.ctl button:not(.go){flex:1}
+button:disabled{opacity:.45;cursor:default}
+.vbox{margin-top:10px;color:var(--mute);font-size:14px;text-align:center}
+.vbox video{width:100%;max-height:70vh;border-radius:12px;background:#000}
+a.btn,label.btn{display:inline-flex;align-items:center;justify-content:center;font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--gold);background:var(--slate);color:var(--ink);text-decoration:none;flex:1}
+@media (prefers-reduced-motion:reduce){.n,.ban{transition:none}.cap.in{animation:none}}
+</style></head><body>
+<div class="wrap" id="app"><p class="msg" id="msg">Loading the replay…</p></div>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+{
+const COLOURS=['#A97FE8','#4FB8EC','#F1C40F','#E91E63','#FF5722','#009688'];// logger buttons first
+// A cartoon map (Jason, 2026-12-21): flat bright land and water, a thick dark shoreline with a pale
+// surf line inside it, no roads or buildings. The surf line stays within 8 px of the shore so it never
+// shows a seam at a tile edge (OpenFreeMap tiles carry a 4/256 buffer, 8 px at MapLibre's 512 px tiles). OpenFreeMap's vector tiles (OpenMapTiles layers).
+// Hooks for making a demo video with a recorded voice (tools/replay_voice_demo/README.md): window.replayHooks can
+// set how long each line is held (lineLength) and hear each line and sound as it happens (onLine, onSound).
+const hooks=()=>window.replayHooks||{};
+const MAP_STYLE={version:8,
+ glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+ sources:{omt:{type:'vector',url:'https://tiles.openfreemap.org/planet',attribution:'<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}},
+ layers:[
+  {id:'land',type:'background',paint:{'background-color':'#9BD770'}},
+  {id:'sand',type:'fill',source:'omt','source-layer':'landcover',filter:['==',['get','class'],'sand'],paint:{'fill-color':'#F6DE8D'}},
+  {id:'wood',type:'fill',source:'omt','source-layer':'landcover',filter:['==',['get','class'],'wood'],paint:{'fill-color':'#6FBF4A'}},
+  {id:'wetland',type:'fill',source:'omt','source-layer':'landcover',filter:['==',['get','class'],'wetland'],paint:{'fill-color':'#8CCB8A'}},
+  {id:'park',type:'fill',source:'omt','source-layer':'park',paint:{'fill-color':'#86CF5E'}},
+  {id:'shore',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#F8F4E3','line-width':['interpolate',['linear'],['zoom'],8,2,14,9],'line-blur':1}},
+  {id:'water',type:'fill',source:'omt','source-layer':'water',paint:{'fill-color':'#2A93D5'}},
+  {id:'surf',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#8FD3F4','line-width':['interpolate',['linear'],['zoom'],8,2,14,5],'line-blur':2,'line-offset':['interpolate',['linear'],['zoom'],8,1.5,14,3]}},
+  {id:'outline',type:'line',source:'omt','source-layer':'water',paint:{'line-color':'#1B4F72','line-width':['interpolate',['linear'],['zoom'],8,1,14,3]}},
+  {id:'river',type:'line',source:'omt','source-layer':'waterway',paint:{'line-color':'#2A93D5','line-width':['interpolate',['linear'],['zoom'],8,1,14,4]}},
+  {id:'water-name',type:'symbol',source:'omt','source-layer':'water_name',filter:['==',['geometry-type'],'Point'],layout:{'text-field':['get','name'],'text-font':['Noto Sans Bold'],'text-size':13,'text-letter-spacing':.1},paint:{'text-color':'#1B4F72','text-halo-color':'#A8E6FA','text-halo-width':1.5}}]};
+const DRIFT_KMH=5,MIN_DRIFT_S=180,GAP_S=300,BURST_M=60,RUN_M=100,SAME_PLACE_M=200,PRESS_S=60;
+// One steady pace, drifting or motoring: an hour on the water plays in a minute (Jason, 2026-12-26:
+// "much slower … that builds tension"). The same as the TV review. Gaps with the logger off still skip by.
+const SPEED=60,GAP_SPEED=30000;// session seconds per screen second
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---- Reading the link (layout: app/lib/core/replay_link.dart) ----
+async function decode(hash){
+ let b=hash.replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';
+ const bin=Uint8Array.from(atob(b),c=>c.charCodeAt(0));
+ const st=new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+ const d=new Uint8Array(await new Response(st).arrayBuffer());let i=0;
+ const uint=()=>{let v=0,m=1;for(;;){const x=d[i++];if(x===undefined)throw Error('short');v+=(x&127)*m;if(x<128)return v;m*=128}};
+ const sint=()=>{const u=uint();return u%2?-(u+1)/2:u/2};
+ const ver=d[i++];if(ver!==1)throw Error('This replay was made by a newer app.');
+ const start=uint(),off=sint(),A=[];for(let n=uint();n>0;n--){const l=uint();A.push(new TextDecoder().decode(d.subarray(i,i+l)));i+=l}
+ const P=[];let t=start,la=0,lo=0;for(let n=uint();n>0;n--){t+=sint();la+=sint();lo+=sint();P.push({t:t-start,lat:la/1e5,lon:lo/1e5})}
+ const C=[];let ct=start;for(let n=uint();n>0;n--){const w=uint();ct+=sint();C.push({w,t:ct-start})}
+ return{start,off,A,P,C}}
+
+// ---- Working out the drifts ----
+// Drifts are the slow stretches between motoring, on the water: not launching, docking or waiting at the ramp (Jason,
+// 2026-12-26). The same rule as the TV review (app/assets/review/index.html) away from its built-in shorelines, so the
+// two agree. This page doesn't know land from water, so the ramp is where the session starts and ends slowly.
+// stretches of points with the same mark, as [first, last]
+const stretches=(P,m)=>{const l=[];for(let k=0;k<P.length;k++)if(P[k].m===m){let j=k;while(j+1<P.length&&P[j+1].m===m)j++;l.push([k,j]);k=j}return l};
+// how well a drift paid: fish for the time, with half an hour added so one lucky fish on a short drift doesn't win
+const paid=(fish,s)=>fish/(s/3600+.5);
+const dist=(a,b)=>{const r=6371e3,f=Math.PI/180,dl=(b.lat-a.lat)*f,dn=(b.lon-a.lon)*f;const h=Math.sin(dl/2)**2+Math.cos(a.lat*f)*Math.cos(b.lat*f)*Math.sin(dn/2)**2;return 2*r*Math.asin(Math.sqrt(h))};
+function prepare(R){
+ const P=R.P,n=P.length;
+ // km/h over a few points either side
+ P.forEach((p,k)=>{p.m=k>0&&p.t-P[k-1].t>GAP_S?'g':'d'});
+ for(let k=0;k<n;k++){let a=k,b=k;while(a>0&&k-a<2&&P[a].m!=='g')a--;while(b<n-1&&b-k<2&&P[b+1].m!=='g')b++;let d=0;for(let q=a;q<b;q++)d+=dist(P[q],P[q+1]);P[k].kmh=b>a?d/Math.max(1,P[b].t-P[a].t)*3.6:0}
+ // slow or under way, leaving out bursts that go nowhere and stops too short to fish
+ P.forEach(p=>{if(p.m!=='g'&&p.kmh>DRIFT_KMH)p.m='m'});const mark=(l,m)=>l.forEach(([a,b])=>{for(let q=a;q<=b;q++)P[q].m=m});
+ mark(stretches(P,'m').filter(([a,b])=>dist(P[Math.max(0,a-1)],P[Math.min(n-1,b+1)])<BURST_M),'d');mark(stretches(P,'d').filter(([a,b])=>P[b].t-P[a].t<MIN_DRIFT_S),'m');
+ const runs=stretches(P,'m').filter(([a,b])=>{let d=0;for(let k=a+1;k<=b;k++)d+=dist(P[k-1],P[k]);return d>=RUN_M}),all=stretches(P,'d');
+ let slow=all.filter(([a,b])=>runs.some(r=>r[1]<a)&&runs.some(r=>r[0]>b));
+ const fish=([a,b])=>R.C.some(c=>c.t>=P[a].t&&c.t<=P[b].t),near=(p,q)=>p.some(x=>q.some(y=>dist(P[x],P[y])<SAME_PLACE_M)),ends=all.filter(q=>!slow.includes(q));
+ slow=slow.filter(p=>fish(p)||P.slice(p[0],p[1]+1).some(q=>dist(q,P[p[0]])>=30)&&!ends.some(q=>near(p,q)));
+ const s0=slow[0],s1=slow[slow.length-1];if(slow.length>1&&!fish(s0)&&!fish(s1)&&dist(P[s0[1]],P[s1[0]])<SAME_PLACE_M)slow=slow.slice(1,-1);
+ // how each one went: speed over the ground, two minutes at a time so GPS wobble doesn't add to it, and which way
+ const pos=t=>{let i=0;while(i+1<n&&P[i+1].t<=t)i++;const a=P[i],b=P[Math.min(n-1,i+1)],u=b.t>a.t?Math.min(1,(t-a.t)/(b.t-a.t)):0;return{lat:a.lat+(b.lat-a.lat)*u,lon:a.lon+(b.lon-a.lon)*u}};
+ const D=slow.map(([a,b],i)=>{for(let q=a;q<=b;q++)P[q].d=i;const s=P[b].t-P[a].t,k=Math.max(1,Math.round(s/120)),l=Array.from({length:k+1},(_,j)=>pos(P[a].t+s*j/k)),net=dist(l[0],l[k]);let far=0;for(let j=1;j<=k;j++)far+=dist(l[j-1],l[j]);
+  return{a:P[a].t,b:P[b].t,i0:a,i1:b,s,kmh:far/s*3.6,dir:net<30||net<far*.3?null:(Math.atan2((l[k].lon-l[0].lon)*Math.cos(l[0].lat*Math.PI/180),l[k].lat-l[0].lat)*180/Math.PI+360)%360}});
+ const T=Math.max(P.length?P[n-1].t:0,...R.C.map(c=>c.t),1);
+ R.C.forEach(c=>{let best=-1,bd=PRESS_S;D.forEach((x,i)=>{const g=c.t<x.a?x.a-c.t:c.t>x.b?c.t-x.b:0;if(g<=bd){bd=g;best=i}});c.d=best});
+ // scale the pace so a long day still plays in about a minute and a short one isn't over in a blink
+ let km=0;for(let k=1;k<n;k++)if(P[k].m!=='g')km+=dist(P[k-1],P[k])/1000;
+ Object.assign(R,{D,T,km})}
+
+// ---- Commentary: one line at each moment that matters, spoken on the page and captioned in the video ----
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+// Jason's own recorded voice (2026-12-28) calls Jase v Matt from a pack of clips: voice/jase/pack.m4a holds
+// every clip one after another, pack.json says where each starts. A line is cut into clips at the score,
+// the drift number and the minutes; the rest of it, names filled in, is a clip of its own.
+// tools/replay_voice_pack/ makes the pack from these same LINES, with this same function.
+const VOICE_SPLIT=/(Drift \{d\}|\{s\}|\{mins\})/;
+function voiceKeys(tpl,v,score){return tpl.split(VOICE_SPLIT).flatMap(p=>{
+ if(p==='Drift {d}')return['d:'+v.d];
+ if(p==='{s}'){const [h,l]=[...score].sort((a,b)=>b-a);return['s:'+h+'-'+l]}
+ if(p==='{mins}')return['m:'+parseInt(v.mins)];
+ const t=p.replace(/\{(w|o|vs)\}/g,(_,k)=>v[k]||'').replace(/^[\s.,!?–-]+/,'').trim();
+ return t&&/[a-z]/i.test(t)?[t.toLowerCase()]:[]})}
+// When a JPEG was taken, from its EXIF: [local 'YYYY:MM:DD HH:MM:SS' as if UTC ms, offset minutes or null], or null
+function exifTime(buf){const d=new DataView(buf);if(d.getUint16(0)!==0xFFD8)return null;let o=2;
+ while(o+4<d.byteLength){const mk=d.getUint16(o),len=d.getUint16(o+2);if(mk===0xFFE1&&d.getUint32(o+4)===0x45786966){const t=o+10,le=d.getUint16(t)===0x4949;
+   const u16=x=>d.getUint16(x,le),u32=x=>d.getUint32(x,le),str=(x,n)=>{let r='';for(let i=0;i<n;i++){const c=d.getUint8(x+i);if(!c)break;r+=String.fromCharCode(c)}return r};
+   const ifd=(off)=>{const n=u16(t+off),m={};for(let i=0;i<n;i++){const e=t+off+2+i*12,tag=u16(e),cnt=u32(e+4),vo=cnt>4?t+u32(e+8):e+8;m[tag]={cnt,vo,val:u32(e+8)}}return m};
+   const i0=ifd(u32(t+4));if(!i0[0x8769])return null;const ex=ifd(i0[0x8769].val),dt=ex[0x9003]||i0[0x0132];if(!dt)return null;
+   const m=str(dt.vo,19).match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/);if(!m)return null;
+   const ot=ex[0x9011]?str(ex[0x9011].vo,6).match(/([+-])(\d\d):(\d\d)/):null;
+   return[Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]),ot?(ot[1]==='-'?-1:1)*(ot[2]*60+ +ot[3]):null]}
+  if(mk===0xFFDA)break;o+=2+len}return null}
+const fill=(s,v)=>s.replace(/\{(\w+)\}/g,(_,k)=>v[k]);
+const LINES={
+ start:['G\'day and welcome to the water. {vs}. Lines in!','Welcome along. {vs}, and the bait\'s in the water.','It\'s {vs} today. Let\'s go fishing.'],
+ first:['And we\'re on the board! {w} draws first blood.','{w} opens the account!','First fish of the day goes to {w}.'],
+ double:['Double hookup! {o} and {w} both on!','Two rods bent! {w} matches {o}!'],
+ drought:['Finally! {mins} of nothing, and {w} breaks the drought.','{w} ends a drought of {mins}. Wake up, everyone.'],
+ lead:['{w} hits the front, {s}!','And {w} grabs the lead, {s}!','Lead change! {w} goes ahead, {s}.'],
+ level:['{w} levels it up, {s}!','All square again. {w} answers back, {s}.','{w} pulls one back. {s}, game on.'],
+ hat:['That\'s three on the trot for {w}!','{w} is on fire. Three in a row.','{w} again! Somebody check {o}\'s bait.'],
+ runaway:['{w} is running away with it. {o}, anything?','{s}. {o}, need a hand?','{w} makes it {s}. Somebody bait {o}\'s hook.','{s}. {o}, the other end of the rod might help.','{w} makes it {s}. This is getting ugly.'],
+ plain:['{w} again. {s}.','Another one for {w}. {s}.','{w} adds one. {s}.','Fish on for {w}! {s}.'],
+ solo:['Fish number {n} for {w}.','{w} makes it {n}.'],
+ // Jason, 2026-12-28: "lines like 'it's a barren wasteland out here', 'Farming new territory', and 'Need a hand?'"
+ barren:['It\'s a barren wasteland out here.','Tumbleweeds. Is anyone home down there?','Are there even fish in this lake?','Not a nibble. Not a sniff.'],
+ newspot:['Drift {d}. Farming new territory.','Drift {d}. New water, fresh hopes.','Drift {d}. Fresh ground. Let\'s see what lives here.'],
+ drift:['Drift {d}.','Drift {d}. Let\'s see what\'s down there.','Drift {d}. Quiet now.'],
+ win:['Full time! It\'s {w}, {s}.','That\'s the whistle. {w} wins it, {s}.','Game over. The day goes to {w}, {s}.'],
+ draw:['Full time, and it\'s a draw, {s}.','Honours even at {s}. Nobody\'s buying the beer.'],
+ none:['Full time. No fish today. Tough day at the office.']};
+
+function boot(R){
+ const A=R.A,N=A.length,col=w=>COLOURS[w%COLOURS.length];
+ const local=s=>new Date((R.start+s+R.off*60)*1000);
+ const fmt=s=>{const d=local(s);let h=d.getUTCHours(),m=d.getUTCMinutes();const ap=h>=12?'pm':'am';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap};
+ const day=local(0).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
+ const subline=`${fmt(0)} to ${fmt(R.T)} · ${R.km.toFixed(1)} km on the water`;
+ const canSpeak='speechSynthesis' in window,canRecord=typeof MediaRecorder!=='undefined'&&!!HTMLCanvasElement.prototype.captureStream;
+ $('app').innerHTML=`<h1>${esc(day)}</h1><p class="sub">${subline}</p>
+ <div class="board">${A.map((a,w)=>`<div class="pl"><span class="tag" style="background:${col(w)}">${esc(a)}</span><span class="n" id="n${w}">0</span></div>${w===0&&N===2?'<div class="mid"><b id="lead">All square</b><span id="drift"></span></div>':''}`).join('')}</div>
+ ${N!==2?'<p class="sub" style="text-align:center;margin-top:6px"><b id="lead">All square</b> · <span id="drift"></span></p>':''}
+ <div class="fig"><div id="map"></div><canvas id="ov"></canvas><div class="chap" id="chap"></div><div class="ban" id="ban"></div>
+ <div class="spd" id="spd"></div><div class="clock" id="clock"></div><div class="end" id="end"></div></div>
+ <p class="cap" id="cap" aria-live="polite"></p>
+ <div class="dl" id="dl"></div>
+ <div class="race"><canvas id="race"></canvas></div>
+ <div class="ctl"><button class="go" id="play">Play replay</button><button id="snd" aria-pressed="true">Sound on</button></div>
+ <div class="ctl"><button id="vid"${canRecord?'':' disabled'}>Make a video</button><button id="skip">Skip to end</button></div>
+ <div class="vbox" id="vbox"></div>
+ <p class="foot">The day plays at one steady pace, a minute for every hour on the water, and each fish gets a moment. Where a fish shows is where the boat was when the button was pressed.</p>`;
+ const P=R.P,C=R.C,D=R.D,T=R.T;
+ const lats=P.map(p=>p.lat),lons=P.map(p=>p.lon);
+ const bb=P.length?[[Math.min(...lons),Math.min(...lats)],[Math.max(...lons),Math.max(...lats)]]:[[150,-34],[151,-33]];
+ const merc=p=>[(p.lon+180)/360,(1-Math.log(Math.tan(Math.PI/4+p.lat*Math.PI/360))/Math.PI)/2];
+ // a plain Web Mercator fit, for when there's no map
+ function fitXY(W,H,pad,l=P){const m=P.map(merc),f=l.map(merc),xs=f.map(q=>q[0]),ys=f.map(q=>q[1]);const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);const s=Math.min((W-2*pad)/(x1-x0||1e-9),(H-2*pad)/(y1-y0||1e-9));
+  return m.map(q=>[W/2+(q[0]-(x0+x1)/2)*s,H/2+(q[1]-(y0+y1)/2)*s])}
+ // Each place the replay is drawn (the page, the video) is a "view": its own pixel positions and boat heading.
+ const live={XY:[],hd:null,fdt:-1,map:false};
+ // ---- Camera (Jason, 2026-12-28): close in on each drift, back out while motoring ----
+ // Shared with the TV review: a drift fills the view with about 100 m round it (160 m across at least); a run
+ // between drifts shows the run and the next drift together; a view stays at least 4 s on screen, so a short
+ // run slides straight on to the next drift; moves take 1.6 s, eased.
+ const MM=P.map(merc),mPerU=40075016*Math.cos((P.length?P[0].lat:0)*Math.PI/180);
+ const boxOf=(i0,i1,marg)=>{let x0=1,x1=0,y0=1,y1=0;for(let i=i0;i<=i1;i++){const[x,y]=MM[i];x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+  const m=marg/mPerU,mn=160/mPerU;let w=x1-x0+2*m,h=y1-y0+2*m;w=Math.max(w,mn);h=Math.max(h,mn);return{cx:(x0+x1)/2,cy:(y0+y1)/2,w,h}};
+ const HOLD_S=4*SPEED,MOVE_MS=1600,last_i=P.length-1;
+ const VIEWS=(()=>{if(P.length<2)return[];if(!D.length)return[{t:0,box:boxOf(0,last_i,60)}];const v=[];
+  v.push({t:0,run:1,box:boxOf(0,D[0].i1,60)});
+  D.forEach((d,k)=>{v.push({t:d.a,box:boxOf(d.i0,d.i1,100)});v.push({t:d.b,run:1,box:k+1<D.length?boxOf(d.i1,D[k+1].i1,60):boxOf(d.i0,last_i,60)})});
+  // a run too short to see slides straight on; every view stays up at least HOLD_S
+  const out=[];v.forEach((x,i)=>{const end=i+1<v.length?v[i+1].t:T;if(x.run&&i>0&&end-x.t<HOLD_S)return;out.push({...x})});
+  for(let i=1;i<out.length;i++)out[i].t=Math.max(out[i].t,out[i-1].t+HOLD_S);return out})();
+ const WHOLE=P.length?boxOf(0,last_i,60):null;
+ const camBox=()=>{if(ended||!VIEWS.length)return WHOLE;let b=VIEWS[0].box;for(const x of VIEWS)if(x.t<=now)b=x.box;return b};
+ // a view's camera eases toward the box it should show; .XY is the route in that view's pixels
+ function aim(v,W,H,jump){const b=camBox();if(!b){v.XY=fitXY(W,H,40);return}
+  const z=Math.min(17,Math.log2(Math.min((W-16)/(b.w*512),(H-16)/(b.h*512))));const goal={x:b.cx,y:b.cy,z},t=performance.now();
+  if(jump||!v.cam){v.cam={...goal};v.mv=null}else if(!v.mv||v.mv.goal!==b){if(!v.mv||v.mv.goal!==b)v.mv={from:{...v.cam},goal:b,t0:t}}
+  if(v.mv){const k=Math.min(1,(t-v.mv.t0)/MOVE_MS),e=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2,f=v.mv.from;
+   v.cam={x:f.x+(goal.x-f.x)*e,y:f.y+(goal.y-f.y)*e,z:f.z+(goal.z-f.z)*e};if(k>=1)v.mv.done=1}
+  v.goal=goal;const s=512*Math.pow(2,v.cam.z),cx=v.cam.x,cy=v.cam.y;v.ppu=s;v.XY=MM.map(q=>[W/2+(q[0]-cx)*s,H/2+(q[1]-cy)*s]);
+  if(v.m){const lon=cx*360-180,lat=Math.atan(Math.sinh(Math.PI*(1-2*cy)))*180/Math.PI;v.m.jumpTo({center:[lon,lat],zoom:v.cam.z})}}
+ const lookAt=()=>{if(og)aim(live,ov.clientWidth,ov.clientHeight,true)};
+ let ov=$('ov'),og,map=null,rc=$('race'),rg;
+ function project(){const r=ov.getBoundingClientRect(),dp=devicePixelRatio||1;ov.width=r.width*dp;ov.height=r.height*dp;og=ov.getContext('2d');og.setTransform(dp,0,0,dp,0,0);
+  live.map=!!map;live.m=map;aim(live,r.width,r.height,true);
+  const rr=rc.getBoundingClientRect();rc.width=rr.width*dp;rc.height=rr.height*dp;rg=rc.getContext('2d');rg.setTransform(dp,0,0,dp,0,0);draw()}
+ if(window.maplibregl&&P.length>1){try{map=new maplibregl.Map({container:'map',style:MAP_STYLE,bounds:bb,fitBoundsOptions:{padding:50},interactive:false,attributionControl:{compact:true}});
+  map.on('load',project);map.on('error',()=>{})}catch(e){map=null}}
+ const idx=t=>{let lo=0,hi=P.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(P[m].t<=t)lo=m;else hi=m-1}return lo};
+ function at(t,XY){if(!P.length)return{x:0,y:0,m:'d',d:-1,h:0};const i=idx(t),j=Math.min(P.length-1,i+1),a=P[i],b=P[j],k=b.t>a.t?Math.min(1,Math.max(0,(t-a.t)/(b.t-a.t))):0;
+  const A1=XY[i]||[0,0],B1=XY[j]||[0,0],mode=b.m;
+  // heading from where the boat was to where it's going over a few minutes on a drift, seconds when motoring
+  const w=(b.d!==undefined&&mode==='d')?180:20,p0=XY[idx(Math.max(0,t-w))]||A1,p1=XY[idx(Math.min(T,t+w))]||B1;
+  return{x:A1[0]+(B1[0]-A1[0])*k,y:A1[1]+(B1[1]-A1[1])*k,m:mode,d:b.d===undefined?-1:b.d,h:Math.atan2(p1[1]-p0[1],p1[0]-p0[0]),still:Math.hypot(p1[0]-p0[0],p1[1]-p0[1])<3}}
+ function steer(v,b){const dt=v.fdt;v.fdt=-1;if(v.hd===null||dt<0){v.hd=b.h;return v.hd}if(b.still)return v.hd;let d=b.h-v.hd;d=Math.atan2(Math.sin(d),Math.cos(d));v.hd+=d*Math.min(1,dt*3);return v.hd}
+ let now=0,playing=false,hold=0,score=A.map(()=>0),ci=0,lastD=-2,last=0,leadCh=0,leader=-1;
+ // what's on screen, for the video to draw (the page uses the DOM for these)
+ let ban=null,chap=null,cap=null,ended=false;
+ // Photos from the trip (Jason, 2026-12-28): picked on the phone when making a video, never uploaded. Each
+ // shows for a few seconds at the time it was taken, with the replay held. PH: [{t,img}], oldest first.
+ let PH=[],pi=0,pshow=null;const PHOTO_S=3.2;
+ async function addPhotos(files){const out=[];for(const f of files){if(/screenshot/i.test(f.name))continue;
+   let ms=null;try{const head=await f.slice(0,256*1024).arrayBuffer(),x=exifTime(head);if(x)ms=x[0]-(x[1]!==null?x[1]:R.off)*60000}catch(e){}
+   if(ms===null)ms=f.lastModified;const t=ms/1000-R.start;if(t<-300||t>T+1800)continue;
+   try{const bm=await createImageBitmap(f),k=Math.min(1,900/Math.max(bm.width,bm.height)),c=document.createElement('canvas');c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);bm.close&&bm.close();
+    out.push({t:Math.max(0,Math.min(T,t)),img:c})}catch(e){}}
+  PH=out.sort((a,b)=>a.t-b.t);return PH.length}
+ function photo(g,W,H){if(!pshow)return;const age=(performance.now()-pshow.t0)/1000;if(age>PHOTO_S){pshow=null;return}
+  const a=Math.min(1,age/.25,(PHOTO_S-age)/.3),im=pshow.img,k=Math.min((W-36)/im.width,(H-60)/im.height),w=im.width*k,h=im.height*k;
+  g.save();g.globalAlpha=a;g.translate(W/2,H/2);g.rotate(pshow.tilt);g.shadowColor='rgba(0,0,0,.5)';g.shadowBlur=18;g.shadowOffsetY=6;g.fillStyle='#F8F4E3';g.fillRect(-w/2-8,-h/2-8,w+16,h+30);g.shadowColor='transparent';
+  g.drawImage(im,-w/2,-h/2,w,h);g.fillStyle='#14191D';g.font='600 12px Fredoka,sans-serif';g.textAlign='center';g.fillText(fmt(pshow.t),0,h/2+16);g.restore()}
+ // The track (Jason, 2026-12-28): a line for each drift, dots for everything else (motoring, the ramp). Dots are
+ // spaced 23 to 45 px apart on screen in power-of-two steps of map distance, from the last dot rather than
+ // along the track, so they stay put through a zoom and don't pile up where the boat sat still.
+ const driftCol=D.map((d,k)=>{const n=A.map((_,w)=>C.filter(c=>c.d===k&&c.w===w).length),mx=Math.max(...n);return!mx?'#F8FAFC':n.filter(x=>x===mx).length>1?'#9fb0b8':col(n.indexOf(mx))});
+ function track(g,v,done){const XY=v.XY;if(!XY.length)return;const cut=done?idx(Math.min(now,T)):0,from=done?0:cut,to=done?cut:P.length-1;if(to<=from&&done)return;
+  const sp=Math.pow(2,Math.floor(Math.log2(45/(v.ppu||1e9)))),dots=[];let lx=null,ly=null;const lines=[];let cur=null;
+  for(let i=from;i<=to;i++){const p=P[i],dr=p.d!==undefined&&i>0&&P[i-1].d===p.d;
+   if(dr){if(!cur||cur.k!==p.d){cur={k:p.d,pts:[XY[i-1]]};lines.push(cur)}cur.pts.push(XY[i]);continue}cur=null;
+   if(p.m==='g'){lx=null;continue}const[x,y]=MM[i];if(lx===null||Math.hypot(x-lx,y-ly)>=sp){dots.push(XY[i]);lx=x;ly=y}}
+  if(done&&now<T&&cur){const b=at(now,XY);cur.pts.push([b.x,b.y])}
+  g.globalAlpha=done?1:.28;
+  for(const l of lines){const q=new Path2D();l.pts.forEach((pt,j)=>j?q.lineTo(pt[0],pt[1]):q.moveTo(pt[0],pt[1]));g.strokeStyle='#14191D';g.lineWidth=7.5;g.stroke(q);g.strokeStyle=done?driftCol[l.k]:'#F8FAFC';g.lineWidth=4.5;g.stroke(q)}
+  g.fillStyle='#F8FAFC';g.strokeStyle='#14191D';g.lineWidth=1.6;for(const[x,y]of dots){g.beginPath();g.arc(x,y,4.5,0,7);g.fill();g.stroke()}
+  g.globalAlpha=1}
+ // the map, route, glows, ripples and boat of one view, in that view's pixels
+ function scene(g,v,W,H){const XY=v.XY;if(!v.map){g.fillStyle='#24424d';g.fillRect(0,0,W,H)}
+  C.forEach(c=>{if(c.t>now)return;const p=at(c.t,XY);const r=g.createRadialGradient(p.x,p.y,0,p.x,p.y,34);r.addColorStop(0,col(c.w)+'aa');r.addColorStop(1,col(c.w)+'00');g.fillStyle=r;g.beginPath();g.arc(p.x,p.y,34,0,7);g.fill()});
+  g.lineCap=g.lineJoin='round';
+  track(g,v,false);track(g,v,true);
+  // a solid marker on each glow, so a light player colour still shows on blue water
+  C.forEach(c=>{if(c.t>now)return;const p=at(c.t,XY);g.beginPath();g.arc(p.x,p.y,5.5,0,7);g.fillStyle=col(c.w);g.fill();g.lineWidth=2;g.strokeStyle='#14191D';g.stroke()});
+  C.forEach(c=>{const age=now-c.t,life=SPEED*1.5;if(age<0||age>life)return;const p=at(c.t,XY),k=age/life;g.strokeStyle=col(c.w);g.globalAlpha=1-k;g.lineWidth=3;for(const o of[0,.35]){g.beginPath();g.arc(p.x,p.y,8+k*60+o*40,0,7);g.stroke()}g.globalAlpha=1});
+  if(P.length){const b=at(now,XY);g.save();g.translate(b.x,b.y);g.rotate(steer(v,b));g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(2,3,17,7,0,0,7);g.fill();
+   g.fillStyle='#F8FAFC';g.strokeStyle='#14191D';g.lineWidth=2;g.beginPath();g.moveTo(18,0);g.quadraticCurveTo(7,-8,-14,-6.5);g.lineTo(-14,6.5);g.quadraticCurveTo(7,8,18,0);g.fill();g.stroke();
+   A.slice(0,3).forEach((a,w)=>{g.fillStyle=col(w);g.beginPath();g.arc(-2-w*6,w%2?2.5:-2.5,3,0,7);g.fill()});g.restore()}
+  photo(g,W,H)}
+ function draw(){if(!og)return;const W=ov.clientWidth,H=ov.clientHeight;aim(live,W,H);og.clearRect(0,0,W,H);scene(og,live,W,H);if(rg){rg.clearRect(0,0,rc.clientWidth,rc.clientHeight);race(rg,rc.clientWidth,rc.clientHeight)}}
+ function race(g,W,H){const pad=12,max=Math.max(3,...A.map((_,w)=>C.filter(c=>c.w===w).length));
+  const X=t=>pad+(W-2*pad)*t/T,Y=n=>H-pad-(H-2*pad)*n/max;
+  D.forEach(x=>{g.fillStyle='rgba(127,211,230,.10)';g.fillRect(X(x.a),pad/2,Math.max(1,X(x.b)-X(x.a)),H-pad)});
+  A.forEach((_,w)=>{let n=0;g.beginPath();g.moveTo(X(0),Y(0));C.filter(c=>c.w===w&&c.t<=now).forEach(c=>{g.lineTo(X(c.t),Y(n));n++;g.lineTo(X(c.t),Y(n))});g.lineTo(X(now),Y(n));g.strokeStyle=col(w);g.lineWidth=3;g.stroke();g.fillStyle=col(w);g.beginPath();g.arc(X(now),Y(n),4,0,7);g.fill()});
+  g.fillStyle='rgba(248,250,252,.5)';g.fillRect(X(now)-.5,pad/2,1,H-pad);g.fillStyle='#9fb0b8';g.font='11px Inter,sans-serif';g.fillText('Race',pad,pad+4)}
+ const leadOf=()=>{const mx=Math.max(...score);const top=score.map((s,w)=>s===mx?w:-1).filter(w=>w>=0);return top.length>1||mx===0?-1:top[0]};
+ const leadText=()=>{const L=leadOf();return L<0?'All square':A[L]+(now>=T?' wins':' leads')};
+ function tally(c){score[c.w]++;const L=leadOf();if(L!==-1&&leader!==-1&&L!==leader)leadCh++;if(L!==-1)leader=L;return L}
+
+ // ---- Sound: a referee's whistle on each fish and a train horn at the start and full time, made on the spot (no files). Goes to the speaker when sound is on, and always into a video being made ----
+ let ac=null,master=null,spk=null,recDest=null,soundOn=true;
+ // the voice pack is used only when the two anglers are Jase and Matt
+ const PACK_ON=N===2&&[...A].map(a=>a.trim().toLowerCase()).sort().join()==='jase,matt';
+ const packData=PACK_ON?Promise.all([fetch('voice/jase/pack.json').then(r=>r.json()),fetch('voice/jase/pack.m4a').then(r=>r.arrayBuffer())]).catch(()=>null):null;
+ let pack=null;// {index:{key:[start,len]}, buf}
+ function loadPack(){if(!packData)return Promise.resolve();
+  return loadPack.p=loadPack.p||packData.then(d=>d&&ac.decodeAudioData(d[1]).then(buf=>{pack={index:d[0].clips,buf}})).catch(()=>{})}
+ // plays the clips of a line in a row through the same speaker (and video) as the whistle; returns their length, or 0 if any is missing
+ function playPack(keys){if(!pack||!keys||!keys.length||keys.some(k=>!pack.index[k]))return 0;
+  let t=ac.currentTime+.05;const g=ac.createGain();g.gain.value=.6;g.connect(master);
+  keys.forEach((k,j)=>{const [st,len]=pack.index[k],b=ac.createBufferSource();b.buffer=pack.buf;b.connect(g);b.start(t,st,len);t+=len+(j<keys.length-1?.12:0)});
+  return t-ac.currentTime}
+ function audio(){if(ac)return ac;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;ac=new AC();setTimeout(loadPack);master=ac.createGain();master.gain.value=2;spk=ac.createGain();spk.gain.value=soundOn?1:0;master.connect(spk);spk.connect(ac.destination);
+  return ac}
+ // a train horn: five sawtooth notes (a D#m6 chord, like a five-chime horn) bending up into pitch. [lengths] = one blast each
+ function horn(lengths){if(hooks().onSound)hooks().onSound('horn',lengths,performance.now());if(!ac)return;let t=ac.currentTime+.05;for(const len of lengths){const lp=ac.createBiquadFilter(),g=ac.createGain();lp.type='lowpass';lp.frequency.value=1600;lp.Q.value=.8;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.05,t+.09);g.gain.setValueAtTime(.05,t+len-.18);g.gain.linearRampToValueAtTime(0,t+len);lp.connect(g);g.connect(master);
+  for(const f of[311.1,370,415.3,493.9,622.3]){const o=ac.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(f*.94,t);o.frequency.exponentialRampToValueAtTime(f,t+.14);o.detune.value=(Math.random()-.5)*10;o.connect(lp);o.start(t);o.stop(t+len+.05)}
+  t+=len+.22}}
+ // a referee's whistle: a high note with a fast pea rattle (loudness, not pitch, so it never sounds like a siren)
+ function whistle(n){if(hooks().onSound)hooks().onSound('whistle',n,performance.now());if(!ac)return;for(let k=0;k<n;k++){const t=ac.currentTime+.05+k*.42,len=.32,o=ac.createOscillator(),r=ac.createOscillator(),rg=ac.createGain(),g=ac.createGain(),m=ac.createGain();
+  o.frequency.value=3100;r.frequency.value=42;rg.gain.value=.5;m.gain.value=.5;r.connect(rg);rg.connect(m.gain);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.12,t+.015);g.gain.setValueAtTime(.12,t+len-.05);g.gain.linearRampToValueAtTime(0,t+len);
+  o.connect(m);m.connect(g);g.connect(master);o.start(t);r.start(t);o.stop(t+len+.05);r.stop(t+len+.05)}}
+
+ // ---- Commentary ----
+ let voice=null;function pickVoice(){if(!canSpeak)return;const vs=speechSynthesis.getVoices();voice=vs.find(v=>/en-AU/i.test(v.lang))||vs.find(v=>/en-GB/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||null}
+ if(canSpeak){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+ // shows a line under the map (and in the video); speaks it when sound is on and no video is being made. Returns how long to hold the replay.
+ function say(text,spoken,keys){cap={text,t0:performance.now()};const el=$('cap');el.textContent=text;el.classList.remove('in');void el.offsetWidth;el.classList.add('in');
+  const read=Math.min(3.6,Math.max(1.2,text.split(' ').length*.32));
+  if(hooks().onLine)hooks().onLine(spoken||text,performance.now());if(hooks().lineLength)return hooks().lineLength(spoken||text)+.4;
+  if(pack&&(soundOn||rec)){const len=keys?playPack(keys):0;if(len)return len+.5;if(pack)return read}// Jason's voice, or just the caption when the pack lacks a clip
+  if(soundOn&&canSpeak&&!rec){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(spoken||text);if(voice)u.voice=voice;u.rate=1.08;u.pitch=1.05;
+   const free=()=>{if(hold>.25)hold=.25};u.onend=free;u.onerror=free;speechSynthesis.speak(u);return 7}// held until the line is spoken, 7 s at most
+  return read}
+ const sc=s=>s.join('–'),scSpoken=s=>[...s].sort((a,b)=>b-a).join(' to ');
+ // a drift that starts more than 500 m from every earlier drift is new territory
+ const newSpot=d=>d>0&&D.slice(0,d).every(x=>[x.i0,x.i1].every(q=>dist(P[q],P[D[d].i0])>500));
+ // a long spell without a fish (45 min on the water) gets one line, when nothing else is being said
+ function quiet(){const lastT=ci?C[ci-1].t:0;if(now-lastT<2700||quiet.said===ci||(cap&&performance.now()-cap.t0<4000)||now>=T)return;
+  quiet.said=ci;const tpl=pick(LINES.barren);hold=Math.max(hold,say(tpl,null,voiceKeys(tpl,{},score)))}
+ // which line fits this catch, from the most to the least remarkable
+ function lineFor(c,i){const w=c.w,o=N===2?1-w:-1,prev=C[i-1],v={w:A[w],o:o>=0?A[o]:'',s:sc(score),n:score[w]};
+  if(N===1)return[pick(i===0?LINES.first:LINES.solo),v,1];
+  if(i===0)return[pick(LINES.first),v,2];
+  const gap=c.t-prev.t,L=leadOf(),mine=C.slice(0,i+1).slice(-3);
+  if(prev.w!==w&&gap<=300)return[pick(LINES.double),v,3];
+  if(gap>=3600)return[pick(LINES.drought),{...v,mins:Math.round(gap/600)*10+' minutes'},2];
+  if(L===w&&lineFor.lastLeader!==w&&lineFor.lastLeader!==undefined)return[pick(LINES.lead),v,3];
+  if(L===-1&&Math.max(...score)>0)return[pick(LINES.level),v,2];
+  if(mine.length===3&&mine.every(x=>x.w===w))return[pick(LINES.hat),v,2];
+  if(o>=0&&score[w]-score[o]>=3)return[pick(LINES.runaway),v,1];
+  return[pick(LINES.plain),v,1]}
+ function catchHit(c){const i=ci;const L=tally(c),el=$('n'+c.w);el.textContent=score[c.w];el.classList.add('pop');setTimeout(()=>el.classList.remove('pop'),180);
+  const [tpl,v,lvl]=lineFor(c,i);if(L!==-1)lineFor.lastLeader=L;
+  const b=$('ban');b.style.background=col(c.w);b.textContent=`${A[c.w]} +1  ·  ${sc(score)}`;b.classList.add('on');setTimeout(()=>b.classList.remove('on'),1100);ban={w:c.w,text:b.textContent,t0:performance.now()};
+  $('lead').textContent=leadText();whistle(1);hold=Math.max(2,say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)}),voiceKeys(tpl,v,score)));if(navigator.vibrate)navigator.vibrate(30)}
+ function ui(){const b=at(now,live.XY);$('clock').textContent=fmt(now);$('spd').textContent=now>=T?'Finished':b.d>=0?'Drifting':b.m==='d'?'At the ramp':'Motoring ▸▸';
+  if(b.d!==lastD&&b.d>=0){lastD=b.d;$('drift').textContent=`Drift ${b.d+1} of ${D.length}`;const ch=$('chap');ch.textContent=`Drift ${b.d+1}`;ch.style.opacity=1;clearTimeout(ui.t);ui.t=setTimeout(()=>ch.style.opacity=0,1800);chap={text:ch.textContent,t0:performance.now()};
+   // a word at the start of a drift, only when nothing else is being said
+   if(!cap||performance.now()-cap.t0>2500){const tpl=pick(newSpot(b.d)?LINES.newspot:LINES.drift),v={d:b.d+1};say(fill(tpl,v),null,voiceKeys(tpl,v,score))}}
+  quiet();if(now>=T)$('drift').textContent='Back at the ramp'}
+ function result(){const L=leadOf(),mx=Math.max(...score),tied=score.filter(s=>s===mx).length>1&&mx>0;
+  const per=D.map((_,i)=>A.map((_,w)=>C.filter(c=>c.d===i&&c.w===w).length));
+  const tot=per.map(p=>p.reduce((a,b)=>a+b,0)),hot=tot.reduce((b,n,i)=>n>1&&(b<0||paid(n,D[i].s)>paid(tot[b],D[b].s))?i:b,-1);// the drift that paid best: two fish or more
+  const aw=[];if(mx>0)score.forEach((s,w)=>{if(s===mx)aw.push(`Session winner · ${A[w]}`)});per.forEach(p=>p.forEach((n,w)=>{if(n>=3)aw.push(`Hot spot · ${A[w]}`)}));
+  const loose=A.map((_,w)=>C.filter(c=>c.d<0&&c.w===w).length);
+  return{L,mx,tied,per,tot,hot,aw,loose,title:mx===0?'No fish today':tied?'A draw':A[L]+' takes it'}}
+ function endCard(){const r=result();
+  $('end').innerHTML=`<h2>${esc(r.title)}</h2><div class="sc">${score.map((s,w)=>`<span style="color:${col(w)}">${s}</span>`).join(' – ')}</div>
+  <div class="rows">${r.per.map((p,i)=>`<div><span>Drift ${i+1}${i===r.hot&&r.tot[i]>0?'<b class="hot">paid best</b>':''}</span><span>${p.join(' – ')}</span></div>`).join('')}${r.loose.some(x=>x)?`<div><span>Between drifts</span><span>${r.loose.join(' – ')}</span></div>`:''}<div><span>Lead changes</span><span>${leadCh}</span></div></div>
+  <div class="aw">${r.aw.map(a=>`<span>${esc(a)}</span>`).join('')}</div><div class="ctl"><button class="go" id="again">Watch again</button></div>`;
+  $('end').classList.add('on');$('again').onclick=()=>{reset();start()}}
+ function finish(){now=T;playing=false;ended=true;draw();ui();endCard();$('lead').textContent=leadText();$('play').textContent='Watch again';
+  const r=result(),v={w:r.L>=0?A[r.L]:'',s:sc(score)};horn([.45,1.6]);
+  const tpl=pick(r.mx===0?LINES.none:r.tied||r.L<0?LINES.draw:LINES.win);say(fill(tpl,v),fill(tpl,{...v,s:scSpoken(score)}),voiceKeys(tpl,v,score));
+  if(rec)rec.endAt=performance.now()+5500}
+ function frame(ts){if(!playing)return;const dt=Math.min(.25,(ts-last)/1000);last=ts;
+  if(hold>0)hold-=dt;else{const b=at(now,live.XY);now+=dt*(b.m==='g'?GAP_SPEED:SPEED);if(ci<C.length&&C[ci].t<=now){now=C[ci].t;catchHit(C[ci]);ci++}}
+  if(hold<=0&&!pshow&&pi<PH.length&&PH[pi].t<=now){pshow={...PH[pi],t0:performance.now(),tilt:(pi%2?1:-1)*.03};pi++;hold=PHOTO_S}
+  if(now>=T){finish();return}
+  live.fdt=dt;if(rec&&rec.v)rec.v.fdt=dt;draw();ui();requestAnimationFrame(frame)}
+ function reset(){now=0;hold=0;score=A.map(()=>0);ci=0;lastD=-2;leadCh=0;leader=-1;live.hd=null;lineFor.lastLeader=undefined;quiet.said=undefined;pi=0;pshow=null;ban=chap=cap=null;ended=false;$('dl').innerHTML='';lookAt();
+  A.forEach((_,w)=>$('n'+w).textContent='0');$('lead').textContent='All square';$('drift').textContent='Leaving the ramp';$('end').classList.remove('on');$('cap').textContent='';if(canSpeak)speechSynthesis.cancel()}
+ function start(){audio();if(ac&&ac.state==='suspended')ac.resume();
+  // the first time, wait (4 s at most) for the voice pack so the opening line is in Jason's voice too
+  if(packData&&!pack&&!start.waited){start.waited=1;Promise.race([loadPack(),new Promise(r=>setTimeout(r,4000))]).then(start);return}
+  playing=true;$('play').textContent='Pause';
+  if(now===0){horn([1.4]);{const tpl=pick(LINES.start),v={vs:A.join(N===2?' versus ':', ')};hold=Math.max(hold,say(fill(tpl,v),null,voiceKeys(tpl,v,score)))}}
+  last=performance.now();requestAnimationFrame(frame)}
+ $('play').onclick=()=>{if(rec)return;if(playing){playing=false;$('play').textContent='Play';if(canSpeak)speechSynthesis.cancel();return}if(now>=T)reset();start()};
+ $('snd').onclick=()=>{soundOn=!soundOn;$('snd').textContent=soundOn?'Sound on':'Sound off';$('snd').setAttribute('aria-pressed',soundOn);if(spk)spk.gain.value=soundOn?1:0;if(!soundOn&&canSpeak)speechSynthesis.cancel()};
+ $('skip').onclick=()=>{if(rec)return;playing=false;reset();C.forEach(tally);ci=C.length;now=T;ended=true;A.forEach((_,w)=>$('n'+w).textContent=score[w]);$('lead').textContent=leadText();draw();ui();endCard();$('play').textContent='Watch again'};
+
+ // ---- Making a video: a portrait 720×1280 MP4 of the whole replay, drawn frame by frame onto its own canvas ----
+ // Its own layout, made for watching full screen on a phone. The crowd and whistle are recorded;
+ // the spoken voice can't be, so the commentary shows as captions.
+ let rec=null;const VW=360,VH=640,VS=2,MX=8,MY=170,MW=344,MH=318;// layout in points, drawn at 2x
+ const vcan=document.createElement('canvas');vcan.width=VW*VS;vcan.height=VH*VS;
+ function mime(){for(const m of['video/mp4;codecs=avc1.42E01F,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4;codecs=avc1,opus','video/mp4','video/webm;codecs=vp9,opus','video/webm'])if(MediaRecorder.isTypeSupported(m))return m;return''}
+ // a second map, off screen, the size of the video's map, following the same camera as the page; every view
+ // it will show is visited first so its tiles are loaded before recording starts
+ function videoMap(){return new Promise(res=>{const fallback=()=>res(null);
+  if(!window.maplibregl||P.length<2)return fallback();
+  const el=document.createElement('div');el.style.cssText=`position:fixed;left:-${MW*3}px;top:0;width:${MW}px;height:${MH}px`;document.body.appendChild(el);
+  let m;const fail=()=>{try{m&&m.remove()}catch(e){}el.remove();fallback()};const to=setTimeout(fail,15000);
+  const idle=()=>new Promise(r=>{let d=0;const go=()=>{if(!d){d=1;r()}};m.once('idle',go);setTimeout(go,2500)});
+  try{m=new maplibregl.Map({container:el,style:MAP_STYLE,bounds:bb,fitBoundsOptions:{padding:34},interactive:false,attributionControl:false,preserveDrawingBuffer:true,pixelRatio:VS,fadeDuration:0});
+   m.on('error',()=>{});m.once('load',async()=>{clearTimeout(to);const v={m};
+    for(const b of[...VIEWS.map(x=>x.box),WHOLE]){const z=Math.min(17,Math.log2(Math.min((MW-16)/(b.w*512),(MH-16)/(b.h*512))));
+     m.jumpTo({center:[b.cx*360-180,Math.atan(Math.sinh(Math.PI*(1-2*b.cy)))*180/Math.PI],zoom:z});await idle()}
+    res({m,el})})}catch(e){fail()}})}
+ const rr=(g,x,y,w,h,r)=>{g.beginPath();g.roundRect(x,y,w,h,r)};
+ function ribbon(g,x,y,w,h,c){g.beginPath();g.moveTo(x,y);g.lineTo(x+w,y);g.lineTo(x+w-w*.06,y+h/2);g.lineTo(x+w,y+h);g.lineTo(x,y+h);g.lineTo(x+w*.06,y+h/2);g.closePath();g.fillStyle=c;g.fill()}
+ function outlined(g,t,x,y,size,c){g.font=`700 ${size}px Fredoka,sans-serif`;g.lineJoin='round';g.lineWidth=size/14;g.strokeStyle='#14191D';g.strokeText(t,x,y);g.fillStyle=c||'#F8FAFC';g.fillText(t,x,y)}
+ function wrap(g,text,maxW){const out=[];let line='';for(const w of text.split(' ')){const t=line?line+' '+w:w;if(g.measureText(t).width>maxW&&line){out.push(line);line=w}else line=t}if(line)out.push(line);return out}
+ function vframe(){const g=rec.g,v=rec.v,tnow=performance.now();g.setTransform(VS,0,0,VS,0,0);g.fillStyle='#12171a';g.fillRect(0,0,VW,VH);g.textAlign='center';g.textBaseline='alphabetic';
+  // title
+  g.fillStyle='#F8FAFC';g.font='600 21px Fredoka,sans-serif';g.fillText(day,VW/2,38);g.fillStyle='#9fb0b8';g.font='12px Inter,sans-serif';g.fillText(subline,VW/2,57);
+  // scoreboard
+  rr(g,MX,70,MW,90,14);g.fillStyle='#1E262B';g.fill();g.lineWidth=1.5;g.strokeStyle='#D4AF37';g.stroke();
+  const slots=N===2?[MX+62,MX+MW-62]:A.map((_,w)=>MX+MW*(w+.5)/N);
+  A.forEach((a,w)=>{const x=slots[w];g.font='600 15px Fredoka,sans-serif';const tw=Math.min(N===2?120:MW/N-10,g.measureText(a).width+26);ribbon(g,x-tw/2,80,tw,22,col(w));g.fillStyle='#14191D';g.fillText(a,x,96,tw-18);
+   const pop=ban&&ban.w===w&&tnow-ban.t0<220?1.3:1;g.save();g.translate(x,148);g.scale(pop,pop);outlined(g,String(score[w]),0,0,48);g.restore()});
+  if(N===2){g.fillStyle='#F8FAFC';g.font='600 17px Fredoka,sans-serif';g.fillText(leadText(),VW/2,112);g.fillStyle='#9fb0b8';g.font='12px Inter,sans-serif';g.fillText($('drift').textContent,VW/2,130)}
+  // map
+  g.save();rr(g,MX,MY,MW,MH,14);g.clip();g.translate(MX,MY);aim(v,MW,MH);if(v.m)g.drawImage(v.m.getCanvas(),0,0,MW,MH);scene(g,v,MW,MH);
+  const b=at(now,v.XY);g.font='600 13px Fredoka,sans-serif';g.textAlign='right';rr(g,MW-70,8,62,22,8);g.fillStyle='rgba(30,38,43,.88)';g.fill();g.fillStyle='#F8FAFC';g.fillText(fmt(now),MW-14,24);
+  g.textAlign='left';const mode=ended?'Finished':b.d>=0?'Drifting':b.m==='d'?'At the ramp':'Motoring ▸▸';g.font='12px Inter,sans-serif';const mw=g.measureText(mode).width+16;rr(g,8,8,mw,22,8);g.fillStyle='rgba(30,38,43,.88)';g.fill();g.fillStyle='#9fb0b8';g.fillText(mode,16,23);
+  g.textAlign='center';
+  if(chap&&tnow-chap.t0<1800){g.globalAlpha=Math.min(1,(1800-(tnow-chap.t0))/300);g.font='600 15px Fredoka,sans-serif';const w=g.measureText(chap.text).width+28;rr(g,MW/2-w/2,38,w,26,13);g.fillStyle='rgba(30,38,43,.9)';g.fill();g.strokeStyle='#D4AF37';g.lineWidth=1;g.stroke();g.fillStyle='#F8FAFC';g.fillText(chap.text,MW/2,56);g.globalAlpha=1}
+  if(ban&&tnow-ban.t0<1100){const k=Math.min(1,(tnow-ban.t0)/250),s=.6+.4*(1-Math.pow(1-k,3))+.06*Math.sin(k*Math.PI);g.save();g.translate(MW/2,MH*.82);g.scale(s,s);g.font='700 26px Fredoka,sans-serif';const w=g.measureText(ban.text).width+40;
+   g.shadowColor='rgba(0,0,0,.45)';g.shadowBlur=20;g.shadowOffsetY=6;rr(g,-w/2,-24,w,48,10);g.fillStyle=col(ban.w);g.fill();g.shadowColor='transparent';g.fillStyle='#14191D';g.fillText(ban.text,0,9);g.restore()}
+  g.textAlign='right';g.font='8px Inter,sans-serif';g.fillStyle='rgba(20,25,29,.7)';if(v.m)g.fillText('© OpenFreeMap © OpenStreetMap',MW-6,MH-6);g.textAlign='center';
+  if(ended)vend(g);
+  g.restore();
+  // caption
+  if(cap){const age=tnow-cap.t0;g.globalAlpha=Math.min(1,age/200);g.font='600 17px Fredoka,sans-serif';g.fillStyle='#F8FAFC';wrap(g,cap.text,MW-16).slice(0,2).forEach((l,i)=>g.fillText(l,VW/2,MY+MH+28+i*22));g.globalAlpha=1}
+  // race chart
+  g.save();g.translate(MX,VH-86);rr(g,0,0,MW,56,12);g.fillStyle='#1E262B';g.fill();g.textAlign='left';race(g,MW,56);g.restore();
+  g.textAlign='center';g.fillStyle='#5f7079';g.font='11px Inter,sans-serif';g.fillText('Catch Log · session replay',VW/2,VH-12)}
+ function vend(g){const r=result();g.fillStyle='rgba(18,23,26,.93)';g.fillRect(0,0,MW,MH);g.textAlign='center';
+  g.fillStyle='#F8FAFC';g.font='700 28px Fredoka,sans-serif';g.fillText(r.title,MW/2,50);
+  const parts=score.map(String),sep=' – ';g.font='700 40px Fredoka,sans-serif';const tw=g.measureText(parts.join(sep)).width;let x=MW/2-tw/2;g.textAlign='left';
+  parts.forEach((p,w)=>{outlined(g,p,x,98,40,col(w));x+=g.measureText(p).width;if(w<parts.length-1){g.fillStyle='#F8FAFC';g.fillText(sep,x,98);x+=g.measureText(sep).width}});
+  const rows=r.per.map((p,i)=>[`Drift ${i+1}${i===r.hot&&r.tot[i]>0?'  · paid best':''}`,p.join(' – ')]);if(r.loose.some(x=>x))rows.push(['Between drifts',r.loose.join(' – ')]);rows.push(['Lead changes',String(leadCh)]);
+  const shown=rows.length>8?[...rows.slice(0,7),rows[rows.length-1]]:rows;g.font='13px Inter,sans-serif';
+  shown.forEach((row,i)=>{const y=128+i*20;g.textAlign='left';g.fillStyle=/paid best/.test(row[0])?'#D4AF37':'#9fb0b8';g.fillText(row[0],50,y);g.textAlign='right';g.fillStyle='#F8FAFC';g.fillText(row[1],MW-50,y);g.fillStyle='#2c363c';g.fillRect(50,y+6,MW-100,1)});
+  g.textAlign='center';g.font='13px Inter,sans-serif';g.fillStyle='#D4AF37';g.fillText(r.aw.slice(0,2).join('   ·   '),MW/2,Math.min(MH-16,140+shown.length*20+14))}
+ function vloop(){if(!rec)return;vframe();if(rec.endAt&&performance.now()>rec.endAt){rec.mr.stop();return}requestAnimationFrame(vloop)}
+ const vbox=$('vbox');
+ $('vid').onclick=async()=>{if(rec)return;const type=mime();if(!type){vbox.innerHTML='<p>This browser can\'t make videos. Try Chrome or Safari.</p>';return}
+  playing=false;reset();audio();if(ac.state==='suspended')ac.resume();$('vid').disabled=true;$('play').disabled=true;$('skip').disabled=true;
+  // the trip's photos: pick all of the day's, and the ones taken during the trip go in
+  await new Promise(done=>{vbox.innerHTML=`<p>Put the trip's photos in the video? Pick all of the day's photos. Only the ones taken during the trip are used, and they stay on this phone.</p><div class="ctl"><label class="btn go" for="phin">Choose photos</label><button id="phno">No photos</button></div><input type="file" id="phin" accept="image/jpeg,image/*" multiple hidden>`;
+   $('phno').onclick=()=>{PH=[];done()};$('phin').onchange=async e=>{vbox.innerHTML='<p>Reading the photos…</p>';const n=await addPhotos([...e.target.files]);vbox.innerHTML=`<p>${n?n+(n===1?' photo':' photos')+' from the trip.':'None of those photos were taken during the trip.'}</p>`;setTimeout(done,n?600:2200)}});
+  vbox.insertAdjacentHTML('beforeend','<p>Getting the map ready…</p>');
+  await document.fonts.load('700 20px Fredoka').catch(()=>{});await document.fonts.load('600 20px Fredoka').catch(()=>{});
+  const vm=await videoMap();
+  recDest=ac.createMediaStreamDestination();master.connect(recDest);
+  const stream=vcan.captureStream(30);recDest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+  const chunks=[],mr=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:6e6});
+  rec={mr,g:vcan.getContext('2d'),vm,v:{XY:[],hd:null,fdt:-1,map:!!vm,m:vm&&vm.m},endAt:0};aim(rec.v,MW,MH,true);
+  mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  mr.onstop=()=>{if(rec.vm){try{rec.vm.m.remove()}catch(e){}rec.vm.el.remove()}master.disconnect(recDest);recDest=null;rec=null;$('vid').disabled=false;$('play').disabled=false;$('skip').disabled=false;
+   const ext=type.startsWith('video/mp4')?'mp4':'webm',d=local(0),two=n=>String(n).padStart(2,'0');
+   const file=new File([new Blob(chunks,{type:type.split(';')[0]})],`fishing-replay-${d.getUTCFullYear()}${two(d.getUTCMonth()+1)}${two(d.getUTCDate())}.${ext}`,{type:type.split(';')[0]});
+   const url=URL.createObjectURL(file);
+   vbox.innerHTML=`<video src="${url}" controls playsinline></video><div class="ctl"><button class="go" id="vsend">Send video</button><a class="btn" id="vsave" href="${url}" download="${file.name}">Save</a></div>${/avc1/.test(type)?'':'<p>This browser made a video that some iPhones won\'t play. Make it in Chrome on an Android phone or in Safari for one that plays everywhere.</p>'}`;
+   const ok=navigator.canShare&&navigator.canShare({files:[file]});if(!ok)$('vsend').style.display='none';
+   $('vsend').onclick=()=>navigator.share({files:[file],title:'Fishing replay, '+day}).catch(()=>{})};
+  vbox.innerHTML='<p>Making the video. It plays through once in real time, so keep this screen on.</p>';
+  mr.start(1000);if(hooks().onRecordStart)hooks().onRecordStart(performance.now());vloop();start()};
+
+ reset();$('clock').textContent=fmt(0);$('spd').textContent='Ready';
+ new ResizeObserver(project).observe(ov);document.fonts&&document.fonts.ready.then(draw)}
+
+(async()=>{const h=location.hash.slice(1);
+ if(!h){$('msg').textContent='This page plays a fishing session from a link made in the Catch Log app. This link has no session in it.';return}
+ if(typeof DecompressionStream==='undefined'){$('msg').textContent='This browser is too old to play the replay. Try updating Safari or Chrome.';return}
+ try{const R=await decode(h);prepare(R);boot(R)}catch(e){$('msg').textContent='This replay link looks cut off or damaged. Ask for it to be sent again. ('+e.message+')'}})();
+}
+</script></body></html>

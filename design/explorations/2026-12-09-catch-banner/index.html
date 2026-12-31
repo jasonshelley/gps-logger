@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catch banner</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f4f1ea; --ink: #1d1d1f; --muted: #5d5a55; --card: #ffffff; --line: #ddd7cc; --cream: #fbeccb; --brown: #4a2c17; --wood1: #8a5a34; --wood2: #6b4226; --jase: #4CAF50; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--muted); margin: 0 0 24px; max-width: 72ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(392px, 1fr)); gap: 20px; }
+  .board { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .board h2 { margin: 0; font-size: 18px; }
+  .board h2 span { display: inline-block; min-width: 28px; height: 28px; line-height: 28px; text-align: center; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; margin-right: 8px; }
+  .think { color: var(--muted); margin: 4px 0 12px; }
+  .pair { display: flex; gap: 14px; }
+  .cap { font-size: 12px; color: var(--muted); text-align: center; margin-top: 8px; }
+  .wrap { width: 172px; height: 320px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 4px #111; margin: 4px; }
+  .screen { width: 172px; height: 320px; position: relative; overflow: hidden; font-family: 'Fredoka', sans-serif; font-weight: 700; color: #fff; background: #000; }
+  .pic { position: absolute; left: 0; right: 0; top: 26px; height: 294px; background: url('../../../assets/backgrounds/evening.jpg') 0 -21px / 172px 322px no-repeat; }
+  .patch { position: absolute; background-image: url('../../../assets/backgrounds/evening.jpg'); background-size: 172px 322px; background-repeat: no-repeat; }
+  .dim { position: absolute; left: 0; right: 0; top: 26px; bottom: 0; background: rgba(20,10,0,.35); }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 26px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 12px;
+         background: repeating-linear-gradient(90deg, #6b4226 0 28px, #5a361f 28px 30px); border-bottom: 2px solid #3b2313; color: var(--cream); z-index: 3; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } }
+
+  .abs { position: absolute; }
+  .cx { left: 50%; transform: translateX(-50%); white-space: nowrap; }
+  .digits { left: 0; right: 0; text-align: center; line-height: 1; color: #fff; -webkit-text-stroke: 8px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 rgba(0,0,0,.55); }
+  .tag { padding: 1px 12px; background: var(--cream); color: var(--brown); border: 2px solid var(--brown); border-radius: 8px; font-size: 16px; box-shadow: 0 2px 0 var(--brown); }
+  .tag i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; background: var(--jase); }
+  .wood { background: repeating-linear-gradient(0deg, rgba(0,0,0,.10) 0 1px, transparent 1px 4px), linear-gradient(180deg, var(--wood1), var(--wood2)); }
+  .plank { padding: 2px 10px; color: var(--cream); border: 1.5px solid #3b2313; border-radius: 3px; box-shadow: 0 2px 0 #2a180c; -webkit-text-stroke: 3px #3b2313; paint-order: stroke fill; }
+  .coin { width: 15px; height: 15px; border-radius: 50%; background: var(--cream); border: 1.5px solid var(--brown); box-shadow: 0 1px 0 var(--brown); position: absolute; }
+  .coin svg { position: absolute; inset: 1px; width: 10px; height: 10px; color: var(--brown); }
+  .bigcoin { width: 44px; height: 44px; border-radius: 50%; background: var(--cream); border: 3px solid var(--brown); box-shadow: 0 3px 0 var(--brown); position: absolute; }
+  .bigcoin svg { position: absolute; inset: 6px; width: 26px; height: 26px; color: var(--brown); }
+  .hint { font-size: 12px; color: var(--cream); -webkit-text-stroke: 3px var(--brown); paint-order: stroke fill; }
+  .dots { display: flex; gap: 4px; }
+  .dots b { width: 6px; height: 6px; border-radius: 50%; background: var(--cream); border: 1px solid var(--brown); }
+  .dots b.on { background: var(--brown); }
+  .outl { color: var(--cream); -webkit-text-stroke: 4px var(--brown); paint-order: stroke fill; }
+  .rays { position: absolute; width: 110px; height: 110px; border-radius: 50%;
+          background: repeating-conic-gradient(rgba(255,214,0,.55) 0 10deg, rgba(255,214,0,0) 10deg 30deg);
+          -webkit-mask: radial-gradient(circle, #000 30%, transparent 70%); mask: radial-gradient(circle, #000 30%, transparent 70%); }
+  .fish { position: absolute; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="streak"><path d="M8 1.5 C10.5 4.5 12.5 6 12.5 9.5 A4.5 4.5 0 0 1 3.5 9.5 C3.5 7.5 5 6.5 5.5 4.5 C6.5 5.5 7 6.5 7.5 7.5 C8 5.5 8 3.5 8 1.5Z" fill="currentColor"/></g>
+    <g id="first"><path d="M6 5 L9 3 V13 M6 13 H12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="golden"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1.5 V3.5 M8 12.5 V14.5 M1.5 8 H3.5 M12.5 8 H14.5 M3.4 3.4 L4.8 4.8 M11.2 11.2 L12.6 12.6 M12.6 3.4 L11.2 4.8 M4.8 11.2 L3.4 12.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+    <g id="lead"><path d="M8 14 V3 M3.5 7.5 L8 3 L12.5 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="hat"><path d="M5 3 H11 V11 H5Z M2 11.5 H14" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g>
+    <g id="double"><path d="M5.5 2.5 V10 A2.2 2.2 0 1 1 1.6 10 M13.5 2.5 V10 A2.2 2.2 0 1 1 9.6 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+    <g id="equal"><path d="M3 5.5 H13 M3 10.5 H13" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></g>
+    <!-- the logger's cartoon fish, roughly: white, thick black outline -->
+    <g id="fishimg"><path d="M14 16 C24 4 48 4 60 16 C48 28 24 28 14 16Z" fill="#fff" stroke="#000" stroke-width="3.5" stroke-linejoin="round"/><path d="M60 16 L74 6 L70 16 L74 26Z" fill="#fff" stroke="#000" stroke-width="3.5" stroke-linejoin="round"/><circle cx="24" cy="14" r="2.6" fill="#000"/></g>
+  </defs>
+</svg>
+
+<h1>Catch banner: what should a catch look like?</h1>
+<p class="intro">What pops up when Jase presses his button. Each direction shows two moments: an ordinary catch (his 8th fish, no award) and a catch that earns awards (Hot Streak and Lead Change, shown one at a time like now). Every version keeps "SAVED" and the hold-to-undo hint, which matter if the press was a mistake.</p>
+
+<div class="grid" id="grid"></div>
+<template id="tmpl"><section class="board"><h2><span></span></h2><p class="think"></p>
+  <div class="pair"><div><div class="wrap"><div class="screen"></div></div><div class="cap">Ordinary catch</div></div><div><div class="wrap"><div class="screen"></div></div><div class="cap">Catch with awards (1 of 2)</div></div></div>
+</section></template>
+
+<script>
+const ico = (id, s) => `<svg viewBox="0 0 16 16" width="${s}" height="${s}"><use href="#${id}"/></svg>`;
+const base = (dim) => `<div class="pic"></div><div class="patch" style="left:56px;top:47px;width:60px;height:17px;background-position:-56px -25px"></div><div class="patch" style="left:56px;top:203px;width:60px;height:17px;background-position:-56px -181px"></div>${dim ? '<div class="dim"></div>' : ''}<div class="bar"><span>6:42 pm</span><span>81%</span></div>`;
+const fish = (x, y, w) => `<svg class="fish" viewBox="0 0 78 32" width="${w}" style="left:${x}px;top:${y}px"><use href="#fishimg"/></svg>`;
+const dots = (n, on) => `<div class="dots">${Array.from({ length: n }, (_, i) => `<b class="${i === on ? 'on' : ''}"></b>`).join('')}</div>`;
+// The Catches page behind, for C
+const catches = (newCount, extraCoin) => {
+  const coinAt = (id, x, y) => `<div class="coin" style="left:${x}px;top:${y}px">${ico(id, 10)}</div>`;
+  return `<div class="abs cx tag" style="top:32px"><i></i>JASE</div><div class="abs digits" style="top:58px;font-size:72px">${newCount}</div><div class="abs cx plank wood" style="top:134px;font-size:12px">${extraCoin ? 290 : 245} pts</div>
+    ${coinAt('first', 8, 138)}${coinAt('golden', 149, 138)}${coinAt('streak', 26, 138)}${coinAt('lead', 131, 138)}${coinAt('hat', 8, 119)}${extraCoin ? coinAt('streak', 149, 119) + coinAt('lead', 26, 119) : ''}
+    <div class="abs cx tag" style="top:193px"><i style="background:#FF5722"></i>MATT</div><div class="abs digits" style="top:219px;font-size:72px">5</div><div class="abs cx plank wood" style="top:295px;font-size:12px">50 pts</div>
+    ${coinAt('double', 8, 299)}${coinAt('equal', 149, 299)}`;
+};
+
+const V = [
+  { k: 'A', title: 'Cabin window', think: 'Like now, but the window is cream with brown edges and the angler’s name tag. An award shows as a big coin with its name on a plank.',
+    plain: base(true) + `<div class="abs" style="left:8px;right:8px;top:34px;bottom:8px;background:var(--cream);border:3px solid var(--brown);border-radius:12px;box-shadow:0 3px 0 var(--brown)"></div>
+      <div class="abs cx" style="top:44px;font-size:24px;color:var(--jase);-webkit-text-stroke:4px var(--brown);paint-order:stroke fill">CATCH!</div><div class="abs cx tag" style="top:76px"><i></i>JASE</div>
+      <div class="abs digits" style="top:106px;font-size:72px">8</div>${fish(48, 186, 76)}<div class="abs cx" style="top:236px;font-size:20px;color:var(--brown)">SAVED</div><div class="abs cx" style="bottom:16px;font-size:12px;color:#8a5a34">HOLD 2S TO UNDO</div>`,
+    award: base(true) + `<div class="abs" style="left:8px;right:8px;top:34px;bottom:8px;background:var(--cream);border:3px solid var(--brown);border-radius:12px;box-shadow:0 3px 0 var(--brown)"></div>
+      <div class="abs cx" style="top:44px;font-size:24px;color:var(--jase);-webkit-text-stroke:4px var(--brown);paint-order:stroke fill">CATCH!</div><div class="abs cx tag" style="top:76px"><i></i>JASE</div>
+      <div class="abs digits" style="top:106px;font-size:72px">8</div><div class="bigcoin" style="left:64px;top:186px">${ico('streak', 26)}</div>
+      <div class="abs cx plank wood" style="top:240px;font-size:16px">HOT STREAK +25</div><div class="abs cx" style="bottom:16px">${dots(2, 0)}</div>` },
+  { k: 'B', title: 'Coin drop', think: 'The window stays in the angler’s colour, as now. An award drops in as a big coin with soft gold rays behind it: a small slot-machine moment, nothing more.',
+    plain: base(false) + `<div class="abs" style="left:6px;right:6px;top:32px;bottom:6px;background:var(--jase);border:3px solid #fff;outline:2px solid var(--brown);border-radius:12px"></div>
+      <div class="abs cx outl" style="top:40px;font-size:24px">CATCH!</div><div class="abs cx outl" style="top:70px;font-size:20px">JASE</div>
+      <div class="abs digits" style="top:98px;font-size:72px">8</div>${fish(48, 180, 76)}<div class="abs cx outl" style="top:232px;font-size:20px">SAVED</div><div class="abs cx hint" style="bottom:14px">HOLD 2S TO UNDO</div>`,
+    award: base(false) + `<div class="abs" style="left:6px;right:6px;top:32px;bottom:6px;background:var(--jase);border:3px solid #fff;outline:2px solid var(--brown);border-radius:12px;overflow:hidden"></div>
+      <div class="abs cx outl" style="top:40px;font-size:24px">CATCH!</div><div class="abs cx outl" style="top:70px;font-size:20px">JASE</div>
+      <div class="abs digits" style="top:98px;font-size:72px">8</div><div class="rays" style="left:31px;top:154px"></div><div class="bigcoin" style="left:64px;top:186px">${ico('streak', 26)}</div>
+      <div class="abs cx outl" style="top:240px;font-size:20px">HOT STREAK</div><div class="abs cx outl" style="top:266px;font-size:16px">+25 PTS</div><div class="abs cx" style="bottom:12px">${dots(2, 0)}</div>` },
+  { k: 'C', title: 'Sign over his half', think: 'The Catches page stays on screen. A wooden sign drops over the catcher’s half only, and the new coin slides into his column when it lifts.',
+    plain: base(false) + catches(8, false) + `<div class="abs wood" style="left:10px;right:10px;top:34px;height:122px;border:2px solid #3b2313;border-radius:6px;box-shadow:0 3px 0 #2a180c"></div>
+      <div class="abs cx outl" style="top:46px;font-size:24px;-webkit-text-stroke:4px #3b2313">CATCH!</div><div class="abs digits" style="top:72px;font-size:48px;-webkit-text-stroke:6px #000">8</div>
+      <div class="abs cx hint" style="top:132px;-webkit-text-stroke:3px #3b2313">SAVED · HOLD TO UNDO</div>`,
+    award: base(false) + catches(8, true) + `<div class="abs wood" style="left:10px;right:10px;top:34px;height:122px;border:2px solid #3b2313;border-radius:6px;box-shadow:0 3px 0 #2a180c"></div>
+      <div class="abs cx outl" style="top:46px;font-size:24px;-webkit-text-stroke:4px #3b2313">CATCH!</div><div class="bigcoin" style="left:30px;top:76px">${ico('streak', 26)}</div>
+      <div class="abs outl" style="left:82px;top:80px;font-size:16px;-webkit-text-stroke:3px #3b2313;line-height:1.1">HOT<br>STREAK</div><div class="abs outl" style="left:82px;top:118px;font-size:12px;-webkit-text-stroke:3px #3b2313">+25 PTS</div>
+      <div class="abs" style="right:20px;top:138px">${dots(2, 0)}</div>` },
+  { k: 'D', title: 'Just the lake', think: 'No window: the lake, the name tag, a huge count and the fish. An award adds its big coin and name underneath. The calmest.',
+    plain: base(false) + `<div class="abs cx tag" style="top:44px"><i></i>JASE</div><div class="abs cx outl" style="top:76px;font-size:24px">CATCH!</div>
+      <div class="abs digits" style="top:110px;font-size:72px">8</div>${fish(48, 194, 76)}<div class="abs cx outl" style="top:240px;font-size:16px">SAVED</div><div class="abs cx hint" style="bottom:12px">HOLD 2S TO UNDO</div>`,
+    award: base(false) + `<div class="abs cx tag" style="top:44px"><i></i>JASE</div><div class="abs cx outl" style="top:76px;font-size:24px">CATCH!</div>
+      <div class="abs digits" style="top:110px;font-size:72px">8</div><div class="bigcoin" style="left:64px;top:194px">${ico('streak', 26)}</div>
+      <div class="abs cx outl" style="top:246px;font-size:20px">HOT STREAK</div><div class="abs cx outl" style="top:270px;font-size:16px">+25 PTS</div><div class="abs cx" style="bottom:10px">${dots(2, 0)}</div>` },
+];
+
+const grid = document.getElementById('grid');
+for (const v of V) {
+  const n = document.getElementById('tmpl').content.cloneNode(true);
+  n.querySelector('h2 span').textContent = v.k;
+  n.querySelector('h2').append(v.title);
+  n.querySelector('.think').textContent = v.think;
+  const s = n.querySelectorAll('.screen');
+  s[0].innerHTML = v.plain; s[1].innerHTML = v.award;
+  grid.append(n);
+}
+</script>
+</body>
+</html>

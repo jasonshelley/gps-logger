@@ -109,7 +109,7 @@ These are search results, not tested parts: cheap modules in particular vary bet
 
 The TP4056 has **no load sharing**. It decides the battery is full when its current drops to about 100 mA, but it can't tell the logger's 100–170 mA from charge current. With the logger running, the current never drops that low, so it never finishes and holds the cells at 4.2 V. That's hard on the cells if it's left that way.
 
-So with the fast build: **switch the logger off, then plug in USB-C to charge.** The red LED means charging, and green means full. It also means no syncing while charging, which the bq24074 version will fix.
+So with the fast build: **switch the logger off, then plug in USB-C to charge.** The red LED means charging, and green means full. (With it on, the logger shows a charge itself: [Charging display](#charging-display).) It also means no syncing while charging, which the bq24074 version will fix.
 
 ### Fast build wiring
 
@@ -135,7 +135,7 @@ No PGOOD wire: the TP4056 doesn't have one. The battery divider on GPIO 0 works 
 | bq24074 **OUT** | Switch → logger **5V** (header pin 10) | The switch breaks this wire. Off = logger off, cells still charge. |
 | bq24074 **GND** | Logger **GND** (header pin 11) | |
 | Logger 5V (logger side of the switch) → 100 kΩ → **GPIO 0** → 100 kΩ → GND, plus 100 nF from GPIO 0 to GND | | Halves the voltage: 4.4 V on charge reads 2.2 V, well inside the ADC's range. Draws about 20 µA, and nothing when switched off. GPIO 0 is on header U2 and is an ADC1 pin. |
-| Optional: bq24074 **PGOOD** | **GPIO 20** | Open drain, low while a cable is attached. Not needed for the bench test (BOOT still switches modes), but it's what the box build uses for "on charge = Transfer". The ESP32's internal pull-up is enough. |
+| Optional: bq24074 **PGOOD** | **GPIO 20** | Open drain, low while a cable is attached. Not needed for the bench test and not used by the firmware: charging is worked out from the battery's voltage. The ESP32's internal pull-up is enough. |
 | GPS power | **3V3** → transistor switch → GPS VCC | So the GPS gets regulated 3.3 V, not the raw battery voltage, and the firmware can turn it off. See [GPS power switch](#gps-power-switch). (The Keyestudio module takes 3.3–5 V.) |
 
 Leave the charger's charge current at its **1.0 A** default to start. 1 A into two cells is 0.5 A each, which is gentle. You can bridge the 1.5 A jumper later for faster charging (about 0.75 A per cell, still fine for these cells).
@@ -230,7 +230,7 @@ The estimates from the box draft, until we measure:
 | Part | Estimate |
 |---|---|
 | ESP32-C6 at 80 MHz, Bluetooth on | 40–80 mA |
-| Screen backlight, bright | 20–40 mA (the firmware dims it to 15 % after 30 s) |
+| Screen backlight, bright | 20–40 mA (the firmware dims the screen after 30 s, or turns it off) |
 | GPS (NEO-7M) | about 40 mA |
 | SD writes | short bursts, small on average |
 | **Total** | **about 100–170 mA** |
@@ -280,7 +280,7 @@ What a 4-cell pack costs:
 
 In order of likely payoff, to be confirmed with the power meter:
 
-1. **Backlight off, not dimmed**, after the awake period, and on again with any button press. It's the biggest load the firmware controls.
+1. **Backlight off, not dimmed**, after 30 s, and on again with any button press. Built 2026-12-29, with the panel asleep too (`src/screen_power.h`). It should save about 15 mA of the 50; not measured yet.
 2. **GPS power saving.** The NEO-7M draws about 40 mA tracking continuously. u-blox's power save mode, or fewer fixes while the boat is stationary (the logger only writes a point a minute then), could roughly halve that.
 3. **Let the CPU sleep** between GPS sentences (ESP-IDF automatic light sleep) instead of spinning at 80 MHz. Needs care so no GPS bytes are lost on the UART.
 4. **Bluetooth:** it's already off in Logging mode and only starts in Transfer. Shut the radio down fully when leaving Transfer, too.
@@ -288,28 +288,88 @@ In order of likely payoff, to be confirmed with the power meter:
 
 ## Battery gauge
 
-The status strip shows the battery as a percentage, and the trip card shows two
-battery figures under the trip meter: how long the logger has run on this pack
-(h:mm), and the time left (`src/battery_gauge.cpp`).
+The battery card at the bottom of the logger screen shows a bar, the
+percentage and the time left. How long the logger has run on this pack (h:mm)
+is on the details page (`src/battery_gauge.cpp`).
 
 - **Percentage** comes from the voltage, using the discharge curve from the
-  2026-11-30 run to empty (32.7 h at about 50 mA), with 0% at 3.30 V. The shape
-  of a Li-ion curve hardly changes with capacity, so the percentage stays right
-  when the pack is swapped. A bright screen pulls the voltage down a little, so
-  the reading can dip a few percent while the screen is bright.
+  2026-11-30 run to empty (32.7 h at about 50 mA, screen dim), with 0% at
+  3.30 V. The shape of a Li-ion curve hardly changes with capacity, so the
+  percentage stays right when the pack is swapped.
+- **Same load only.** The voltage depends on the load as well as the charge: a
+  bright screen (about 135 mA) pulls it down, and it bounces back when the
+  screen dims or the logger is switched off. Until 2026-12-03 every reading
+  counted, so after each dim spell or switch-off the percentage crept back up,
+  and the time left with it (it looked as if sleeping used much less power).
+  Now the gauge only learns from readings taken once the screen has been dim or
+  off for 30 s (`BATT_SETTLE_MS`), close to the load the curve was measured at. It takes
+  the highest reading of each minute, so an SD write or a GPS burst doesn't
+  count, and on the same pack the percentage only ever goes down. If the
+  screen stays bright for over 10 minutes (`BATT_STEADY_FALLBACK_MS`), the
+  bright reading plus the measured sag stands in.
+- **Not in Transfer mode.** Bluetooth is extra load too. Until 2026-12-23 the
+  gauge kept learning while Transfer mode waited for a phone with the screen
+  dim, and because the percentage only goes down, the dip stayed: it looked
+  like a big drop at every firmware update. Now it waits until Bluetooth has
+  been off for 30 s.
+- **Sag:** each time the screen dims or goes off, the logger measures how far the bright
+  screen had pulled the voltage down (`status` on the console). A large sag
+  means a high-resistance pack: weak cells, a poor connection or thin wires.
 - **Time left** is learned on the pack that's fitted: the percentage used per
-  hour of running. It shows "--" until it has half an hour and 2% to go on, then
-  "~14 h" (rough) until it has 2 hours and 5%, then "14 h". Time switched off
-  isn't counted, so a drain while off doesn't skew it.
+  hour of running, at the mix of screen on and off the logger is actually used
+  with. It shows "--" until it has half an hour and 2% to go on, then "~14 h"
+  (rough) until it has 2 hours and 5%, then "14 h". Time switched off isn't
+  counted, so a drain while off doesn't skew it.
 - **Run time** is the hours run on this pack.
-- **New pack:** when the logger next runs on battery and the percentage is more
-  than 5 points higher than it last saw, it takes that as a recharged or new pack
-  and starts learning again. Run time goes back to 0:00.
+- **New pack:** the first steady reading after switching on decides. More
+  than 5 points higher than last seen after USB or a charger was connected, or
+  reading 95% or more, is a recharged pack; more than 20 points higher
+  otherwise is a pack swapped while off (a resting cell never recovers that
+  much). Either way the learning starts again and run time goes back to 0:00.
+  A smaller rise is the same pack recovering at rest, and the percentage stays
+  where it was.
 - The learning is saved in NVS every 10 minutes and at switch-off.
 - **Low battery:** at or below 3.45 V (`BATT_WARN_MV`, the knee of the curve,
   about 3 h left at 50 mA) for a minute, the level turns orange and a "Battery
   low" notice shows once, with the time left. It's logged as a `battery_low`
   event. The notice comes back only after the battery has been above 3.6 V.
+
+## Charging display
+
+With one TP4056 board (both cells in parallel on B+/B−, the logger on
+OUT+/OUT−) the logger runs from the cells while they charge. It never sees more
+than about 4.2 V, so the "USB" reading doesn't apply, and there's no wire from
+the charger. `src/charge_detect.cpp` works it out from the voltage alone:
+
+- **Charging:** discharging at one load, the voltage only falls. After a bright
+  screen or Transfer mode it climbs back, but not above where it was. So 25 mV
+  above the lowest rested reading (screen off and Bluetooth off for over 3
+  minutes, last 45 such minutes) for 30 s is a charge.
+- **Full:** on charge, at 4.10 V or more, and level for an hour. The charger
+  holds the voltage while the current tapers off, so level for a moment isn't
+  full. 4.10 V leaves room for loss in the wiring and an uncalibrated divider.
+- **Off charge:** 20 mV below the highest reading for 15 s with the screen off
+  (more with it bright or in Transfer mode), or level for 30 minutes below 4.10 V.
+
+In the model in `test/test_charge` (7 Ah pack, 1 A), plugging in shows within
+about a minute and unplugging mid-charge within about 40 s. **These limits
+haven't been checked against a real charge.** The `charge_start`, `charge_full`
+and `charge_end` events ([data-format.md](data-format.md)) are there to do that.
+
+What it can't do:
+
+- Switched on when already on charge, there's no step to see. It shows the
+  percentage (too high, since the charger holds the voltage up) until the
+  voltage has climbed 25 mV: about 15 to 25 minutes at 1 A in the model. If the
+  cells are nearly full by then it may never say.
+- The same goes for plugging in during the first few minutes after switching on.
+- Unplugged when full, the step down is small, so FULL can stay up for an hour
+  or more. It means the cells are full, not that the charger is connected.
+
+While it's charging the bar along the top says CHG and the voltage instead of the
+percentage, then FULL. The gauge stops, as it does on USB, and starts again 10 minutes after
+the charge ends (`BATT_CHARGE_SETTLE_MS`), because the voltage sinks back at
+first. Auto-off waits while it's charging; once full, the usual hour starts.
 
 ## Firmware hooks
 

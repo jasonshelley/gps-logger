@@ -1,20 +1,29 @@
 import 'package:flutter/material.dart';
 
+import '../core/game.dart';
 import '../core/meter.dart';
+import '../data/trip_game.dart';
+import 'cabin.dart';
 import 'format.dart';
 import 'theme.dart';
 
 Map<String, int> _withAnglers(Map<String, int> m) => withShownAnglers(m);
 
-/// Like a car's trip meter: catches per angler, distance and time on the
-/// water since the last reset. The hero of the home screen, kept compact:
-/// a header line, then the two catch counts with distance and time beside them.
+/// Like a car's trip meter: catches per angler, distance and time on the water
+/// since the last reset, as the home screen's lake banner (docs/art-direction.md):
+/// the logger's lake picture for the part of the day, and a column per angler
+/// laid out like the logger's screen (name tag, count, points plank and award
+/// coins), with the distance and time on a wooden strip along the bottom.
+/// [header] (the app bar) sits at the top, over the picture.
 class TripMeterCard extends StatelessWidget {
   const TripMeterCard({
     super.key,
     required this.reading,
     required this.since,
     required this.onReset,
+    this.game,
+    this.part = DayPart.daytime,
+    this.header,
   });
 
   final MeterReading reading;
@@ -24,95 +33,87 @@ class TripMeterCard extends StatelessWidget {
 
   final VoidCallback onReset;
 
+  /// The game over the same span, for each angler's points and coins.
+  final TripGame? game;
+  final DayPart part;
+  final Widget? header;
+
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-    final on = cs.onPrimaryContainer;
-    final soft = on.withValues(alpha: 0.75);
     final since = this.since;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(18, 8, 6, 16),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [cs.primaryContainer, cs.tertiaryContainer],
-          ),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('TRIP METER',
-                      style: t.labelLarge?.copyWith(color: on, letterSpacing: 1.1, fontWeight: FontWeight.w800)),
-                  Text(
-                    since == null ? 'Since the first trip' : 'Since ${Fmt.date(since)}, ${Fmt.time(since)}',
-                    style: t.labelMedium?.copyWith(color: soft),
-                  ),
-                ]),
-              ),
-            ),
-            TextButton.icon(
-              onPressed: onReset,
-              style: TextButton.styleFrom(foregroundColor: on, visualDensity: VisualDensity.compact),
-              icon: const Icon(Icons.restart_alt_rounded, size: 18),
-              label: const Text('Reset'),
-            ),
-          ]),
-          const SizedBox(height: 6),
+    final counts = _withAnglers(reading.catchesByAngler);
+    final g = game;
+    return LakeBackdrop(
+      part: part,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ?header,
           Padding(
-            padding: const EdgeInsets.only(right: 12),
-            // One row when it fits, metrics at the right; with large text the
-            // metrics drop below.
-            child: _SpreadRow(
+            padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(spacing: 28, runSpacing: 8, children: [
-                  for (final e in _withAnglers(reading.catchesByAngler).entries)
-                    _BigCount(angler: e.key, count: e.value),
-                ]),
-                Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  _Metric(icon: Icons.route_rounded, value: Fmt.distance(reading.distanceM), color: on),
-                  const SizedBox(height: 4),
-                  _Metric(icon: Icons.schedule_rounded, value: Fmt.duration(reading.onWater), color: on),
-                ]),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('TRIP METER', style: onLake(fredoka(14, letterSpacing: 1))),
+                      Text(
+                        since == null ? 'Since the first trip' : 'Since ${Fmt.date(since)}, ${Fmt.time(since)}',
+                        style: onLake(t.labelMedium),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: onReset,
+                  style: TextButton.styleFrom(foregroundColor: Colors.white, visualDensity: VisualDensity.compact),
+                  icon: const Icon(
+                    Icons.restart_alt_rounded,
+                    size: 18,
+                    shadows: [Shadow(color: Colors.black87, blurRadius: 3)],
+                  ),
+                  label: Text('Reset', style: onLake(t.labelLarge)),
+                ),
               ],
             ),
           ),
-        ]),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final e in counts.entries)
+                  Expanded(
+                    child: AnglerScore(
+                      name: e.key,
+                      fish: e.value,
+                      awards: g == null || !g.names.contains(e.key) ? const [] : g.kindsFor(g.names.indexOf(e.key)),
+                      digits: counts.length > 2 ? 40 : 56,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          WoodStrip(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.route_rounded, size: 16, color: kCream),
+                const SizedBox(width: 4),
+                WoodText(Fmt.distance(reading.distanceM), size: 14),
+                const SizedBox(width: 20),
+                const Icon(Icons.schedule_rounded, size: 16, color: kCream),
+                const SizedBox(width: 4),
+                Flexible(child: WoodText('${Fmt.duration(reading.onWater)} on the water', size: 14)),
+              ],
+            ),
+          ),
+        ],
       ),
     );
-  }
-}
-
-class _BigCount extends StatelessWidget {
-  const _BigCount({required this.angler, required this.count});
-  final String angler;
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    final on = Theme.of(context).colorScheme.onPrimaryContainer;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: anglerColor(angler), shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 5),
-        Flexible(child: Text(angler, style: t.labelLarge?.copyWith(color: on, fontWeight: FontWeight.w700))),
-      ]),
-      Text('$count',
-          style: t.displaySmall?.copyWith(
-              color: on, fontWeight: FontWeight.w800, height: 1.1, fontFeatures: const [FontFeature.tabularFigures()])),
-    ]);
   }
 }
 
@@ -125,11 +126,19 @@ class _Metric extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(icon, size: 18, color: color.withValues(alpha: 0.8)),
-      const SizedBox(width: 6),
-      Flexible(child: Text(value, style: t.titleMedium?.copyWith(color: color, fontWeight: FontWeight.w800))),
-    ]);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18, color: color.withValues(alpha: 0.8)),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            value,
+            style: t.titleMedium?.copyWith(color: color, fontWeight: FontWeight.w800),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -141,15 +150,15 @@ class _SpreadRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        width: double.infinity,
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.end,
-          spacing: 16,
-          runSpacing: 12,
-          children: children,
-        ),
-      );
+    width: double.infinity,
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.end,
+      spacing: 16,
+      runSpacing: 12,
+      children: children,
+    ),
+  );
 }
 
 /// Everything ever logged: catches per angler, trips, distance and time on
@@ -161,41 +170,61 @@ class TotalsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-    final on = cs.onSecondaryContainer;
+    const on = Color(0xFF2B2118);
     final first = firstTrip;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Container(
         padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
-        decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(24)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text.rich(
-            TextSpan(children: [
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: kCardEdge),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text.rich(
               TextSpan(
-                  text: 'ALL TIME',
-                  style: t.labelLarge?.copyWith(color: on, letterSpacing: 1.1, fontWeight: FontWeight.w800)),
-              if (first != null)
-                TextSpan(
-                    text: '  ·  since ${Fmt.date(first)}',
-                    style: t.labelMedium?.copyWith(color: on.withValues(alpha: 0.75))),
-            ]),
-          ),
-          const SizedBox(height: 10),
-          _SpreadRow(children: [
-            Wrap(spacing: 22, runSpacing: 8, children: [
-              for (final e in _withAnglers(reading.catchesByAngler).entries)
-                _MiniStat(value: '${e.value}', label: e.key, dot: anglerColor(e.key), color: on),
-              _MiniStat(value: '${reading.trips}', label: reading.trips == 1 ? 'trip' : 'trips', color: on),
-            ]),
-            Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              _Metric(icon: Icons.route_rounded, value: Fmt.distance(reading.distanceM), color: on),
-              const SizedBox(height: 4),
-              _Metric(icon: Icons.schedule_rounded, value: Fmt.duration(reading.onWater), color: on),
-            ]),
-          ]),
-        ]),
+                children: [
+                  TextSpan(
+                    text: 'ALL TIME',
+                    style: fredoka(13, color: kWoodDark, letterSpacing: 1),
+                  ),
+                  if (first != null)
+                    TextSpan(
+                      text: '  ·  since ${Fmt.date(first)}',
+                      style: t.labelMedium?.copyWith(color: on.withValues(alpha: 0.75)),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            _SpreadRow(
+              children: [
+                Wrap(
+                  spacing: 22,
+                  runSpacing: 8,
+                  children: [
+                    for (final e in _withAnglers(reading.catchesByAngler).entries)
+                      _MiniStat(value: '${e.value}', label: e.key, dot: anglerColor(e.key), color: on),
+                    _MiniStat(value: '${reading.trips}', label: reading.trips == 1 ? 'trip' : 'trips', color: on),
+                  ],
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _Metric(icon: Icons.route_rounded, value: Fmt.distance(reading.distanceM), color: on),
+                    const SizedBox(height: 4),
+                    _Metric(icon: Icons.schedule_rounded, value: Fmt.duration(reading.onWater), color: on),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -211,17 +240,35 @@ class _MiniStat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Text(value,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
           style: t.titleMedium?.copyWith(
-              color: color, fontWeight: FontWeight.w800, fontFeatures: const [FontFeature.tabularFigures()])),
-      Row(mainAxisSize: MainAxisSize.min, children: [
-        if (dot != null) ...[
-          Container(width: 7, height: 7, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-          const SizedBox(width: 4),
-        ],
-        Flexible(child: Text(label, style: t.labelMedium?.copyWith(color: color.withValues(alpha: 0.75)))),
-      ]),
-    ]);
+            color: color,
+            fontWeight: FontWeight.w800,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (dot != null) ...[
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(label, style: t.labelMedium?.copyWith(color: color.withValues(alpha: 0.75))),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }

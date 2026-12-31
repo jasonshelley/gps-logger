@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import '../firmware/firmware.dart';
 import '../firmware/firmware_controller.dart';
 import '../main.dart';
 import 'format.dart';
+import 'logger_strip.dart';
 
 /// The logger's firmware: what it runs, what this app carries, and updating
 /// it over Bluetooth (docs/releases.md, "Firmware updates over Bluetooth").
@@ -31,7 +33,7 @@ class _FirmwareScreenState extends State<FirmwareScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_c != null) return;
-    _c = FirmwareController(AppScope.of(context).repo)..addListener(_changed);
+    _c = AppScope.of(context).firmware..addListener(_changed);
     _load();
   }
 
@@ -46,6 +48,7 @@ class _FirmwareScreenState extends State<FirmwareScreen> {
       _stored = stored;
       _loaded = true;
     });
+    if (_c!.link.inReach && !_c!.busy) unawaited(_c!.run()); // no need to ask
   }
 
   void _changed() => setState(() {});
@@ -53,7 +56,6 @@ class _FirmwareScreenState extends State<FirmwareScreen> {
   @override
   void dispose() {
     _c?.removeListener(_changed);
-    _c?.dispose();
     super.dispose();
   }
 
@@ -62,9 +64,9 @@ class _FirmwareScreenState extends State<FirmwareScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(older ? 'Go back to build ${img.build}?' : 'Update to build ${img.build}?'),
-        content: const Text('Keep the logger in Transfer mode and the phone close by. It takes about a minute. '
-            'The logger then restarts and tests the new firmware for a minute. If the test fails, it goes back '
-            'to the old firmware by itself. Logged data isn\'t touched.'),
+        content: const Text('Keep the phone close to the logger for about a minute, then the logger restarts. It isn\'t '
+            'recording for a few moments while it does. If the new firmware '
+            'doesn\'t work, the logger goes back to the old one by itself. Nothing you\'ve logged is touched.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(older ? 'Go back' : 'Update')),
@@ -89,9 +91,10 @@ class _FirmwareScreenState extends State<FirmwareScreen> {
       body: !_loaded
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
-              Text('Put the logger in Transfer mode (hold BOOT for 2 s), then check it.',
-                  style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-              const SizedBox(height: 12),
+              if (c.link.records == false) ...[
+                Text('$findOld Then check it.', style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                const SizedBox(height: 12),
+              ],
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.inventory_2_outlined),
@@ -178,7 +181,7 @@ class _FirmwareScreenState extends State<FirmwareScreen> {
       case FirmwarePhase.scanning:
         return line(Icons.bluetooth_searching_rounded, 'Looking for the logger…');
       case FirmwarePhase.notFound:
-        return line(Icons.search_off_rounded, 'No logger found. Is it in Transfer mode?');
+        return line(Icons.search_off_rounded, 'No logger found. Is it switched on, and close by?${c.link.records == true ? '' : ' $findOld'}');
       case FirmwarePhase.connecting:
       case FirmwarePhase.checking:
         return line(Icons.bluetooth_connected_rounded, 'Connecting…');
@@ -199,8 +202,8 @@ class _FirmwareScreenState extends State<FirmwareScreen> {
         ]);
       case FirmwarePhase.installed:
         return line(Icons.check_circle_rounded,
-            'Installed. The logger is restarting and testing the new firmware. Give it a minute, '
-            'put it back in Transfer mode, and check again to see that it kept it.',
+            'Installed. The logger is restarting and testing the new firmware. '
+            'The app checks on it in about a minute.',
             colour: cs.primary);
       case FirmwarePhase.failed:
         return line(Icons.error_outline_rounded, c.error ?? 'Something went wrong', colour: cs.error);

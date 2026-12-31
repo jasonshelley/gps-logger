@@ -57,6 +57,7 @@ void abort();
 bool active();
 uint32_t received();
 uint32_t size();
+uint32_t incomingBuild();  // the build being received (from OTA_BEGIN)
 
 // ---- For FW_INFO ----
 uint32_t runningBuild();   // FW_BUILD: 0 for a build made by hand

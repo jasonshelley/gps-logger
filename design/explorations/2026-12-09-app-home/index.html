@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App home directions</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f4f1ea; --ink: #1d1d1f; --muted: #5d5a55; --card: #ffffff; --line: #ddd7cc;
+          --cream: #fbeccb; --brown: #4a2c17; --wood1: #8a5a34; --wood2: #6b4226; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(392px, 1fr)); gap: 20px; }
+  .board { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .board h2 { margin: 0; font-size: 18px; }
+  .board h2 span { display: inline-block; min-width: 28px; height: 28px; line-height: 28px; text-align: center; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; margin-right: 8px; }
+  .think { color: var(--muted); margin: 4px 0 12px; }
+  .phone { width: 360px; height: 800px; border-radius: 22px; overflow: hidden; box-shadow: 0 0 0 7px #111, 0 8px 20px rgba(0,0,0,.25); margin: 8px; position: relative; font-family: Roboto, sans-serif; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } .phone { transform: scale(.85); transform-origin: 0 0; margin-bottom: -112px; } }
+
+  .status { height: 28px; display: flex; justify-content: space-between; align-items: center; padding: 0 18px; font-size: 13px; font-weight: 500; }
+  .appbar { height: 56px; display: flex; align-items: center; padding: 0 8px 0 20px; font-size: 22px; font-weight: 500; justify-content: space-between; }
+  .appbar .dots { width: 40px; text-align: center; font-size: 22px; line-height: 1; }
+  .body { padding: 0 16px; display: flex; flex-direction: column; gap: 12px; }
+  .meter { border-radius: 24px; padding: 14px 16px 16px 18px; position: relative; overflow: hidden; }
+  .meter .head { display: flex; justify-content: space-between; align-items: flex-start; }
+  .meter .label { font-size: 14px; font-weight: 900; letter-spacing: 1.1px; }
+  .meter .since { font-size: 12px; opacity: .75; }
+  .meter .reset { font-size: 14px; font-weight: 500; padding: 4px 6px; }
+  .counts { display: flex; gap: 28px; align-items: flex-end; margin-top: 8px; }
+  .cnt .who { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 5px; }
+  .cnt .who i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .cnt .n { font-size: 36px; font-weight: 900; line-height: 1.1; }
+  .metrics { margin-left: auto; font-size: 14px; font-weight: 500; display: flex; flex-direction: column; gap: 4px; }
+  .allt { border-radius: 20px; padding: 14px 16px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+  .allt b { font-weight: 900; letter-spacing: 1px; font-size: 13px; }
+  .trip { border-radius: 20px; padding: 14px; display: flex; gap: 14px; align-items: center; }
+  .thumb { width: 84px; height: 84px; border-radius: 14px; flex: none; overflow: hidden; }
+  .trip .day { font-size: 12px; font-weight: 700; letter-spacing: .8px; }
+  .trip .name { font-size: 16px; font-weight: 700; }
+  .trip .meta { font-size: 12px; opacity: .75; }
+  .chips { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+  .chip { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
+  .chip i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .fab { position: absolute; right: 16px; bottom: 20px; height: 56px; padding: 0 20px; border-radius: 16px; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; box-shadow: 0 3px 8px rgba(0,0,0,.25); }
+
+  /* Fredoka outlined digits, as on the logger */
+  .fd { font-family: Fredoka, sans-serif; font-weight: 700; color: #fff; -webkit-text-stroke: 6px #000; paint-order: stroke fill; text-shadow: 2px 2px 0 rgba(0,0,0,.5); }
+  .coins { display: inline-flex; gap: 3px; }
+  .coin { width: 16px; height: 16px; border-radius: 50%; background: var(--cream); border: 1.5px solid var(--brown); box-shadow: 0 1px 0 var(--brown); position: relative; }
+  .coin svg { position: absolute; inset: 1.5px; width: 10px; height: 10px; color: var(--brown); }
+  .wood { background: repeating-linear-gradient(0deg, rgba(0,0,0,.10) 0 1px, transparent 1px 4px), linear-gradient(180deg, var(--wood1), var(--wood2)); }
+  /* Crops chosen to sit between the picture's two blank name pills. */
+  .lake { background: url('../../../assets/backgrounds/evening.jpg') 0 -180px / 100% auto no-repeat; }
+  .D .lake { background: url('../../../assets/backgrounds/evening.jpg') center -136px / 400px auto no-repeat; }
+
+  /* A: as it is now (Material, harbour teal) */
+  .A { background: #f5fafb; color: #171d1e; }
+  .A .meter { background: linear-gradient(135deg, #a1eff9, #cde5ff); color: #001f24; }
+  .A .allt, .A .trip { background: #eff5f6; }
+  .A .trip .day { color: #00696f; }
+  .A .chip { background: #dce5e6; }
+  .A .fab { background: #9cf0f8; color: #002022; }
+  .A .thumb { background: #d6e6e8; }
+
+  /* B: game parts only */
+  .B { background: #f5fafb; color: #171d1e; }
+  .B .meter { color: #fff; }
+  .B .meter .label, .B .meter .since, .B .meter .reset, .B .meter .metrics, .B .cnt .who { text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  .B .meter::before { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.15), rgba(0,0,0,.35)); }
+  .B .meter > * { position: relative; }
+  .B .allt, .B .trip { background: #eff5f6; }
+  .B .trip .day { color: #00696f; }
+  .B .chip { background: #dce5e6; }
+  .B .fab { background: #9cf0f8; color: #002022; }
+  .B .thumb { background: #d6e6e8; }
+  .B .pts { font-family: Fredoka; font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 3px; color: var(--cream); border: 1.5px solid #3b2313; -webkit-text-stroke: 2px #3b2313; paint-order: stroke fill; }
+
+  /* C: cabin through and through */
+  .C { background: #f3e6c8; color: var(--brown); }
+  .C .status { color: var(--cream); }
+  .C .top { border-bottom: 3px solid #3b2313; box-shadow: 0 2px 0 #2a180c; }
+  .C .appbar { font-family: Fredoka; font-weight: 700; color: var(--cream); -webkit-text-stroke: 4px #3b2313; paint-order: stroke fill; letter-spacing: .5px; }
+  .C .appbar .dots { -webkit-text-stroke: 0; }
+  .C .body { padding-top: 14px; }
+  .C .meter, .C .allt, .C .trip { background: var(--cream); border: 2px solid var(--brown); box-shadow: 0 3px 0 var(--brown); border-radius: 14px; }
+  .C .meter .label, .C .allt b { font-family: Fredoka; font-weight: 700; letter-spacing: 1px; }
+  .C .trip .name { font-family: Fredoka; font-weight: 700; font-size: 17px; }
+  .C .trip .day { color: #8a5a34; }
+  .C .chip { background: #f3e6c8; border: 1.5px solid var(--brown); }
+  .C .thumb { border: 2px solid var(--brown); border-radius: 10px; }
+  .C .fab { color: var(--cream); border: 2px solid #3b2313; box-shadow: 0 3px 0 #2a180c; font-family: Fredoka; -webkit-text-stroke: 3px #3b2313; paint-order: stroke fill; }
+  .C .pts { font-family: Fredoka; font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 3px; color: var(--cream); border: 1.5px solid #3b2313; -webkit-text-stroke: 2px #3b2313; paint-order: stroke fill; }
+
+  /* D: lake banner, warm and plain below */
+  .D { background: #fbf7ef; color: #2b2118; }
+  .D .top { color: #fff; position: relative; height: 330px; }
+  .D .top::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.35), rgba(0,0,0,0) 40%, rgba(0,0,0,.35)); }
+  .D .top > * { position: relative; z-index: 1; }
+  .D .status, .D .appbar { text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  .D .appbar { font-family: Fredoka; font-weight: 700; }
+  .D .bmeter { position: absolute; left: 16px; right: 16px; bottom: 14px; z-index: 1; }
+  .D .bmeter .label { font-family: Fredoka; font-weight: 700; letter-spacing: 1px; font-size: 14px; text-shadow: 0 1px 2px rgba(0,0,0,.7); }
+  .D .bmeter .since, .D .bmeter .metrics, .D .cnt .who { text-shadow: 0 1px 2px rgba(0,0,0,.7); }
+  .D .body { padding-top: 14px; }
+  .D .allt, .D .trip { background: #fff; border: 1px solid #eadfcb; }
+  .D .allt b { color: #6b4226; }
+  .D .trip .day { color: #8a5a34; }
+  .D .trip .name { font-family: Fredoka; font-weight: 600; font-size: 17px; }
+  .D .chip { background: #f3e6c8; }
+  .D .fab { background: var(--cream); color: var(--brown); border: 2px solid var(--brown); box-shadow: 0 3px 0 var(--brown); font-family: Fredoka; }
+  .D .pts { font-family: Fredoka; font-weight: 700; font-size: 12px; color: #6b4226; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="first"><path d="M6 5 L9 3 V13 M6 13 H12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="golden"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1.5 V3.5 M8 12.5 V14.5 M1.5 8 H3.5 M12.5 8 H14.5 M3.4 3.4 L4.8 4.8 M11.2 11.2 L12.6 12.6 M12.6 3.4 L11.2 4.8 M4.8 11.2 L3.4 12.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+    <g id="streak"><path d="M8 1.5 C10.5 4.5 12.5 6 12.5 9.5 A4.5 4.5 0 0 1 3.5 9.5 C3.5 7.5 5 6.5 5.5 4.5 C6.5 5.5 7 6.5 7.5 7.5 C8 5.5 8 3.5 8 1.5Z" fill="currentColor"/></g>
+    <g id="hat"><path d="M5 3 H11 V11 H5Z M2 11.5 H14" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g>
+    <g id="lead"><path d="M8 14 V3 M3.5 7.5 L8 3 L12.5 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="double"><path d="M5.5 2.5 V10 A2.2 2.2 0 1 1 1.6 10 M13.5 2.5 V10 A2.2 2.2 0 1 1 9.6 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+    <g id="route"><rect width="84" height="84" fill="#cfe3d0"/><path d="M0 52 C20 46 30 60 50 56 S84 40 84 44 V84 H0Z" fill="#a9cfe6"/><path d="M14 66 C22 50 30 58 38 44 S54 30 62 38 S70 56 58 60" fill="none" stroke="#e8590c" stroke-width="3" stroke-linecap="round"/><circle cx="14" cy="66" r="4" fill="#2b8a3e" stroke="#fff" stroke-width="1.5"/></g>
+  </defs>
+</svg>
+
+<h1>The app: how much of the cabin look should it take?</h1>
+<p class="intro">The Catch Log home screen four ways, at the S21's real size: the trip meter, the all-time totals and the latest trips. Pick one, mix them, or say what feels off.</p>
+
+<div class="grid" id="grid"></div>
+
+<template id="tmpl">
+  <section class="board">
+    <h2><span></span></h2>
+    <p class="think"></p>
+    <div class="phone"></div>
+  </section>
+</template>
+
+<script>
+const coin = id => `<span class="coin"><svg viewBox="0 0 16 16"><use href="#${id}"/></svg></span>`;
+const coins = ids => `<span class="coins">${ids.map(coin).join('')}</span>`;
+const thumb = '<div class="thumb"><svg viewBox="0 0 84 84" width="84" height="84"><use href="#route"/></svg></div>';
+const trips = [
+  { day: 'SAT 6 DEC', name: 'Saturday morning', meta: '5:12 am · 6h 12m · 23.4 km', j: 7, m: 5, jp: 245, mp: 50, ja: ['first', 'streak', 'hat', 'lead'], ma: ['double'] },
+  { day: 'SUN 30 NOV', name: 'Sunday evening', meta: '4:40 pm · 3h 05m · 11.8 km', j: 2, m: 4, jp: 35, mp: 120, ja: ['golden'], ma: ['first', 'streak', 'lead'] },
+];
+const V = {
+  A: { title: 'Leave it as it is', think: 'The app keeps its own teal look. The logger is the game; the app is the diary.' },
+  B: { title: 'Game parts only', think: 'The app stays mostly as it is, but anything about the game (counts, points, award coins) looks like the logger, and the trip meter sits on the lake picture.' },
+  C: { title: 'Cabin all through', think: 'The whole app looks like the logger: wooden bar, cream cards with brown edges, the round font.' },
+  D: { title: 'Lake banner', think: 'The lake picture for the time of day is a big banner at the top with the trip meter on it; below, plain warm cards.' },
+};
+
+function phone(k) {
+  const game = k !== 'A';
+  const cnt = (who, col, n) => `<div class="cnt"><div class="who"><i style="background:${col}"></i>${who}</div><div class="n ${game ? 'fd' : ''}" ${game ? 'style="font-size:40px"' : ''}>${n}</div></div>`;
+  const meterInner = `
+    <div class="head"><div><div class="label">TRIP METER</div><div class="since">Since Sat 6 Dec, 5:12 am</div></div><div class="reset">&#8635; Reset</div></div>
+    <div class="counts">${cnt('Jase', '#4CAF50', 7)}${cnt('Matt', '#FF5722', 5)}<div class="metrics"><span>&#x2933; 23.4 km</span><span>&#9719; 6h 12m</span></div></div>`;
+  const tripCard = t => `<div class="trip">${thumb}<div style="flex:1;min-width:0"><div class="day">${t.day}</div><div class="name">${t.name}</div><div class="meta">${t.meta}</div>
+    <div class="chips"><span class="chip"><i style="background:#4CAF50"></i>Jase ${t.j}</span>${game ? `<span class="pts ${k === 'D' ? '' : 'wood'}">${t.jp} pts</span>${coins(t.ja)}` : ''}</div>
+    <div class="chips"><span class="chip"><i style="background:#FF5722"></i>Matt ${t.m}</span>${game ? `<span class="pts ${k === 'D' ? '' : 'wood'}">${t.mp} pts</span>${coins(t.ma)}` : ''}</div></div></div>`;
+  const allt = `<div class="allt"><b>ALL TIME</b><span>Jase 142 · Matt 131 · 61 trips</span></div>`;
+  const fab = `<div class="fab ${k === 'C' ? 'wood' : ''}">&#x21C5; Sync</div>`;
+  if (k === 'D') {
+    return `<div class="top lake"><div class="status"><span>6:42</span><span>&#9679; &#9679; 81%</span></div><div class="appbar"><span>Catch Log</span><span class="dots">&#8942;</span></div>
+      <div class="bmeter"><div class="head" style="display:flex;justify-content:space-between"><div><div class="label">TRIP METER</div><div class="since">Since Sat 6 Dec, 5:12 am</div></div><div class="reset" style="font-weight:500;text-shadow:0 1px 2px rgba(0,0,0,.7)">&#8635; Reset</div></div>
+      <div class="counts">${cnt('Jase', '#4CAF50', 7)}${cnt('Matt', '#FF5722', 5)}<div class="metrics" style="font-weight:500"><span>&#x2933; 23.4 km</span><span>&#9719; 6h 12m</span></div></div></div></div>
+      <div class="body">${allt}${tripCard(trips[0])}${tripCard(trips[1])}</div>${fab}`;
+  }
+  const top = k === 'C'
+    ? `<div class="top wood"><div class="status"><span>6:42</span><span>&#9679; &#9679; 81%</span></div><div class="appbar"><span>Catch Log</span><span class="dots">&#8942;</span></div></div>`
+    : `<div class="status"><span>6:42</span><span>&#9679; &#9679; 81%</span></div><div class="appbar"><span>Catch Log</span><span class="dots">&#8942;</span></div>`;
+  return `${top}<div class="body"><div class="meter ${k === 'B' ? 'lake' : ''}">${meterInner}</div>${allt}${tripCard(trips[0])}${tripCard(trips[1])}</div>${fab}`;
+}
+
+const grid = document.getElementById('grid');
+for (const k of Object.keys(V)) {
+  const n = document.getElementById('tmpl').content.cloneNode(true);
+  n.querySelector('h2 span').textContent = k;
+  n.querySelector('h2').append(V[k].title);
+  n.querySelector('.think').textContent = V[k].think;
+  const p = n.querySelector('.phone');
+  p.classList.add(k);
+  p.innerHTML = phone(k);
+  grid.append(n);
+}
+</script>
+</body>
+</html>

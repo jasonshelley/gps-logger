@@ -7,8 +7,11 @@ environment:
   sdk: ^3.13.7
 
 dependencies:
+  crypto: ^3.0.8
+  file_selector: ^1.1.0
   flutter:
     sdk: flutter
+  geolocator: ^14.0.1
   http: ^1.6.0
   intl: ^0.20.3
   maplibre_gl: ^0.28.0
@@ -18,9 +21,15 @@ dependencies:
   photo_manager: ^3.12.0
   share_plus: ^13.3.1
   sqflite: ^2.4.6
+  timezone: ^0.11.2
   universal_ble: ^3.3.0
+  url_launcher: ^6.3.3
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+  xml: ^7.1.0
 
 dev_dependencies:
+  fake_async: ^1.3.0
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
@@ -32,6 +41,19 @@ flutter:
     # The logger firmware this build carries (firmware.json says which).
     # Only release builds from GitHub Actions include firmware.bin.
     - assets/firmware/
-    # The sample trips ("Add sample trips") are the test fixtures.
-    - test/fixtures/gps20261108.csv
-    - test/fixtures/gps20261110.csv
+    # The sample trip ("Add sample trips"), from tools/make_bemm_sample.py.
+    - assets/samples/
+    # The logger's lake pictures (tools/convert_backgrounds.py) and the award
+    # coins' symbols (tools/make_coins.py), for the cabin look (lib/ui/cabin.dart).
+    - assets/backgrounds/
+    - assets/coins/
+    # The TV score review (docs/tv-review.md): its page, and its built-in maps
+    # and place names from tools/make_review_ground.py.
+    - assets/review/
+    # The map of the world's time zones (lib/core/place_time.dart), from tools/make_timezones.py.
+    - assets/timezones/
+  fonts:
+    # Fredoka (SIL Open Font License, assets/fonts/Fredoka-OFL.txt), the logger's font.
+    - family: Fredoka
+      fonts:
+        - asset: assets/fonts/Fredoka.ttf

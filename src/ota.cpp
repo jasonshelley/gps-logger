@@ -7,6 +7,7 @@
 #include <mbedtls/sha256.h>
 
 #include "battery.h"
+#include "ble_transfer.h"
 #include "config.h"
 #include "fw_version.h"
 #include "gps.h"
@@ -137,6 +138,8 @@ void selfTest(uint32_t nowMs) {
   s_decided = true;
   if (!storage::mounted()) return rollBack("self-test: no SD card");
   if (!gpsrx::commsOk(nowMs)) return rollBack("self-test: no GPS data");
+  // Without Bluetooth no later update could get in either.
+  if (!bletx::status().advertising && !bletx::status().connected) return rollBack("self-test: no Bluetooth");
   esp_ota_mark_app_valid_cancel_rollback();
   Preferences p;
   p.begin(kNs, false);
@@ -267,6 +270,7 @@ Error finish(const uint8_t* sig, size_t sigLen) {
 bool active() { return s_active; }
 uint32_t received() { return s_received; }
 uint32_t size() { return s_size; }
+uint32_t incomingBuild() { return s_build; }
 
 uint32_t runningBuild() { return FW_BUILD; }
 

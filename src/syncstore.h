@@ -28,8 +28,9 @@ struct Segment {
 };
 
 // Lists every segment on the card, undated first, then by day, then by stream.
-// False if the card couldn't be read.
-bool listSegments(std::vector<Segment>& out);
+// False if the card couldn't be read. 'unread' counts folders that are there but
+// couldn't be listed.
+bool listSegments(std::vector<Segment>& out, uint32_t& unread);
 
 // The card path of a segment.
 bool segmentPath(uint8_t stream, uint32_t day, char* out, size_t cap);
@@ -39,6 +40,13 @@ bool segmentPath(uint8_t stream, uint32_t day, char* out, size_t cap);
 bool openClient(const uint8_t id[16]);
 void closeClient();
 bool haveClient();
+
+// Reads an archive folder (Start fresh, storage::archiveLogs) in place of
+// /data until the next openClient() or closeClient(): 'name' is the folder's
+// name under /archive. Only the streams in 'streamMask', and only undated rows
+// and days 'fromDay' to 'toDay', are listed. Nothing in the archive is written, so
+// acknowledgements last only as long as it's open. False if there's no such folder.
+bool openArchive(const char* name, uint32_t fromDay, uint32_t toDay, uint8_t streamMask);
 
 // Bytes of the segment this phone has acknowledged (0 if none).
 uint32_t acked(uint8_t stream, uint32_t day);

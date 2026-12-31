@@ -8,8 +8,11 @@
 #include "clock.h"
 #include "config.h"
 #include "datalog.h"
+#include "demo.h"
 #include "gps.h"
+#include "home_area.h"
 #include "lvgl_port.h"
+#include "status_led.h"
 #include "storage.h"
 #include "track_logger.h"
 #include "trip_meter.h"
@@ -23,12 +26,59 @@ static bool s_overflow = false;
 static bool s_awaitConfirmRmAll = false;
 static bool s_awaitConfirmErase = false;
 
+static void printHome() {
+  const home::Area& a = home::get();
+  home::Where w = home::where(millis());
+  if (!a.set) {
+    Serial.printf("Home area not set (now: %s)\n", home::whereName(w));
+    return;
+  }
+  Serial.printf("Home %.7f,%.7f radius %u m (now: %s", a.lat, a.lng, a.radiusM, home::whereName(w));
+  const GoodFix& f = gpsrx::lastGoodFix();
+  if (f.valid && f.atMs) Serial.printf(", %.0f m away", home::distanceM(f.lat, f.lng, a.lat, a.lng));
+  Serial.println(")");
+}
+
+static void cmdHome(char* args) {
+  char* t[3] = {nullptr, nullptr, nullptr};
+  int n = 0;
+  for (char* p = strtok(args, " \t"); p && n < 3; p = strtok(nullptr, " \t")) t[n++] = p;
+  if (n == 0) return printHome();
+  bool ok;
+  if (!strcmp(t[0], "clear")) {
+    ok = home::clear();
+  } else if (!strcmp(t[0], "here")) {
+    const GoodFix& f = gpsrx::lastGoodFix();
+    if (!f.valid || !f.atMs || millis() - f.atMs > LOCK_TIMEOUT_MS) {
+      Serial.println("No GPS fix right now");
+      return;
+    }
+    ok = home::set(f.lat, f.lng, n >= 2 ? (uint16_t)atoi(t[1]) : 0);
+  } else if (n >= 2) {
+    ok = home::set(atof(t[0]), atof(t[1]), n >= 3 ? (uint16_t)atoi(t[2]) : 0);
+  } else {
+    Serial.println("Usage: home | home here [radius_m] | home <lat> <lng> [radius_m] | home clear");
+    return;
+  }
+  if (!ok) {
+    Serial.println("Couldn't set the home (bad position, or a radius outside 20-5000 m)");
+    return;
+  }
+  tracklog::logHome(millis());
+  printHome();
+}
+
 static void printHelp() {
   Serial.println(
       "Commands:\n"
       "  help                 this list\n"
       "  status               GPS, clock, card, battery and this trip's numbers\n"
       "  screenshot           send the screen as hex (tools/screenshot.py saves a PNG)\n"
+      "  page                 the next logger page, as a press of BOOT does\n"
+      "  demo [on|off]        show or switch demo mode: a made-up trip on every page,\n"
+      "                       presses play on it and nothing is logged (the app sets it too)\n"
+      "  sign catch|undo|notsaved <n>  show angler n's catch, undo or not-saved sign\n"
+      "                       with their count now (the screen only: nothing is logged)\n"
       "  ls [dir]             list files in / (or dir, e.g. /data/track/2026) with sizes\n"
       "  cat <file>           print a file\n"
       "  tail <file> [n]      print the last n lines (default 10)\n"
@@ -37,6 +87,13 @@ static void printHelp() {
       "  erase-logs           bench only: delete all logged data (/data and /legacy) (asks first)\n"
       "  df                   card size and free space\n"
       "  gps on|off           bench only: switch the GPS's power (to measure its current)\n"
+      "  gps sea|southpan|save on|off  the GPS module's features (docs/gps-module.md); 'gps'\n"
+      "                       alone shows them and what the chip answered\n"
+      "  led <colour> [level] bench only: hold the RGB LED on red, yellow, green, blue, white\n"
+      "                       or off, level 0-255, to measure its current; 'led auto' pulses again\n"
+      "  home                 the home area, and whether the logger is in it\n"
+      "  home here [radius_m] set home to the current fix (radius default 500 m)\n"
+      "  home <lat> <lng> [radius_m]  set home to a point; 'home clear' forgets it\n"
       "  anglers              list the anglers (button order) and their catches this trip\n"
       "  anglers <name,colour> ...  set 1-4 anglers, e.g. anglers Jase,blue Matt,orange\n"
       "                       (names without spaces here; colours: blue orange green purple teal pink)\n"
@@ -81,13 +138,61 @@ static void cmdStatus() {
   for (int i = 0; i < anglers::count(); i++)
     Serial.printf(" %s %lu,", anglers::get(i).name, (unsigned long)tm.catches[i]);
   Serial.printf(" %.0f m, %lu min on the water\n", tm.distanceM, (unsigned long)(tm.waterS / 60));
-  const char* src = battery::source() == battery::Source::Battery    ? "on battery"
+  const char* src = battery::charging() == charge::State::Charging   ? "charging (from the voltage)"
+                    : battery::charging() == charge::State::Full     ? "charged (from the voltage)"
+                    : battery::source() == battery::Source::Battery  ? "on battery"
                     : battery::source() == battery::Source::External ? "external supply (USB or charger)"
                                                                      : "no divider? reading implausible";
   Serial.printf("Battery %.3f V (latest %.3f V), %s\n", battery::millivolts() / 1000.0,
                 battery::rawMillivolts() / 1000.0, src);
+  battery::Level lv = battery::level();
+  Serial.printf("Gauge %d%%, %s, run %lu min; bright screen sags the pack %u mV\n", lv.percent,
+                lv.known ? (lv.rough ? "time left rough" : "time left learned") : "still learning",
+                (unsigned long)(lv.runSeconds / 60), battery::brightSagMv());
+  if (lv.known) Serial.printf("  %.1f h left\n", lv.hoursLeft);
   Serial.printf("Uptime %lu s, free heap %lu bytes\n", (unsigned long)(now / 1000),
                 (unsigned long)ESP.getFreeHeap());
+}
+
+static void cmdGpsFeature(const char* name, const char* value) {
+  uint8_t bit = !strcmp(name, "sea")        ? gpscfg::kSea
+                : !strcmp(name, "southpan") ? gpscfg::kSouthPan
+                : !strcmp(name, "save")     ? gpscfg::kPowerSave
+                                            : 0;
+  bool on = !strcmp(value, "on");
+  if (!bit || (!on && strcmp(value, "off"))) {
+    Serial.println("Usage: gps sea|southpan|save on|off");
+    return;
+  }
+  uint8_t f = gpsrx::features();
+  f = on ? f | bit : f & ~bit;
+  // SouthPAN and power save can't both be on: the one just asked for wins.
+  if (on && bit == gpscfg::kSouthPan) f &= ~gpscfg::kPowerSave;
+  if (on && bit == gpscfg::kPowerSave) f &= ~gpscfg::kSouthPan;
+  gpsrx::setFeatures(f);
+  Serial.printf("Sea %s, SouthPAN %s, power save %s. The chip's answer follows in a few seconds.\n",
+                (f & gpscfg::kSea) ? "on" : "off", (f & gpscfg::kSouthPan) ? "on" : "off",
+                (f & gpscfg::kPowerSave) ? "on" : "off");
+}
+
+static void cmdLed(const char* what, const char* level) {
+  using statusled::Colour;
+  static const struct { const char* name; Colour colour; } kColours[] = {
+      {"off", Colour::Off},     {"red", Colour::Red},   {"yellow", Colour::Yellow},
+      {"green", Colour::Green}, {"blue", Colour::Blue}, {"white", Colour::White}};
+  if (what && !strcmp(what, "auto")) {
+    statusled::resume();
+    Serial.println("LED back to pulsing the status");
+    return;
+  }
+  for (const auto& k : kColours) {
+    if (!what || strcmp(what, k.name)) continue;
+    int v = level ? constrain(atoi(level), 0, 255) : LED_LEVEL;
+    statusled::hold(k.colour, (uint8_t)v);
+    Serial.printf("LED held %s at %d ('led auto' to go back to pulsing)\n", k.name, v);
+    return;
+  }
+  Serial.println("Usage: led red|yellow|green|blue|white|off [level 0-255], or led auto");
 }
 
 static void cmdLs(const char* dir) {
@@ -265,6 +370,12 @@ static void runLine(char* line) {
     return;
   }
 
+  // "home" takes up to three arguments.
+  if (!strncmp(line, "home", 4) && (line[4] == 0 || line[4] == ' ')) {
+    cmdHome(line + 4);
+    return;
+  }
+
   // "anglers" takes up to four arguments, more than the tokens below hold.
   if (!strncmp(line, "anglers", 7) && (line[7] == 0 || line[7] == ' ')) {
     char* args = line + 7;
@@ -285,6 +396,22 @@ static void runLine(char* line) {
   else if (!strcmp(cmd, "ls")) cmdLs(tokens[1]);
   else if (!strcmp(cmd, "df")) cmdDf();
   else if (!strcmp(cmd, "screenshot")) lvglScreenshot(Serial);
+  else if (!strcmp(cmd, "page")) ui::nextPage(millis());
+  else if (!strcmp(cmd, "demo")) {
+    if (n >= 2 && (!strcmp(tokens[1], "on") || !strcmp(tokens[1], "off"))) {
+      demo::set(!strcmp(tokens[1], "on"));
+      ui::demoChanged();
+    }
+    Serial.printf("Demo mode %s\n", demo::on() ? "on" : "off");
+  }
+  else if (!strcmp(cmd, "sign") && n >= 3 && atoi(tokens[2]) >= 1 && atoi(tokens[2]) <= anglers::count()) {
+    int a = atoi(tokens[2]) - 1;
+    if (!strcmp(tokens[1], "catch")) ui::showCatch(a, true, millis());
+    else if (!strcmp(tokens[1], "notsaved")) ui::showCatch(a, false, millis());
+    else if (!strcmp(tokens[1], "undo")) ui::showUndo(a, tracklog::UndoResult::Undone, millis());
+    else Serial.println("Usage: sign catch|undo|notsaved <n>");
+  } else if (!strcmp(cmd, "sign"))
+    Serial.println("Usage: sign catch|undo|notsaved <n>");
   else if (!strcmp(cmd, "erase-logs")) {
     if (!needCard()) return;
     Serial.println("Delete ALL logged data (/data and /legacy)? This can't be undone. Type 'yes' to confirm:");
@@ -296,8 +423,15 @@ static void runLine(char* line) {
   } else if (!strcmp(cmd, "gps") && n >= 2 && !strcmp(tokens[1], "off")) {
     gpsrx::powerOff();
     Serial.println("GPS power off (logging pauses until 'gps on' or a restart)");
-  } else if (!strcmp(cmd, "gps"))
-    Serial.printf("GPS power is %s. Usage: gps on|off\n", gpsrx::powered() ? "on" : "off");
+  } else if (!strcmp(cmd, "gps") && n >= 3) cmdGpsFeature(tokens[1], tokens[2]);
+  else if (!strcmp(cmd, "gps")) {
+    char what[96];
+    gpsrx::describeFeatures(what, sizeof(what));
+    Serial.printf("GPS power is %s. %s, software %s, fix quality %u\n", gpsrx::powered() ? "on" : "off", what,
+                  gpsrx::config().software()[0] ? gpsrx::config().software() : "unknown", gpsrx::fixQuality());
+    Serial.println("Usage: gps on|off, or gps sea|southpan|save on|off");
+  }
+  else if (!strcmp(cmd, "led")) cmdLed(n >= 2 ? tokens[1] : nullptr, n >= 3 ? tokens[2] : nullptr);
   else if (!strcmp(cmd, "cat") && n >= 2) cmdCat(tokens[1]);
   else if (!strcmp(cmd, "tail") && n >= 2) cmdTail(tokens[1], n >= 3 ? atoi(tokens[2]) : 10);
   else if (!strcmp(cmd, "rm") && n >= 2) cmdRm(tokens[1]);

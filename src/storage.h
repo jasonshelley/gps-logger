@@ -33,6 +33,19 @@ int listEntries(const char* dir, const std::function<void(const char*, size_t, b
 // Adds to 'deleted' and 'failed' (files only). A missing folder is fine.
 void removeTree(const char* dir, int& deleted, int& failed);
 
+// Start fresh (the app's Settings): moves /data and /legacy into a new folder
+// /archive/<UTC date-time> (or /archive/boot<n> before the clock is set), so
+// nothing logged so far syncs or shows again but it's still on the card for a
+// PC. With 'from' (UTC, 0 for everything), the streams' rows logged from then on
+// go back into /data: whole days are moved back, and that day's later rows are
+// copied. The folder's path goes in 'out'. False if the card couldn't be
+// written; nothing is lost then, but it may all be in the archive.
+bool archiveLogs(uint32_t boot, time_t from, char* out, size_t cap);
+
+// Called every so often during the slow jobs here (long folders, archiveLogs), so
+// GPS fixes and button presses aren't missed meanwhile. It mustn't touch the card.
+void setMeanwhile(void (*fn)());
+
 // Builds an absolute path: "x" -> "/x", "/x" -> "/x".
 void absPath(const char* in, char* out, size_t len);
 

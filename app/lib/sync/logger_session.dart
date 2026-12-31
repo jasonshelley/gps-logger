@@ -120,6 +120,7 @@ class LoggerSession {
   int version = 0;
   List<StreamEvent>? _streams;
   List<PersonEvent>? _persons;
+  List<ArchiveEvent>? _archives;
   PieceReceiver? _receiver;
   bool _expectSegment = false;
 
@@ -161,6 +162,10 @@ class LoggerSession {
     }
     if (evt is StreamEvent && _streams != null) {
       _streams!.add(evt);
+      return;
+    }
+    if (evt is ArchiveEvent && _archives != null) {
+      _archives!.add(evt);
       return;
     }
     if (evt is PersonEvent && _persons != null) {
@@ -270,6 +275,9 @@ class LoggerSession {
     }
   }
 
+  /// Files the logger couldn't read off its card in the sync that just finished.
+  int unreadFiles = 0;
+
   /// Asks for the next piece. Returns null when this phone has everything.
   Future<ReceivedPiece?> syncPiece({void Function(int received, int total)? onProgress}) async {
     Timer? watchdog;
@@ -289,6 +297,7 @@ class LoggerSession {
       final f = await first;
       if (f is ErrorEvent) _throwError(f);
       if (f is SyncDoneEvent) {
+        unreadFiles = f.unread;
         _dropWaiters();
         return null;
       }
@@ -377,6 +386,63 @@ class LoggerSession {
     } finally {
       _persons = null;
     }
+  }
+
+  /// The logger's home geofence.
+  Future<HomeEvent> home() async => await _request(
+      encodeGetHome(), (e) => e is HomeEvent, const Duration(seconds: 10), 'the logger\'s home') as HomeEvent;
+
+  /// Sets the logger's home geofence, or clears it with [radiusM] 0.
+  Future<HomeEvent> setHome(double lat, double lon, int radiusM) async => await _request(
+      encodeSetHome(lat, lon, radiusM), (e) => e is HomeEvent, const Duration(seconds: 10),
+      'the logger to save the home') as HomeEvent;
+
+  /// Turns the logger's demo mode on or off.
+  Future<DemoEvent> setDemo(bool on) async => await _request(
+      encodeSetDemo(on), (e) => e is DemoEvent, const Duration(seconds: 10),
+      'the logger to switch demo mode') as DemoEvent;
+
+  /// The GPS module's features, and what the chip said about them.
+  Future<GpsEvent> gps() async => await _request(
+      encodeGetGps(), (e) => e is GpsEvent, const Duration(seconds: 10), 'the GPS settings') as GpsEvent;
+
+  /// Sets the GPS module's features. The logger answers before the chip does:
+  /// ask [gps] again until it's no longer checking.
+  Future<GpsEvent> setGps(GpsFeatures f) async => await _request(
+      encodeSetGps(f), (e) => e is GpsEvent, const Duration(seconds: 10),
+      'the logger to take the GPS settings') as GpsEvent;
+
+  /// The logger's screen levels, after setting them to [to] if it's given.
+  Future<ScreenLevels> screen([ScreenLevels? to]) async => (await _request(
+          to == null ? encodeGetScreen() : encodeSetScreen(to),
+          (e) => e is ScreenEvent,
+          const Duration(seconds: 10),
+          'the screen levels') as ScreenEvent)
+      .levels;
+
+  /// Archives what was logged before [from] (null for everything) on the
+  /// logger's card, and starts its trip from zero if it began before then.
+  Future<FreshEvent> startFresh([DateTime? from]) async => await _request(
+      encodeStartFresh(from), (e) => e is FreshEvent, const Duration(seconds: 90),
+      'the logger to start fresh') as FreshEvent;
+
+  /// What Start fresh has put away on the logger's card.
+  Future<List<ArchiveEvent>> archives() async {
+    final got = _archives = [];
+    try {
+      await _request(
+          encodeArchives(), (e) => e is ArchivesEndEvent, const Duration(seconds: 30), 'the logger\'s archives');
+      return got;
+    } finally {
+      _archives = null;
+    }
+  }
+
+  /// From here until the next [hello], [status], [syncPiece] and [ack] are
+  /// about the archive [name], for [streams] from [fromDay] to [toDay] (YYYYMMDD, UTC).
+  Future<void> openArchive(String name, int fromDay, int toDay, Set<LogStream> streams) async {
+    await _request(encodeOpenArchive(name, fromDay, toDay, streams), (e) => e is ArchiveOpenEvent,
+        const Duration(seconds: 15), 'the logger to open the archive');
   }
 
   // ---- Firmware updates (docs/ble-protocol.md, "Firmware updates") ----

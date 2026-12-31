@@ -1,13 +1,13 @@
 name: Build and release
 
-# Builds the logger firmware and the Catch Log app on every pull request and
+# Builds the logger firmware and The Big League app on every pull request and
 # every push to main, with the firmware bundled inside the app.
 #
 #   pull request  -> tests, builds, then a beta (pre-)release for that PR
 #   push to main  -> tests, builds, then a stable release
 #   PR closed     -> that PR's beta releases are deleted
 #
-# The phone installs releases with Obtainium (docs/releases.md). Nothing is
+# The app finds and installs these releases itself (docs/releases.md). Nothing is
 # released if a test fails, or if the signing key isn't in the repo secrets
 # (a build signed with any other key won't install over the phone's app).
 
@@ -35,12 +35,26 @@ jobs:
   firmware:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
+    outputs:
+      reused: ${{ steps.reuse.outputs.reused }}
     steps:
       - uses: actions/checkout@v4
         with:
           # The PR's own commit, not GitHub's merge commit, so the version
           # on the logger's details page matches the branch.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # History and tags, to see whether the firmware has changed.
+          fetch-depth: 0
+      # The app and the logger have their own versions: firmware that hasn't
+      # changed is taken from the last release, so the logger needs no update.
+      - name: Has the firmware changed?
+        id: reuse
+        run: |
+          if tools/reuse_firmware.sh "${{ github.repository }}" out; then
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "reused=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -52,12 +66,15 @@ jobs:
       - name: Native tests (movement rule)
         run: pio test -e native
       - name: Build firmware
-        # FW_BUILD goes into the firmware: updates over Bluetooth only install
-        # a higher build. It's the same number as the app's version code.
+        if: steps.reuse.outputs.reused != 'true'
+        # FW_BUILD is the logger's version: updates over Bluetooth only install
+        # a higher one. New firmware takes the number of the run that built it,
+        # and keeps it in every later app that carries it.
         run: |
           export FW_BUILD=$(( BUILD_NUMBER_OFFSET + ${{ github.run_number }} ))
           pio run -e waveshare_c6_lcd147
       - name: Sign the image
+        if: steps.reuse.outputs.reused != 'true'
         env:
           SIGNING_KEY: ${{ secrets.CATCHLOG_FW_SIGNING_KEY }}
         run: |
@@ -85,6 +102,7 @@ jobs:
               || { echo "::error::CATCHLOG_FW_SIGNING_KEY doesn't match keys/firmware-signing.pub.pem"; exit 1; }
           fi
       - name: Describe the image
+        if: steps.reuse.outputs.reused != 'true'
         run: |
           bin=.pio/build/waveshare_c6_lcd147/firmware.bin
           version=$(sed -n 's/.*FW_VERSION "\(.*\)".*/\1/p' include/fw_version.h)
@@ -152,8 +170,8 @@ jobs:
           fi
           echo "number=$number" >> "$GITHUB_OUTPUT"
           echo "name=$name" >> "$GITHUB_OUTPUT"
-          # Obtainium compares the release tag with the installed app's
-          # version name, so they are the same string.
+          # The release tag is the app's version name, and ends in -b<code>
+          # so the app's updater can tell which release is newest.
           echo "tag=$name" >> "$GITHUB_OUTPUT"
           echo "App version $name (code $number)"
       - name: Signing key
@@ -174,12 +192,17 @@ jobs:
           CATCHLOG_STORE_PASSWORD: ${{ secrets.CATCHLOG_STORE_PASSWORD }}
           CATCHLOG_KEY_ALIAS: ${{ secrets.CATCHLOG_KEY_ALIAS }}
           CATCHLOG_KEY_PASSWORD: ${{ secrets.CATCHLOG_KEY_PASSWORD }}
+          # For the sharp satellite view (docs/app.md). Without it the view is coarser.
+          MAPTILER_KEY: ${{ secrets.MAPTILER_KEY }}
         run: |
           # Empty secrets fall back to the Android debug-key defaults.
           [ -n "$CATCHLOG_STORE_PASSWORD" ] || unset CATCHLOG_STORE_PASSWORD
           [ -n "$CATCHLOG_KEY_ALIAS" ] || unset CATCHLOG_KEY_ALIAS
           [ -n "$CATCHLOG_KEY_PASSWORD" ] || unset CATCHLOG_KEY_PASSWORD
-          flutter build apk --release \
+          # arm64 only: nearly every Android phone is 64-bit ARM, and it makes
+          # the APK about 52 MB instead of 88 MB to download on the boat.
+          flutter build apk --release --target-platform android-arm64 \
+            --dart-define=MAPTILER_KEY="$MAPTILER_KEY" \
             --build-name="${{ steps.version.outputs.name }}" \
             --build-number="${{ steps.version.outputs.number }}"
           mkdir -p ../out
@@ -204,7 +227,7 @@ jobs:
           path: out/
 
   release:
-    needs: app
+    needs: [firmware, app]
     if: >-
       needs.app.outputs.signed == 'true' &&
       (github.event_name == 'push' ||
@@ -219,10 +242,12 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          REUSED: ${{ needs.firmware.outputs.reused }}
           TAG: ${{ needs.app.outputs.tag }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          fw=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' out/firmware.json)
+          fw=$(sed -n 's/.*"build": \([0-9]*\).*/\1/p' out/firmware.json)
+          if [ "$REUSED" = true ]; then news="unchanged"; else news="new in this release"; fi
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             flags="--prerelease"
             title="Beta $TAG"
@@ -234,10 +259,17 @@ jobs:
           fi
           notes="$notes
 
-          Logger firmware bundled in the app: $fw. Commit $SHA."
+          Logger version $fw ($news). Commit $SHA."
           gh release create "$TAG" out/* \
             --repo "${{ github.repository }}" --target "$SHA" \
             --title "$title" --notes "$notes" $flags
+          # New firmware also gets a release of its own, which stays when the
+          # pull request's betas are deleted, so later builds can find it.
+          if [ "$REUSED" != true ] && [ -f out/firmware.sig ]; then
+            gh release create "firmware-$fw" out/firmware.bin out/firmware.sig out/firmware.json \
+              --repo "${{ github.repository }}" --target "$SHA" --prerelease --latest=false \
+              --title "Logger firmware $fw" --notes "Built with $TAG. Apps carry this one until the firmware changes."
+          fi
 
   tidy:
     # A closed PR's betas are no use any more: delete them and their tags.

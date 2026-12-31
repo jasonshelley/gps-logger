@@ -1,26 +1,43 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
 
+import 'package:catch_log/ble/ble_link.dart';
+import 'package:catch_log/ble/logger_link.dart';
+import 'package:catch_log/ble/protocol.dart';
 import 'package:catch_log/core/crc32.dart';
 import 'package:catch_log/data/database.dart';
 import 'package:catch_log/data/repository.dart';
+import 'package:catch_log/firmware/firmware_controller.dart';
 import 'package:catch_log/main.dart';
+import 'package:catch_log/update/app_update.dart';
 import 'package:catch_log/sync/sync_controller.dart';
+import 'package:catch_log/ui/batteries_screen.dart';
+import 'package:catch_log/ui/dev_screen.dart';
 import 'package:catch_log/ui/catch_card.dart';
 import 'package:catch_log/ui/anglers_screen.dart';
 import 'package:catch_log/ui/home_screen.dart';
 import 'package:catch_log/ui/meter_cards.dart';
+import 'package:catch_log/ui/settings_screen.dart';
+import 'package:catch_log/ui/old_trips_screen.dart';
 import 'package:catch_log/ui/sync_screen.dart';
 import 'package:catch_log/ui/theme.dart';
 import 'package:catch_log/ui/trip_screen.dart';
+import 'package:catch_log/ui/tv_review_screen.dart';
 import 'package:catch_log/ui/widgets.dart';
 import 'package:catch_log/core/astro.dart';
 import 'package:catch_log/core/meter.dart';
+import 'package:catch_log/core/my_maps.dart';
 import 'package:catch_log/core/conditions.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'support/my_map.dart';
 
 /// Renders each screen at the Galaxy S21's size (1080 x 2400 px at 480 dpi,
 /// so 360 x 800 dp) with font scales from normal up to the largest Android
@@ -31,10 +48,73 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 const s21 = Size(360, 800);
 const fontScales = [1.0, 1.1, 1.3, 1.5, 2.0];
 
-class _IdleSync extends SyncController {
-  _IdleSync(super.repo);
+/// A link with a logger next to the phone.
+class _NearLink extends LoggerLink {
+  _NearLink() : super(const BleRadio());
   @override
-  Future<void> start() async {}
+  LinkState get state => LinkState.connected;
+  @override
+  bool get inReach => true;
+}
+
+/// Takes the screen down and closes the database once nothing is still reading
+/// it. A read the screen had started can be waiting its turn, and on a slow
+/// machine closing under it fails the test after it has passed. The database
+/// serves reads in order, so once ours is back, the ones before it are done.
+Future<void> _close(WidgetTester tester, Repository repo) async {
+  await tester.pumpWidget(const SizedBox());
+  for (var i = 0; i < 3; i++) {
+    await tester.runAsync(repo.screenLevelsPending);
+    await tester.pump();
+  }
+  await tester.runAsync(() => repo.db.close());
+}
+
+/// With SHOTS set to a folder, saves what's on screen there, to look at.
+Future<void> _shot(WidgetTester tester, String name) async {
+  final dir = Platform.environment['SHOTS'];
+  if (dir == null) return;
+  await tester.runAsync(() async {
+    final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+    final image = await layer.toImage(Offset.zero & tester.view.physicalSize);
+    final png = await image.toByteData(format: ImageByteFormat.png);
+    File('$dir/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
+  });
+}
+
+class _NoInstaller implements InstallerPlatform {
+  @override
+  Future<InstalledApp> info() async => const InstalledApp(versionCode: 264, versionName: '0.1.0-b264', canInstall: true);
+  @override
+  Future<void> install(String apkPath) async {}
+  @override
+  Future<void> openInstallSettings() async {}
+  @override
+  Future<void> openUrl(String url) async {}
+  @override
+  Stream<(String, String?)> get statuses => const Stream.empty();
+}
+
+class _FakeUpdater extends AppUpdater {
+  _FakeUpdater(Repository repo, http.Client client)
+      : super(repo: repo, client: client, platform: _NoInstaller(), downloadDir: Directory.systemTemp);
+  @override
+  Future<void> checkIfDue() async {}
+  void show(UpdatePhase p) {
+    phase = p;
+    received = 40;
+    error = 'Couldn\'t reach GitHub. Check the phone has signal or Wi-Fi.';
+    notifyListeners();
+  }
+}
+
+class _IdleSync extends SyncController {
+  _IdleSync(super.repo, {super.link});
+  @override
+  Future<void> start({bool? bringBack, bool auto = false}) async {}
+  bool running = false;
+  @override
+  bool get busy => running;
   void show(SyncPhase p) {
     phase = p;
     notifyListeners();
@@ -121,7 +201,7 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(find.text('Catch Log'), findsWidgets);
+      expect(find.text('The Big League'), findsWidgets);
       expect(_overflows(tester), isEmpty);
       // Scroll through the whole list; the trip cards may start off screen.
       var sawTrips = tester.any(find.byType(TripCard));
@@ -133,7 +213,7 @@ void main() {
         sawTrips |= tester.any(find.byType(TripCard));
       }
       expect(sawTrips, isTrue);
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('empty home fits at font ×$scale', (tester) async {
@@ -148,7 +228,118 @@ void main() {
       }
       expect(find.text('No trips yet'), findsOneWidget);
       expect(_overflows(tester), isEmpty);
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
+    });
+
+    sweep('home says what the logger is doing at font ×$scale', (tester) async {
+      _useS21(tester);
+      final tmp = Directory.systemTemp.createTempSync('catchlog');
+      final repo = await tester.runAsync(() => _repoWithFixtures(tmp));
+      final sync = _IdleSync(repo!, link: _NearLink());
+      final services = AppServices(repo: repo, httpClient: MockClient((_) async => http.Response('', 500)), sync: sync);
+      await tester.pumpWidget(_app(services, const HomeScreen(), scale));
+      Future<void> show(SyncPhase p) async {
+        sync.show(p);
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+        expect(_overflows(tester), isEmpty, reason: p.name);
+      }
+
+      sync
+        ..running = true
+        ..totalBytes = 400000
+        ..receivedBytes = 152000;
+      await show(SyncPhase.transferring);
+      expect(find.text('Syncing, 38%'), findsOneWidget);
+      sync
+        ..running = false
+        ..summary = (SyncSummary()
+          ..pieces = 3
+          ..newCatches = 4
+          ..tripIds.addAll([1, 2]));
+      await show(SyncPhase.done);
+      expect(find.text('Synced: 2 trips, 4 new catches'), findsOneWidget);
+      // Older firmware: nobody should think it's recording while the phone holds it.
+      sync.link.records = false;
+      await show(SyncPhase.done);
+      expect(find.textContaining('isn\'t recording'), findsOneWidget);
+      sync.link.records = true;
+      await show(SyncPhase.done);
+      expect(find.text('The logger is still recording.'), findsOneWidget);
+      expect(find.textContaining('BOOT'), findsNothing);
+      await show(SyncPhase.failed);
+      expect(find.text('The sync didn\'t finish'), findsOneWidget);
+      await _close(tester, repo);
+    });
+
+    sweep('home offers the app and logger updates at font ×$scale', (tester) async {
+      _useS21(tester);
+      final tmp = Directory.systemTemp.createTempSync('catchlog');
+      final repo = await tester.runAsync(() => _repoWithFixtures(tmp));
+      final sync = _IdleSync(repo!, link: _NearLink())
+        ..running = false
+        ..bundledBuild = 264
+        ..loggerFirmware = const FwInfoEvent(
+            build: 260, maxSize: 3 << 20, slot: 0, result: UpdateResult.updated, keyReady: true, version: 'abc1234');
+      final http.Client client = MockClient((_) async => http.Response('', 500));
+      final updater = _FakeUpdater(repo, client)
+        ..update = const AppRelease(
+            tag: '0.1.0-b270', build: 270, beta: false, notes: '', apkUrl: 'https://x/a.apk', apkSize: 100, sha256: null);
+      final services = AppServices(repo: repo, httpClient: client, sync: sync, updater: updater);
+      await tester.pumpWidget(_app(services, const HomeScreen(), scale));
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+      }
+
+      final list = find.byType(Scrollable).first;
+      Future<void> see(String text) async {
+        await tester.scrollUntilVisible(find.text(text), 60, scrollable: list);
+        expect(_overflows(tester), isEmpty, reason: text);
+      }
+
+      await settle();
+      await see('App update available');
+      await see('Logger update available');
+      await _shot(tester, 'update-notices-$scale');
+      expect(find.text('Update now'), findsWidgets);
+      for (final (phase, text) in [
+        (UpdatePhase.downloading, 'Updating the app, 40%'),
+        (UpdatePhase.needsPermission, 'Your phone needs your OK, just once'),
+        (UpdatePhase.installing, 'Updating the app'),
+        (UpdatePhase.failed, 'The app didn\'t update'),
+      ]) {
+        await tester.drag(list, const Offset(0, 2000));
+        updater.show(phase);
+        await tester.pump(const Duration(milliseconds: 200));
+        await see(text);
+      }
+      final f = services.firmware;
+      for (final (outcome, text) in [
+        (UpdateOutcome.restarting, 'Updating the logger'),
+        (UpdateOutcome.updated, 'The logger is up to date'),
+        (UpdateOutcome.failed, 'The logger didn\'t update'),
+      ]) {
+        f.dismiss();
+        f
+          ..outcome = outcome
+          ..problem = 'Couldn\'t find it. Check it\'s switched on and near the phone.';
+        sync.show(SyncPhase.idle);
+        await tester.pump(const Duration(milliseconds: 200));
+        await see(text);
+      }
+      // Up to date: nothing to say, even with a newer app on the way.
+      f.dismiss();
+      sync.bundledBuild = 260;
+      sync.show(SyncPhase.idle);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Logger update available'), findsNothing);
+      await settle(); // the trip cards scrolled past read their routes
+      await _close(tester, repo);
     });
 
     sweep('every sync screen state fits at font ×$scale', (tester) async {
@@ -176,6 +367,7 @@ void main() {
           ..undatedCatches = 2
           ..undoneCatches = 1
           ..badRows = 3
+          ..unreadFiles = 2
           ..trackDays.addAll([20261108, 20261110])
           ..tripIds.addAll([1, 2]);
         sync.show(p);
@@ -183,8 +375,21 @@ void main() {
         await tester.pump(const Duration(milliseconds: 600));
         expect(_overflows(tester), isEmpty, reason: 'phase ${p.name}');
       }
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(() => repo.db.close());
+      // Bringing back what Start fresh put away.
+      sync.bringBack = true;
+      sync.archives = const [
+        ArchiveEvent(name: '20261227-043112', firstDay: 20261124, lastDay: 20261227, bytes: 18400000),
+        ArchiveEvent(name: 'boot42', firstDay: 20261130, lastDay: 20261130, bytes: 47000),
+      ];
+      for (final p in [SyncPhase.choosing, SyncPhase.transferring, SyncPhase.done]) {
+        sync.summary = SyncSummary()..pieces = 1;
+        sync.show(p);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(_overflows(tester), isEmpty, reason: 'bringing back, ${p.name}');
+      }
+      expect(find.text('Nothing new from that day'), findsOneWidget);
+      await _close(tester, repo);
     });
 
     sweep('trip meter and totals cards fit at font ×$scale', (tester) async {
@@ -250,7 +455,7 @@ void main() {
       }
       expect(find.text('Since the first trip'), findsNothing);
       expect(_overflows(tester), isEmpty, reason: 'after the reset');
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
     sweep('trip stats and catch cards fit at font ×$scale', (tester) async {
@@ -296,6 +501,7 @@ void main() {
                 catchItem: c,
                 number: i + 1,
                 tripStartMs: data.trip.stats.startMs,
+                at: data.trip.stats.at,
                 photos: const [],
                 conditions: i.isEven ? cond : null,
                 conditionsLoading: false,
@@ -313,10 +519,132 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         expect(_overflows(tester), isEmpty);
       }
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
 
-    sweep('erasing all data from home works and its dialogs fit at font ×$scale', (tester) async {
+    sweep('the Batteries screen fits, with and without readings, at font ×$scale', (tester) async {
+      _useS21(tester);
+      final tmp = Directory.systemTemp.createTempSync('catchlog');
+      final repo = (await tester.runAsync(() => _repoWithFixtures(tmp, fixtures: false)))!;
+      final services = AppServices(repo: repo, httpClient: MockClient((_) async => http.Response('', 500)));
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+      }
+
+      await tester.pumpWidget(_app(services, BatteriesScreen(key: UniqueKey()), scale));
+      await settle();
+      expect(find.textContaining('No battery readings yet'), findsOneWidget);
+      expect(_overflows(tester), isEmpty);
+
+      // An old set run down, then a new one over three days. The first boot's
+      // early rows have no time and are dated from its clock event.
+      await tester.runAsync(() async {
+        final b = repo.db.batch();
+        void boot(int n, DateTime at, int minutes, int from, int to) {
+          for (var i = 0; i <= minutes; i++) {
+            b.insert('power', {
+              'boot': n,
+              'uptime_ms': i * 60000,
+              't': i < 2 ? null : at.add(Duration(minutes: i)).millisecondsSinceEpoch,
+              'mv': from + (to - from) * i ~/ minutes,
+              'source': 'battery',
+              'mode': 'logging',
+              'backlight': i % 20 == 0 ? 90 : 15,
+            });
+          }
+          b.insert('events', {
+            'key': 'clock $n', 't': at.millisecondsSinceEpoch + 60000, 'boot': n, 'uptime_ms': 60000, //
+            'type': 'clock', 'detail': '',
+          });
+        }
+
+        boot(1, DateTime.utc(2026, 12, 1, 1), 900, 4180, 3500);
+        boot(2, DateTime.utc(2026, 12, 11, 11), 300, 4190, 4100);
+        boot(3, DateTime.utc(2026, 12, 14, 1), 360, 4110, 4030);
+        boot(4, DateTime.utc(2026, 12, 19, 22), 420, 4040, 3960);
+        for (final n in [2, 3]) {
+          b.insert('events', {'key': 'fw $n', 'boot': n, 'uptime_ms': 300 * 60000, 'type': 'fw_update', 'detail': ''});
+        }
+        await b.commit(noResult: true);
+      });
+      final sets = (await tester.runAsync(repo.batteries))!;
+      expect(sets, hasLength(2));
+      expect(sets.last.first!.millisecondsSinceEpoch, DateTime.utc(2026, 12, 11, 11).millisecondsSinceEpoch);
+      expect(sets.last.on, const Duration(hours: 18));
+
+      await tester.pumpWidget(_app(services, BatteriesScreen(key: UniqueKey()), scale));
+      await settle();
+      expect(find.text('18 h'), findsOneWidget);
+      expect(find.textContaining('2 firmware updates, marked'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'top');
+      final chart = find.byType(ChargeChart).first;
+      await tester.ensureVisible(chart);
+      await tester.pump();
+      await tester.tap(chart);
+      await tester.pump();
+      expect(find.textContaining(' h on: '), findsOneWidget);
+      await tester.scrollUntilVisible(find.textContaining('Recharging starts'), 200,
+          scrollable: find.byType(Scrollable).first);
+      expect(_overflows(tester), isEmpty, reason: 'bottom');
+      await _close(tester, repo);
+    });
+
+    sweep('the Dev screen fits, and its switches queue a change, at font ×$scale', (tester) async {
+      _useS21(tester);
+      final tmp = Directory.systemTemp.createTempSync('catchlog');
+      final repo = await tester.runAsync(() => _repoWithFixtures(tmp, fixtures: false));
+      await tester.runAsync(() => repo!.gpsFromLogger(const GpsEvent(
+          features: GpsFeatures(sea: true, powerSave: true),
+          sea: GpsSettingState.ok,
+          southPan: GpsSettingState.ok,
+          powerSave: GpsSettingState.refused,
+          quality: 1,
+          sats: 9,
+          chip: '00070000')));
+      final services = AppServices(repo: repo!, httpClient: MockClient((_) async => http.Response('', 500)));
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+      }
+
+      Future<void> show(Finder f) => tester.scrollUntilVisible(f, 150, scrollable: find.byType(Scrollable).first);
+
+      await tester.pumpWidget(_app(services, const DevScreen(), scale));
+      await settle();
+      expect(find.text('Bright: 90%'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'top');
+      await show(find.text('Dim: 10%'));
+      await tester.ensureVisible(find.byType(Slider).last);
+      await tester.pump();
+      await tester.drag(find.byType(Slider).last, const Offset(-400, 0));
+      await settle();
+      expect(find.text('Dim: Off'), findsOneWidget);
+      expect(await tester.runAsync(repo.screenLevelsPending), const ScreenLevels(dim: 0));
+      expect(_overflows(tester), isEmpty, reason: 'a level changed');
+      await show(find.text('On. The GPS chip confirmed it.'));
+      await show(find.text('The GPS chip refused this change.'));
+      await show(find.textContaining('u-blox 7'));
+      expect(_overflows(tester), isEmpty, reason: 'bottom');
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 2000));
+      await settle();
+      await show(find.text('SouthPAN corrections'));
+      await tester.ensureVisible(find.text('SouthPAN corrections'));
+      await tester.pump();
+      await tester.tap(find.text('SouthPAN corrections'));
+      await settle();
+      final pending = await tester.runAsync(repo.gpsFeaturesPending);
+      expect(pending, const GpsFeatures(sea: true, southPan: true)); // power save went off
+      await show(find.text('Sync now'));
+      expect(_overflows(tester), isEmpty, reason: 'after a change');
+      await _close(tester, repo);
+    });
+
+    sweep('settings and start fresh work from home and the dialogs fit at font ×$scale', (tester) async {
       _useS21(tester);
       final tmp = Directory.systemTemp.createTempSync('catchlog');
       final repo = await tester.runAsync(() => _repoWithFixtures(tmp));
@@ -330,40 +658,151 @@ void main() {
 
       await tester.pumpWidget(_app(services, const HomeScreen(), scale));
       await settle();
-      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.tap(find.byTooltip('Settings'));
       await settle();
       expect(find.text('Anglers on the buttons'), findsOneWidget);
-      expect(_overflows(tester), isEmpty, reason: 'menu');
-      await tester.tap(find.text('Erase all data…'));
+      expect(find.text('Batteries'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'settings');
+      // At large font sizes these are below the fold.
+      final list = find.descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first;
+      await tester.scrollUntilVisible(find.text('Demo'), 150, scrollable: list);
+      await tester.scrollUntilVisible(find.text('Start fresh'), 150, scrollable: list);
+      await tester.pump();
+      expect(_overflows(tester), isEmpty, reason: 'settings, scrolled');
+      await tester.tap(find.text('Start fresh'));
       await settle();
-      expect(find.text('Erase all data?'), findsOneWidget);
+      expect(find.text('Start fresh?'), findsOneWidget);
       expect(find.textContaining('3 trips'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'what goes');
       await tester.tap(find.text('Continue'));
       await settle();
-      final erase = find.widgetWithText(FilledButton, 'Erase');
-      expect(tester.widget<FilledButton>(erase).onPressed, isNull); // not until ERASE is typed
-      await tester.enterText(find.byType(TextField), 'eras');
+      final go = find.widgetWithText(FilledButton, 'Start fresh');
+      expect(tester.widget<FilledButton>(go).onPressed, isNull); // not until FRESH is typed
+      await tester.enterText(find.byType(TextField), 'fres');
       await tester.pump();
-      expect(tester.widget<FilledButton>(erase).onPressed, isNull);
-      await tester.enterText(find.byType(TextField), 'erase');
+      expect(tester.widget<FilledButton>(go).onPressed, isNull);
+      await tester.enterText(find.byType(TextField), 'fresh');
       await tester.pump();
-      expect(_overflows(tester), isEmpty, reason: 'type ERASE');
-      await tester.tap(erase);
-      for (var i = 0; i < 40 && !tester.any(find.textContaining('This phone is erased')); i++) {
+      expect(_overflows(tester), isEmpty, reason: 'type FRESH');
+      await tester.tap(go);
+      for (var i = 0; i < 40 && !tester.any(find.text('This phone is clear')); i++) {
         await settle();
       }
-      expect(find.textContaining('This phone is erased'), findsOneWidget);
+      expect(find.text('This phone is clear'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'sync offer');
+      await tester.tap(find.text('Later'));
+      await settle();
       expect(await tester.runAsync(() => repo.trips()), isEmpty);
-      for (var i = 0; i < 40 && !tester.any(find.text('Try it with sample trips')); i++) {
+      expect(await tester.runAsync(() => repo.freshPending()), isTrue);
+      await tester.pageBack();
+      for (var i = 0; i < 40 && !tester.any(find.text('Try it with the demo session')); i++) {
         await settle();
       }
       // Back to the first-run empty state.
       expect(find.text('No trips yet'), findsOneWidget);
-      expect(find.text('Try it with sample trips'), findsOneWidget);
+      expect(find.text('Try it with the demo session'), findsOneWidget);
       expect(_overflows(tester), isEmpty, reason: 'empty home');
+      await _close(tester, repo);
+    });
+
+    sweep('the Old trips screen finds a map, adds it and lists it at font ×$scale', (tester) async {
+      _useS21(tester);
+      final tmp = Directory.systemTemp.createTempSync('catchlog');
+      final repo = await tester.runAsync(() => _repoWithFixtures(tmp));
+      final services = AppServices(
+          repo: repo!, httpClient: MockClient((_) async => http.Response(madeUpMap, 200)));
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+      }
+
+      await tester.pumpWidget(_app(services, OldTripsScreen(pickFiles: () async => [
+            XFile.fromData(utf8.encode(madeUpGpx(DateTime.utc(2023, 2, 25, 6, 40), pins: {'Jase': 2})), name: 'day.gpx'),
+          ]), scale));
+      await settle();
+      final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+      await tester.enterText(find.byType(TextField), 'not a link');
+      await tester.ensureVisible(find.text('Find trip'));
+      await tester.pump();
+      await tester.tap(find.text('Find trip'));
+      await settle();
+      await tester.scrollUntilVisible(find.textContaining("isn't a My Maps link"), 100, scrollable: list);
+      expect(_overflows(tester), isEmpty, reason: 'error');
+
+      await tester.scrollUntilVisible(find.byType(TextField), -100, scrollable: list);
+      await tester.enterText(find.byType(TextField), 'https://www.google.com/maps/d/edit?mid=abc');
+      await tester.ensureVisible(find.text('Find trip'));
+      await tester.pump();
+      await tester.tap(find.text('Find trip'));
+      await settle();
+      await tester.scrollUntilVisible(find.text('Add trip'), 100, scrollable: list);
+      expect(find.text('Made-up Day'), findsOneWidget);
+      expect(find.text('Catches: Jase 2, Matt 1'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'preview');
+
+      await tester.scrollUntilVisible(find.text('Pick GPX files'), -100, scrollable: list);
+      await tester.ensureVisible(find.text('Pick GPX files'));
+      await tester.pump();
+      await tester.tap(find.text('Pick GPX files'));
+      await settle();
+      await tester.scrollUntilVisible(find.text('Change start'), 100, scrollable: list);
+      expect(find.text('Made-up Day'), findsNothing);
+      expect(find.text('Catches: Jase 1'), findsOneWidget);
+      expect(_overflows(tester), isEmpty, reason: 'GPX preview');
+
+      // Added straight to the repository: "Add trip" goes on to the trip
+      // screen, whose map is a platform view.
+      await tester.runAsync(() async => repo.addOldTrip(await fetchMyMap(services.httpClient, 'abc')));
       await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(() => repo.db.close());
+      await tester.pumpWidget(_app(services, const Scaffold(body: Column(children: [OldTripNote(OldSource.gpx), Expanded(child: OldTripsScreen())])), scale));
+      await settle();
+      await tester.scrollUntilVisible(find.byTooltip('Remove Made-up Day'), 100,
+          scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+      await tester.ensureVisible(find.byTooltip('Remove Made-up Day'));
+      await tester.pump();
+      expect(_overflows(tester), isEmpty, reason: 'listed');
+      await tester.tap(find.byTooltip('Remove Made-up Day'));
+      await settle();
+      expect(_overflows(tester), isEmpty, reason: 'remove dialog');
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await settle();
+      for (var i = 0; i < 20 && tester.any(find.text('On this phone')); i++) {
+        await settle();
+      }
+      expect(find.text('On this phone'), findsNothing);
+      await _close(tester, repo);
+    });
+
+    sweep('the TV review setup fits at font ×$scale, with nothing to choose', (tester) async {
+      _useS21(tester);
+      final tmp = Directory.systemTemp.createTempSync('catchlog');
+      final repo = await tester.runAsync(() => _repoWithFixtures(tmp));
+      final trip = (await tester.runAsync(() => repo!.trips()))!.firstWhere((t) => t.stats.pointCount > 1);
+      final services = AppServices(repo: repo!, httpClient: MockClient((_) async => http.Response('', 500)));
+      Future<void> settle() async {
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+      }
+
+      // a photo added by hand, back when that was possible, still counts; one from another time doesn't
+      await tester.runAsync(() async {
+        await repo.reviewPhotoDir.create(recursive: true);
+        for (final ms in [trip.stats.startMs, DateTime(2001).millisecondsSinceEpoch]) {
+          await File('${repo.reviewPhotoDir.path}/$ms-4.jpg').writeAsBytes([1, 2, 3, 4]);
+        }
+      });
+      await tester.pumpWidget(_app(services, TvReviewScreen(tripId: trip.id, findPhotos: false), scale));
+      for (var i = 0; i < 20 && !tester.any(find.text('Start on this phone')); i++) {
+        await settle();
+      }
+      expect(find.textContaining('1 photo'), findsOneWidget);
+      expect(find.textContaining('Choose'), findsNothing);
+      expect(_overflows(tester), isEmpty, reason: 'setup');
+      await _close(tester, repo);
     });
 
     sweep('the anglers screen fits at font ×$scale', (tester) async {
@@ -385,8 +824,7 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(0, -800));
       await tester.pump(const Duration(milliseconds: 300));
       expect(_overflows(tester), isEmpty, reason: 'anglers, scrolled');
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(() => repo.db.close());
+      await _close(tester, repo);
     });
   }
 

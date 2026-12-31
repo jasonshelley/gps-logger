@@ -3,17 +3,18 @@
 //
 // Off means: the GPS cut by its transistor switch, the screen asleep with the backlight
 // off, Bluetooth stopped, and the chip in deep sleep. The power button
-// (PIN_POWER_BUTTON) wakes it; plugging in the battery starts it as usual.
+// or either catch button wakes it (held POWER_ON_HOLD_MS, with a bar on the
+// screen while it's held); plugging in the battery starts it as usual.
 // Waking from deep sleep is a full restart, so "on" is just setup() again.
 
 namespace power {
 
 // Call first thing in setup(), before anything else is started. After a wake
-// by the power button, goes straight back to sleep unless the button is still
-// held POWER_ON_HOLD_MS later.
+// by a button, goes straight back to sleep unless a button is still held
+// POWER_ON_HOLD_MS later. Starts the screen (lcdInit) to show the bar.
 void checkWake();
 
-// True when this start was the power button turning the logger on (not the
+// True when this start was a button turning the logger on (not the
 // battery being plugged in, a reset or a crash).
 bool wokeByButton();
 

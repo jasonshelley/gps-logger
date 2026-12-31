@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Undo signs</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f4f1ea; --ink: #1d1d1f; --muted: #5d5a55; --card: #ffffff; --line: #ddd7cc; --cream: #fbeccb; --brown: #4a2c17; --wood1: #8a5a34; --wood2: #6b4226; --jase: #4CAF50; --red: #c62828; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--muted); margin: 0 0 24px; max-width: 72ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(392px, 1fr)); gap: 20px; }
+  .board { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .board h2 { margin: 0; font-size: 18px; }
+  .board h2 span { display: inline-block; min-width: 28px; height: 28px; line-height: 28px; text-align: center; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; margin-right: 8px; }
+  .think { color: var(--muted); margin: 4px 0 12px; }
+  .pair { display: flex; gap: 14px; }
+  .cap { font-size: 12px; color: var(--muted); text-align: center; margin-top: 8px; }
+  .wrap { width: 172px; height: 320px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 4px #111; margin: 4px; }
+  .screen { width: 172px; height: 320px; position: relative; overflow: hidden; font-family: 'Fredoka', sans-serif; font-weight: 700; color: #fff; background: #000; }
+  .pic { position: absolute; left: 0; right: 0; top: 26px; height: 294px; background: url('../../../assets/backgrounds/evening.jpg') 0 -21px / 172px 322px no-repeat; }
+  .patch { position: absolute; background-image: url('../../../assets/backgrounds/evening.jpg'); background-size: 172px 322px; background-repeat: no-repeat; }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 26px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 12px;
+         background: repeating-linear-gradient(90deg, #6b4226 0 28px, #5a361f 28px 30px); border-bottom: 2px solid #3b2313; color: var(--cream); z-index: 3; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } }
+
+  .abs { position: absolute; }
+  .cx { left: 50%; transform: translateX(-50%); white-space: nowrap; }
+  .digits { left: 0; right: 0; text-align: center; line-height: 1; color: #fff; -webkit-text-stroke: 8px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 rgba(0,0,0,.55); }
+  .tag { padding: 1px 12px; background: var(--cream); color: var(--brown); border: 2px solid var(--brown); border-radius: 8px; font-size: 16px; box-shadow: 0 2px 0 var(--brown); }
+  .tag i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; background: var(--jase); }
+  .wood { background: repeating-linear-gradient(0deg, rgba(0,0,0,.10) 0 1px, transparent 1px 4px), linear-gradient(180deg, var(--wood1), var(--wood2)); }
+  .drift { background: repeating-linear-gradient(0deg, rgba(0,0,0,.10) 0 1px, transparent 1px 4px), linear-gradient(180deg, #8d8478, #6a6259); }
+  .plank { padding: 2px 10px; color: var(--cream); border: 1.5px solid #3b2313; border-radius: 3px; box-shadow: 0 2px 0 #2a180c; -webkit-text-stroke: 3px #3b2313; paint-order: stroke fill; }
+  .coin { width: 15px; height: 15px; border-radius: 50%; background: var(--cream); border: 1.5px solid var(--brown); box-shadow: 0 1px 0 var(--brown); position: absolute; }
+  .coin svg { position: absolute; inset: 1px; width: 10px; height: 10px; color: var(--brown); }
+  .bigcoin { width: 40px; height: 40px; border-radius: 50%; background: var(--cream); border: 3px solid var(--brown); box-shadow: 0 3px 0 var(--brown); position: absolute; }
+  .bigcoin svg { position: absolute; inset: 5px; width: 24px; height: 24px; color: var(--brown); }
+  .faded { opacity: .45; filter: grayscale(1); }
+  .x { position: absolute; inset: -4px; }
+  .x::before, .x::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: var(--red); border-radius: 2px; box-shadow: 0 0 0 1.5px #fff; }
+  .x::before { transform: rotate(45deg); } .x::after { transform: rotate(-45deg); }
+  .sign { position: absolute; left: 10px; right: 10px; top: 34px; height: 122px; border: 2px solid #3b2313; border-radius: 6px; box-shadow: 0 3px 0 #2a180c; }
+  .o { color: var(--cream); -webkit-text-stroke: 4px #3b2313; paint-order: stroke fill; }
+  .o3 { color: var(--cream); -webkit-text-stroke: 3px #3b2313; paint-order: stroke fill; }
+  .notice { position: absolute; left: 14px; right: 14px; top: 38px; height: 114px; background: var(--cream); border: 2px solid var(--brown); border-radius: 4px; box-shadow: 0 3px 0 var(--brown); transform: rotate(-2deg); }
+  .notice .pin { position: absolute; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: #8a5a34; box-shadow: inset -1px -1px 0 rgba(0,0,0,.4); }
+  .ribbon { position: absolute; left: -10px; right: -10px; top: 50px; height: 24px; background: var(--red); border-top: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-12deg); display: flex; align-items: center; justify-content: center; font-size: 16px; color: #fff; -webkit-text-stroke: 3px #6b0000; paint-order: stroke fill; box-shadow: 0 2px 0 rgba(0,0,0,.3); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="streak"><path d="M8 1.5 C10.5 4.5 12.5 6 12.5 9.5 A4.5 4.5 0 0 1 3.5 9.5 C3.5 7.5 5 6.5 5.5 4.5 C6.5 5.5 7 6.5 7.5 7.5 C8 5.5 8 3.5 8 1.5Z" fill="currentColor"/></g>
+    <g id="first"><path d="M6 5 L9 3 V13 M6 13 H12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="golden"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1.5 V3.5 M8 12.5 V14.5 M1.5 8 H3.5 M12.5 8 H14.5 M3.4 3.4 L4.8 4.8 M11.2 11.2 L12.6 12.6 M12.6 3.4 L11.2 4.8 M4.8 11.2 L3.4 12.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+    <g id="lead"><path d="M8 14 V3 M3.5 7.5 L8 3 L12.5 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="hat"><path d="M5 3 H11 V11 H5Z M2 11.5 H14" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g>
+    <g id="double"><path d="M5.5 2.5 V10 A2.2 2.2 0 1 1 1.6 10 M13.5 2.5 V10 A2.2 2.2 0 1 1 9.6 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+    <g id="equal"><path d="M3 5.5 H13 M3 10.5 H13" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></g>
+    <g id="undoarrow"><path d="M5 6 H11 A3.5 3.5 0 0 1 11 13 H6 M7.5 3 L4.5 6 L7.5 9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+  </defs>
+</svg>
+
+<h1>Undo and "not saved": how should the sign say it?</h1>
+<p class="intro">The same sign over Jase's half, for the two things that can go wrong. <b>Undo</b>: he held the button because the catch was a mistake, so his count goes back from 8 to 7 and the Hot Streak it earned is taken back. <b>Not saved</b>: the catch couldn't be written to the memory card, so it didn't count. That one needs to be impossible to miss.</p>
+
+<div class="grid" id="grid"></div>
+<template id="tmpl"><section class="board"><h2><span></span></h2><p class="think"></p>
+  <div class="pair"><div><div class="wrap"><div class="screen"></div></div><div class="cap">Undo</div></div><div><div class="wrap"><div class="screen"></div></div><div class="cap">Not saved</div></div></div>
+</section></template>
+
+<script>
+const ico = (id, s) => `<svg viewBox="0 0 16 16" width="${s}" height="${s}"><use href="#${id}"/></svg>`;
+const base = () => `<div class="pic"></div><div class="patch" style="left:56px;top:47px;width:60px;height:17px;background-position:-56px -25px"></div><div class="patch" style="left:56px;top:203px;width:60px;height:17px;background-position:-56px -181px"></div><div class="bar"><span>6:42 pm</span><span>81%</span></div>`;
+const coinAt = (id, x, y) => `<div class="coin" style="left:${x}px;top:${y}px">${ico(id, 10)}</div>`;
+const page = () => base() + `<div class="abs cx tag" style="top:32px"><i></i>JASE</div><div class="abs digits" style="top:58px;font-size:72px">7</div><div class="abs cx plank wood" style="top:134px;font-size:12px">245 pts</div>
+  ${coinAt('first', 8, 138)}${coinAt('golden', 149, 138)}${coinAt('streak', 26, 138)}${coinAt('lead', 131, 138)}${coinAt('hat', 8, 119)}
+  <div class="abs cx tag" style="top:193px"><i style="background:#FF5722"></i>MATT</div><div class="abs digits" style="top:219px;font-size:72px">5</div><div class="abs cx plank wood" style="top:295px;font-size:12px">50 pts</div>
+  ${coinAt('double', 8, 299)}${coinAt('equal', 149, 299)}`;
+
+const V = [
+  { k: 'A', title: 'Driftwood grey', think: 'Undo uses the same sign in grey, weathered wood, so it reads as "going back". The award taken back shows faded with "-25". Not saved gets a red band across the sign.',
+    undo: page() + `<div class="sign drift"></div><div class="abs cx o" style="top:40px;font-size:24px">UNDONE</div>
+      <div class="abs digits" style="top:68px;font-size:48px;-webkit-text-stroke:6px #000">7</div><div class="bigcoin faded" style="left:118px;top:72px;width:30px;height:30px;border-width:2px">${ico('streak', 18)}</div>
+      <div class="abs o3" style="left:116px;top:104px;font-size:12px">-25</div><div class="abs cx o3" style="top:132px;font-size:12px">HOT STREAK TAKEN BACK</div>`,
+    fail: page() + `<div class="sign wood" style="overflow:hidden"><div style="position:absolute;left:0;right:0;top:46px;height:30px;background:var(--red);border-top:2px solid #fff;border-bottom:2px solid #fff"></div></div>
+      <div class="abs cx o" style="top:40px;font-size:24px">CATCH!</div><div class="abs cx" style="top:83px;font-size:20px;color:#fff;-webkit-text-stroke:4px #6b0000;paint-order:stroke fill">NOT SAVED</div>
+      <div class="abs cx o3" style="top:124px;font-size:12px">CHECK THE SD CARD</div>` },
+  { k: 'B', title: 'Pinned notice', think: 'Undo and problems aren’t celebrations, so they use a cream paper notice pinned over the half instead of the wooden sign. Not saved is the same notice with red edges and red words.',
+    undo: page() + `<div class="notice"><div class="pin" style="left:8px"></div><div class="pin" style="right:8px"></div></div>
+      <div class="abs cx" style="top:46px;font-size:20px;color:var(--brown);transform:translateX(-50%) rotate(-2deg)">UNDONE</div>
+      <div class="abs" style="left:30px;top:74px;width:110px;display:flex;align-items:center;gap:8px;transform:rotate(-2deg)"><span style="font-size:40px;color:#fff;-webkit-text-stroke:6px #000;paint-order:stroke fill;line-height:1">7</span>
+      <span style="font-size:12px;color:var(--brown);line-height:1.2">was 8<br>Hot Streak<br>-25 pts</span></div>`,
+    fail: page() + `<div class="notice" style="border-color:var(--red);box-shadow:0 3px 0 var(--red)"><div class="pin" style="left:8px;background:var(--red)"></div><div class="pin" style="right:8px;background:var(--red)"></div></div>
+      <div class="abs cx" style="top:52px;font-size:24px;color:var(--red);transform:translateX(-50%) rotate(-2deg)">NOT SAVED</div>
+      <div class="abs cx" style="top:88px;font-size:12px;color:var(--brown);text-align:center;line-height:1.3;transform:translateX(-50%) rotate(-2deg)">That catch didn't count.<br>Check the SD card.</div>` },
+  { k: 'C', title: 'Same sign, crossed out', think: 'Exactly the same wooden sign as a catch. Undo shows the count going back with an arrow and the taken-back coin crossed out. Not saved gets a red ribbon across it, like a stamp.',
+    undo: page() + `<div class="sign wood"></div><div class="abs cx o" style="top:40px;font-size:24px">UNDO</div>
+      <div class="abs" style="left:28px;top:70px;display:flex;align-items:center;gap:6px"><span style="font-size:36px;color:#fff;-webkit-text-stroke:6px #000;paint-order:stroke fill;line-height:1;opacity:.55">8</span>
+      <span class="o3" style="font-size:20px">${ico('undoarrow', 20).replace('<svg', '<svg style="color:#fbeccb;vertical-align:-3px"')}</span><span style="font-size:48px;color:#fff;-webkit-text-stroke:6px #000;paint-order:stroke fill;line-height:1">7</span></div>
+      <div class="bigcoin" style="left:118px;top:74px;width:32px;height:32px;border-width:2px">${ico('streak', 20)}<div class="x"></div></div><div class="abs cx o3" style="top:132px;font-size:12px">HOT STREAK -25</div>`,
+    fail: page() + `<div class="sign wood" style="overflow:hidden"><div class="ribbon">NOT SAVED</div></div><div class="abs cx o" style="top:40px;font-size:24px">CATCH!</div>
+      <div class="abs cx o3" style="top:132px;font-size:12px">CHECK THE SD CARD</div>` },
+  { k: 'D', title: 'Quick and plain', think: 'Undo is just the count going back, small and quick, no fuss about awards (they quietly disappear from the column). Not saved is a red sign, the only red thing anywhere in the game.',
+    undo: page() + `<div class="sign wood" style="top:60px;height:70px;left:30px;right:30px"></div>
+      <div class="abs" style="left:46px;top:70px;display:flex;align-items:center;gap:8px"><span style="color:#fbeccb">${ico('undoarrow', 26)}</span><span style="font-size:48px;color:#fff;-webkit-text-stroke:6px #000;paint-order:stroke fill;line-height:1">7</span></div>`,
+    fail: page() + `<div class="sign" style="background:var(--red);border-color:#6b0000;box-shadow:0 3px 0 #4a0000"></div>
+      <div class="abs cx" style="top:56px;font-size:24px;color:#fff;-webkit-text-stroke:4px #6b0000;paint-order:stroke fill">NOT SAVED</div>
+      <div class="abs cx" style="top:92px;font-size:12px;color:#fff;text-align:center;line-height:1.3">That catch didn't count.<br>Check the SD card.</div>` },
+];
+
+const grid = document.getElementById('grid');
+for (const v of V) {
+  const n = document.getElementById('tmpl').content.cloneNode(true);
+  n.querySelector('h2 span').textContent = v.k;
+  n.querySelector('h2').append(v.title);
+  n.querySelector('.think').textContent = v.think;
+  const s = n.querySelectorAll('.screen');
+  s[0].innerHTML = v.undo; s[1].innerHTML = v.fail;
+  grid.append(n);
+}
+</script>
+</body>
+</html>

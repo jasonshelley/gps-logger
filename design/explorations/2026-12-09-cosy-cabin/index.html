@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cosy cabin variations</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f4f1ea; --ink: #1d1d1f; --muted: #5d5a55; --card: #ffffff; --line: #ddd7cc; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr)); gap: 20px; }
+  .board { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .board h2 { margin: 0; font-size: 18px; }
+  .board h2 span { display: inline-block; min-width: 28px; height: 28px; line-height: 28px; padding: 0 6px; text-align: center; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; margin-right: 8px; }
+  .think { color: var(--muted); margin: 4px 0 14px; }
+  .wrap { width: 344px; height: 640px; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 6px #111, 0 6px 18px rgba(0,0,0,.25); margin: 6px; }
+  .screen { width: 172px; height: 320px; transform: scale(2); transform-origin: 0 0; position: relative; overflow: hidden; font-family: 'Fredoka', sans-serif; font-weight: 700; color: #fff; }
+  .pic { position: absolute; inset: 0; background: url('../../../assets/backgrounds/evening.jpg') center / 100% 100% no-repeat; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } .wrap { transform: scale(.8); transform-origin: 0 0; margin-bottom: -120px; } }
+
+  .digits { position: absolute; left: 0; right: 0; text-align: center; font-size: 72px; line-height: 1; color: #fff;
+            -webkit-text-stroke: 8px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 rgba(0,0,0,.55); }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 22px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 12px; }
+  .tag, .award, .pts { position: absolute; white-space: nowrap; }
+  .tag { left: 50%; transform: translateX(-50%); }
+
+  /* A: as before */
+  .a .bar { background: repeating-linear-gradient(90deg, #6b4226 0 28px, #5a361f 28px 30px); border-bottom: 2px solid #3b2313; color: #fbeccb; }
+  .a .tag { padding: 2px 12px; background: #fbeccb; color: #4a2c17; border: 2px solid #4a2c17; border-radius: 8px; font-size: 16px; box-shadow: 0 2px 0 #4a2c17; }
+  .a .tag i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .a .award { left: 10px; right: 10px; bottom: 8px; background: #fbeccb; color: #4a2c17; border: 2px solid #4a2c17; border-radius: 6px; font-size: 12px; padding: 3px 6px; text-align: center; }
+  .a .pts { font-size: 12px; color: #fbeccb; -webkit-text-stroke: 3px #4a2c17; paint-order: stroke fill; }
+
+  /* A1: more wood */
+  .wood { background:
+            repeating-linear-gradient(0deg, rgba(0,0,0,.10) 0 1px, transparent 1px 4px),
+            linear-gradient(180deg, #8a5a34, #6b4226); }
+  .a1 .bar { height: 24px; border-bottom: 3px solid #3b2313; color: #fbeccb; }
+  .a1 .bar::before, .a1 .bar::after { content: ''; position: absolute; top: 9px; width: 4px; height: 4px; border-radius: 50%; background: #2a180c; }
+  .a1 .bar::before { left: 3px; } .a1 .bar::after { right: 3px; }
+  .a1 .tag { padding: 3px 14px; color: #fbeccb; border: 2px solid #3b2313; border-radius: 4px; font-size: 16px; box-shadow: 0 3px 0 #2a180c;
+             -webkit-text-stroke: 3px #3b2313; paint-order: stroke fill; }
+  .a1 .tag::before, .a1 .tag::after { content: ''; position: absolute; top: 50%; margin-top: -2px; width: 4px; height: 4px; border-radius: 50%; background: #2a180c; }
+  .a1 .tag::before { left: 4px; } .a1 .tag::after { right: 4px; }
+  .a1 .tag b { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; border: 1.5px solid #3b2313; vertical-align: 1px; }
+  .a1 .award { left: 8px; right: 8px; bottom: 6px; color: #fbeccb; border: 2px solid #3b2313; border-radius: 4px; font-size: 12px; padding: 4px 6px; text-align: center; box-shadow: 0 3px 0 #2a180c; -webkit-text-stroke: 3px #3b2313; paint-order: stroke fill; }
+  .a1 .pts { font-size: 12px; padding: 1px 6px; color: #4a2c17; background: #fbeccb; border: 2px solid #3b2313; border-radius: 4px; }
+
+  /* A2: lighter touch */
+  .a2 .bar { background: rgba(251,236,203,.94); color: #4a2c17; border-bottom: 1.5px solid #4a2c17; }
+  .a2 .tag { padding: 1px 10px; background: rgba(251,236,203,.94); color: #4a2c17; border: 1.5px solid #4a2c17; border-radius: 999px; font-size: 12px; }
+  .a2 .tag i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
+  .a2 .award { left: 50%; transform: translateX(-50%); bottom: 8px; background: rgba(251,236,203,.94); color: #4a2c17; border: 1.5px solid #4a2c17; border-radius: 999px; font-size: 12px; padding: 1px 10px; }
+  .a2 .pts { font-size: 12px; color: #fbeccb; -webkit-text-stroke: 3px #4a2c17; paint-order: stroke fill; }
+
+  /* A3: angler colours framed in wood */
+  .a3 .bar { border-bottom: 2px solid #3b2313; color: #fbeccb; }
+  .a3 .tag { padding: 2px 14px; color: #fff; border: 3px solid #6b4226; outline: 2px solid #3b2313; border-radius: 8px; font-size: 16px; box-shadow: 0 4px 0 #3b2313;
+             -webkit-text-stroke: 3px rgba(0,0,0,.45); paint-order: stroke fill; }
+  .a3 .award { left: 10px; right: 10px; bottom: 8px; background: #fbeccb; color: #4a2c17; border: 2px solid #4a2c17; border-left: 8px solid #4CAF50; border-radius: 6px; font-size: 12px; padding: 3px 6px; text-align: center; }
+  .a3 .pts { font-size: 12px; padding: 1px 6px; color: #4a2c17; background: #fbeccb; border: 2px solid #4a2c17; border-radius: 999px; }
+</style>
+</head>
+<body>
+<h1>Cosy cabin: which way should it go?</h1>
+<p class="intro">A is the one you picked. A1, A2 and A3 each push it a different way. Pick one, mix them ("A1's top bar with A3's name tags"), or say what still feels off.</p>
+
+<div class="grid">
+
+  <section class="board">
+    <h2><span>A</span>As you picked it</h2>
+    <p class="think">Wood bar on top, cream tags with a dot in the angler's colour.</p>
+    <div class="wrap"><div class="screen a">
+      <div class="pic"></div>
+      <div class="bar"><span>6:42 pm</span><span>81%</span></div>
+      <div class="tag" style="top:40px"><i style="background:#4CAF50"></i>JASE</div>
+      <div class="digits" style="top:84px">7</div>
+      <div class="pts" style="top:160px;right:12px">120 pts</div>
+      <div class="tag" style="top:192px"><i style="background:#FF5722"></i>MATT</div>
+      <div class="digits" style="top:218px">5</div>
+      <div class="award">Jase: HOT STREAK +25</div>
+    </div></div>
+  </section>
+
+  <section class="board">
+    <h2><span>A1</span>More wood</h2>
+    <p class="think">Everything is a little wooden sign with nails, like signposts around a cabin.</p>
+    <div class="wrap"><div class="screen a1">
+      <div class="pic"></div>
+      <div class="bar wood"><span>6:42 pm</span><span>81%</span></div>
+      <div class="tag wood" style="top:40px"><b style="background:#4CAF50"></b>JASE</div>
+      <div class="digits" style="top:84px">7</div>
+      <div class="pts" style="top:160px;right:10px">120 pts</div>
+      <div class="tag wood" style="top:192px"><b style="background:#FF5722"></b>MATT</div>
+      <div class="digits" style="top:218px">5</div>
+      <div class="award wood">Jase: HOT STREAK +25</div>
+    </div></div>
+  </section>
+
+  <section class="board">
+    <h2><span>A2</span>Lighter touch</h2>
+    <p class="think">Small cream labels and no wood, so more of your lake picture shows.</p>
+    <div class="wrap"><div class="screen a2">
+      <div class="pic"></div>
+      <div class="bar"><span>6:42 pm</span><span>81%</span></div>
+      <div class="tag" style="top:42px"><i style="background:#4CAF50"></i>JASE</div>
+      <div class="digits" style="top:80px">7</div>
+      <div class="pts" style="top:160px;right:12px">120 pts</div>
+      <div class="tag" style="top:196px"><i style="background:#FF5722"></i>MATT</div>
+      <div class="digits" style="top:218px">5</div>
+      <div class="award">Jase: HOT STREAK +25</div>
+    </div></div>
+  </section>
+
+  <section class="board">
+    <h2><span>A3</span>Angler colours</h2>
+    <p class="think">Each name tag is filled with that angler's colour, in a wooden frame.</p>
+    <div class="wrap"><div class="screen a3">
+      <div class="pic"></div>
+      <div class="bar wood"><span>6:42 pm</span><span>81%</span></div>
+      <div class="tag" style="top:40px;background:#4CAF50">JASE</div>
+      <div class="digits" style="top:84px">7</div>
+      <div class="pts" style="top:160px;right:10px">120 pts</div>
+      <div class="tag" style="top:192px;background:#FF5722">MATT</div>
+      <div class="digits" style="top:218px">5</div>
+      <div class="award">Jase: HOT STREAK +25</div>
+    </div></div>
+  </section>
+
+</div>
+</body>
+</html>

@@ -1,26 +1,41 @@
-# Catch Log: the Android app
+# The Big League: the Android app
 
-Catch Log is the phone companion for the logger. It syncs the logger's data over Bluetooth LE, works out trips and catches from it, and shows each trip on a map with a replay, the catches per angler, matching gallery photos and the conditions at each catch. It's phase 1 of [premium-proposal.md](premium-proposal.md).
+The Big League is the phone companion for the logger. It syncs the logger's data over Bluetooth LE, works out trips and catches from it, and shows each trip on a map with a replay, the catches per angler, matching gallery photos and the conditions at each catch. It's phase 1 of [premium-proposal.md](premium-proposal.md).
+
+The app was called Catch Log until 2026-12-29. The old name stays where phones and links depend on it: the Android id `au.shelley.catch_log`, the database `catch_log.db`, the signing secrets, and the `catch-log-*.apk` file, which installed apps look for when they update.
 
 - Flutter, Android only for now. Nothing in the code rules out iOS later.
 - Local-first: SQLite on the phone, no account, no cloud.
-- No API keys anywhere. Maps come from OpenFreeMap and weather from Open-Meteo, and both are free and keyless.
+- One API key, for the satellite pictures ("Map and replay"). Weather comes from Open-Meteo, free and keyless.
 
 The code is in [`app/`](../app).
 
 ## Using it
 
-1. Put the logger's switch on **Transfer** (IO3 to GND). Its screen says "Waiting for phone".
-2. Open Catch Log and tap **Sync**. The first time, Android asks for **Nearby devices**. That permission is Bluetooth only: the scan is declared `neverForLocation`.
-3. The app finds the logger and brings across everything this phone doesn't have yet: GPS track, catches and other events, and battery readings ([data-format.md](data-format.md)). It comes in pieces of up to 64 KB. Each piece is checked (CRC-32), saved, and only then acknowledged, so the logger's upload log for this phone never runs ahead of what the phone has. A piece that fails or is interrupted comes again next time. Nothing on the logger is deleted, and the app never mentions files.
-4. Trips appear on the home screen. Tap one for the map, replay, catches and conditions.
-5. The **trip meter** at the top of the home screen counts catches, distance and time on the water since you last tapped **Reset**. It's the phone's own: the logger's screen has a separate trip, from power-on. The **All time** card below it never resets.
+1. Switch the logger on. (With firmware from before protocol version 6, also hold its **BOOT** button for 2 seconds, until its screen says "Transfer". The app says so.)
+2. Open The Big League near it. It looks for the logger quietly whenever it's on screen, connects and syncs by itself, and shows how it's going at the top of the home screen. The first time, tap **Sync**, so Android can ask for **Nearby devices**. That permission is Bluetooth only: the scan is declared `neverForLocation`.
+3. The sync brings across everything this phone doesn't have yet: GPS track, catches and other events, and battery readings ([data-format.md](data-format.md)). It comes in pieces of up to 64 KB. Each piece is checked (CRC-32), saved, and only then acknowledged, so the logger's upload log for this phone never runs ahead of what the phone has. A piece that fails or is interrupted comes again next time. Nothing on the logger is deleted, and the app never mentions files.
+4. The logger goes on recording all through, and the home screen says so. (Older firmware stops until BOOT is held again, and the home screen says that.)
+5. Trips appear on the home screen. Tap one for the map, replay, catches and conditions.
+6. The **trip meter** at the top of the home screen counts catches, distance and time on the water since you last tapped **Reset**. It's the phone's own: the logger's screen has a separate trip, from power-on. The **All time** card below it never resets.
 
-**Anglers on the buttons** (⋮ menu) says who is on each catch button, with a name and one of the logger's six colours. The logger stores the list and writes each catch with the button, the person's permanent id and their name, so a button can change hands over the years without mixing anyone's catches up. Pick someone the logger already knows from the person button beside the name, so they keep their id. A change is saved on the phone and sent at the next sync (protocol `SET_PERSON`); until then the screen says it's waiting. If the logger refuses it (a bad name, two the same), the sync carries on and the change stays queued. Renaming someone renames all their catches. The logger has 2 buttons, so a third or fourth angler shows on its screen but can't log a catch yet.
+**Anglers on the buttons** (Settings) says who is on each catch button, with a name. Whoever is on button 1 is purple and on button 2 light blue, everywhere in the app and on the logger; anyone after them picks one of the logger's six colours. The logger stores the list and writes each catch with the button, the person's permanent id and their name, so a button can change hands over the years without mixing anyone's catches up. Pick someone the logger already knows from the person button beside the name, so they keep their id. A change is saved on the phone and sent at the next sync (protocol `SET_PERSON`); until then the screen says it's waiting. If the logger refuses it (a bad name, two the same), the sync carries on and the change stays queued. Renaming someone renames all their catches. The logger has 2 buttons, so a third or fourth angler shows on its screen but can't log a catch yet.
 
-**Add sample trips** (⋮ menu, or the button on the empty screen) loads two days of made-up Sydney Harbour trips, for trying the app before the logger has had a GPS fix outdoors. They're dated 52 weeks back so they can't clash with real logs. **Remove sample trips** deletes only them, with their cached weather, and leaves real trips, the trip meter and settings alone.
+**Settings** (the gear at the top of the home screen) holds everything else, in three groups. **Logger:** anglers on the buttons, home, logger firmware. **Data:** Demo, Old trips and Start fresh. **App:** updates, about and Dev.
 
-**Erase all data…** (⋮ menu) starts again from scratch, after two confirmations: a list of what goes, then typing ERASE. It deletes every trip (real and sample), catch, event, battery reading, the received data, cached weather and tides, and the trip meter's reset. The phone also gets a new phone id, so the next sync brings the logger's whole history across again. The anglers and other settings are kept, and photos stay in the gallery. Nothing on the logger changes; there's no way to erase the logger from the app.
+**Demo** (Settings, Data) is one switch for the Bemm River sample session, in the app and on the logger together ([game.md](game.md#demo-mode)). On, the app loads the session (dated 52 weeks back so it can't clash with real logs) and the logger's screen plays it at the next sync (protocol `SET_DEMO`); while it's on, catch presses on the logger play on the made-up session and nothing is recorded, so switch it off before fishing for real. Off removes the session from the app and puts the logger back on the real one at the next sync. The app offers to sync straight away. The button on the empty home screen switches it on too.
+
+**Old trips** (Settings, Data) brings in trips from before this logger, from GPX files or from Google My Maps.
+
+**GPX files** are the better source, because every point has its own time and often its speed. Pick all of a trip's files together (the old logger wrote one an hour): the app joins them, skips empty ones, and splits them into trips at breaks of more than 45 minutes. A pin without a time takes the time of the nearest point, which for the old logger's pins is the very point it was dropped on. The old logger's files (named "JPI4 Track" inside) hold local time marked as UTC, with the date a day late until midnight UTC, and the app corrects both. Pins at 0, 0 were dropped before the GPS had a fix: they can't be placed, so they're left out and the preview says how many.
+
+**My Maps:** paste a map's link; the app downloads its KML, shows the date, times and catch pins it found, and adds it as a trip. The map has to be shared by link, because the app never signs in to Google. My Maps doesn't keep the time of each point, only when a track started and how long it took, so the app spreads the points evenly over that and gives each pin the time of the nearest point on its track. Catch times and speeds are therefore estimates, and the trip says so. A layer named after one of the old logger's files (`track20230225074618.309.gpx`) gets the same clock correction as the file would.
+
+Either way, any named pin other than a track's start or end counts as a catch by that name. **Change start** moves the whole trip when its date or time is wrong. Adding a trip that's already here (the same file or map, or one starting at exactly the same spot, such as the GPX files a map was made from) replaces it. Old trips count in **All time**, and in the trip meter until its first **Reset**. They can't be added on top of another trip, and can be removed one at a time.
+
+**Start fresh** (Settings, Data) clears out old or test data from the phone and the logger together, after two confirmations: a list of what goes, then typing FRESH. The phone is cleared at once (every trip, catch, event, battery reading, the received data, cached weather and tides, the trip meter's reset) and Demo is switched off. The next sync brings what this phone hasn't had, keeps only what was logged after Start fresh was pressed, and then has the logger move what's older into an archive folder on its card and start its trip from zero ([ble-protocol.md](ble-protocol.md#start-fresh)). So nothing old can sync back, and a trip made in between isn't lost. **Bring back trips** (Settings, Data) lists those archives and brings one day back to this phone; the archive stays as it is. If the archive took a trip's `trip_start`, the app finds the trip from its points instead ([metrics.md](metrics.md)). Points logged at home belong to no trip: the sync screen says so when that's all that came, and Settings counts them. The anglers, home and other settings stay, and photos stay in the gallery. Bringing trips back, and keeping a new trip on the logger too, need the logger's firmware from 2026-12-28 or later.
+
+**Dev** (Settings) has two sliders for the logger's screen, how bright it is after a press and how dim the rest of the time (0 is off, protocol `SCREEN`), and switches for three features of the GPS module: At sea mode, SouthPAN corrections and power save ([gps-module.md](gps-module.md)). A change goes to the logger at the next sync (protocol `SET_GPS`), which waits a few seconds for the GPS chip's answer and shows it under the switch. SouthPAN and power save switch each other off.
 
 ## Building and running
 
@@ -71,11 +86,13 @@ The tests use the sample CSVs in `app/test/fixtures`. To regenerate those, run `
 
 `test/protocol_test.dart` covers the v5 codec (the doc's example bytes) and the session against `test/support/fake_logger.dart`, a pretend logger that implements protocol v5 with an upload log per phone, and injects faults: dropped chunks, corrupted bytes, disconnects and refused ACKs.
 
-`test/streams_test.dart` covers the check column, reading each stream's rows (including firmware a0e22d2's short event rows), working out catches (dating undated ones from the clock event, undos by key, by time and migrated ones), and whole syncs through `SyncController.runSession` against the fake logger: only new data the second time, pieces cut mid-row, a dropped link, a refused ACK, anglers sent and refused, renames, and Erase all data.
+`test/streams_test.dart` covers the check column, reading each stream's rows (including firmware a0e22d2's short event rows), working out catches (dating undated ones from the clock event, undos by key, by time and migrated ones), and whole syncs through `SyncController.runSession` against the fake logger: only new data the second time, pieces cut mid-row, a dropped link, a refused ACK, anglers sent and refused, renames, erasing the phone, and Start fresh (including firmware that can't).
 
 `test/metrics_test.dart` reads the shared fixtures in `test-data/` and checks the app gives the same figures as `tools/metrics.py` and the logger: 0 m and 0 s for `stationary-desk.csv`, and 6667 m and 11 205 s for `moving-noisy.csv`. It also checks the trip meter with a reset part way through a trip. The figures match exactly. The logger reports whole metres, so distances are compared rounded to the metre.
 
-`test/layout_test.dart` renders the home screen, every sync screen state, the erase flow, the anglers screen, the trip stats, the catch cards and the replay banner at the S21's size (360 × 800 dp). It does this at font scales 1.0, 1.1 (the S21's setting), 1.3, 1.5 and 2.0, and fails on any overflow. The test font is wider than Roboto, so it's stricter than the phone. The trip screen as a whole isn't covered, because its map is a platform view.
+`test/logger_link_test.dart` runs the link against a pretend radio in fake time (connecting by itself, staying, letting go, not going back, retries, Bluetooth off and on), and whole automatic syncs against the fake logger.
+
+`test/layout_test.dart` renders the home screen, what it says about the logger, every sync screen state, the erase flow, the anglers screen, the trip stats, the catch cards and the replay banner at the S21's size (360 × 800 dp). It does this at font scales 1.0, 1.1 (the S21's setting), 1.3, 1.5 and 2.0, and fails on any overflow. The test font is wider than Roboto, so it's stricter than the phone. The trip screen as a whole isn't covered, because its map is a platform view.
 
 ### Build settings that differ from Flutter's template
 
@@ -91,14 +108,17 @@ app/lib/
     crc32.dart       CRC-32 (zlib), the same as the firmware and web page
     streams.dart     the data streams' rows, the check column, dating undated rows
     catch_events.dart  catches from the events stream, less undos
-    log_csv.dart     the old single-file CSV (sample trips only) -> TrackPoint / CatchEvent
+    log_csv.dart     the old single-file CSV (sample and old trips) -> TrackPoint / CatchEvent
+    my_maps.dart     old trips from GPX files or a Google My Maps link
     trips.dart       trip splitting, route segments, stats, replay interpolation
     gpx.dart         GPX 1.1 export (matches the web page's output)
     photo_match.dart photos -> nearest catch by timestamp
     astro.dart       sunrise/sunset, sun altitude, moon phase (SunCalc formulas)
     conditions.dart  Open-Meteo URLs, parsing, per-catch conditions
+    review_server.dart  serves the TV review to the app and the Wi-Fi
   ble/
     protocol.dart    UUIDs, opcodes, command encoding, event decoding
+    logger_link.dart the one shared link: looks, connects, stays, lets go
     ble_link.dart    scan and GATT transport (universal_ble)
   sync/
     logger_session.dart  the protocol state machine over any transport
@@ -107,6 +127,7 @@ app/lib/
   data/
     database.dart    SQLite schema
     repository.dart  import, trips, queries, caches
+    tv_review.dart   what the TV review shows
   ui/              screens and widgets (Material 3)
 ```
 
@@ -118,13 +139,25 @@ Connecting asks for MTU 247 and high connection priority, which gives 239-byte c
 
 After the pieces, `Repository.afterImport` works out the people from `anglers` events, the catches from the events (`catch_events.dart`) and the trips. Catches keep their database ids from one sync to the next (photos hang off them), keyed by `event_key`: `boot:uptime_ms`, or the row for a migrated catch. A catch already stored by an older sync with the same time and angler is adopted rather than added twice.
 
+#### The link
+
+`LoggerLink` (`lib/ble/logger_link.dart`) is the app's one connection to the logger, shared by syncing and firmware updates.
+
+- While the app is on screen it scans, closely for 30 s and then in Android's balanced mode. When it sees a logger it connects, and `SyncController` syncs without asking for anything.
+- It stays connected. Anglers, home, Demo, GPS settings and Start fresh go to the logger as soon as they're changed. One the logger refuses waits for the next sync instead of being tried over and over.
+- One thing uses the link at a time; the next waits its turn.
+- It lets go after 2 minutes with nothing to do, or as soon as the app leaves the screen (a sync under way finishes first): a connection costs the logger battery, and only one phone can have it. It syncs again every 10 minutes while the app is open, each time the app comes back on screen, and when the logger comes back into reach. Something the person starts connects at once.
+- Firmware from before protocol version 6 records nothing while a phone holds it in Transfer mode, and for 10 minutes after. So with that the link doesn't connect by itself again until the logger has stopped advertising for 20 s, or 10 min 15 s have passed. `LoggerLink.records` says which kind the phone last met.
+- After a firmware update it leaves the logger alone for 70 s to test itself, then looks in, and the home screen says whether the update stayed.
+- A failed connection or sync is tried again after 3 s and then 15 s, and then it rests the same way.
+
 `SyncController` runs the whole flow as a set of states, and each state has its own screen:
 
 | State | When |
 |---|---|
 | needs permission, permission blocked | Nearby devices isn't allowed yet, or Android won't ask again |
 | Bluetooth off | It carries on by itself once Bluetooth is on |
-| scanning, not found | Searches for 12 s, then shows tips if nothing turned up |
+| scanning, not found | After tapping Sync: searches for 12 s, then shows tips if nothing turned up |
 | connecting, checking | Connecting, then the anglers and STATUS |
 | transferring | Progress over everything to come, the piece being received, the speed and the time left |
 | done | What arrived, and "View trip" |
@@ -167,27 +200,60 @@ The top of the home screen works like a car's trip meter. It shows catches per a
 - Distance and time on the water use the movement rule above, as the logger does. For a trip under way at the reset, the first point at or after the reset starts a new stretch, as [metrics.md](metrics.md) says.
 - The totals include catches the logger made before it had the time. The meter leaves those out, because it can't tell whether they came before or after the reset.
 
+### Batteries
+
+Settings > Batteries shows each set of batteries the logger has run on, the current one first: when it went in, the time switched on with it, and the charge as it fell. It's all worked out on the phone from the synced power readings (`lib/core/battery_sets.dart`), so sets from before the screen existed show too.
+
+- A new set starts by the same rules as the logger's gauge ([battery-poc.md](battery-poc.md#battery-gauge)). The logger can't tell recharged batteries from different ones, so either starts a new set.
+- The charge comes from the voltage with the screen dim, on the logger's own curve, and only falls within a set. Hours are time switched on, on battery; time off and on USB isn't counted.
+- "In by" instead of "Since" means the set may have gone in earlier: the logger had no GPS time then, or this phone's readings begin part way through its charge (after Start fresh, for example).
+- Readings in Transfer mode or with the screen bright aren't used for the charge: the extra load pulls the voltage down. A dip that recovers later doesn't count as charge used either.
+- Firmware updates (`fw_update` events) are marked on the chart. What was used from the last reading before one to the first after it is shown, and kept out of the drain rate and the time left.
+- Sets run for under 15 minutes are left out, unless it's the latest.
+- Time left and hours per full charge show after 2 hours and 5% of use.
+
 ### Map and replay
 
-- **Base map:** MapLibre ([maplibre_gl](https://pub.dev/packages/maplibre_gl)) with the OpenFreeMap `liberty` style, in light and dark mode alike: blue water, light land and shaded relief, readable in sunlight. The `dark` style used in dark mode before had near-black water and land, and was hard to make out outdoors. It needs no API key. The attribution button stays on the map, as OpenStreetMap requires.
-- **Contrast:** the route has a dark outline (`#0f172a`, 85% opacity) under the speed colours, and each catch pin sits on a dark ring, so they stand out on blue water and light land without dimming the map. The trip screen uses dark status bar icons over the map in both themes.
-- **Satellite imagery:** there's none. EOX Sentinel-2 cloudless needs no key and allows personal, non-commercial use with attribution (CC BY-NC-SA 4.0). But it's 10 m imagery, and water at fishing zooms is near-black, so it wasn't added. Esri World Imagery is sharper, but Esri's terms for keyless use weren't confirmed, and a key can't go in this public repo.
-- **Route:** short GeoJSON line features coloured by speed, from indigo when drifting to yellow when flat out. Each feature carries its end time.
-- **Jitter:** the map and the replay draw `displayTrack()` from [move_meter.dart](../app/lib/core/move_meter.dart), not the raw points.
-  - Points the movement rule ignores (HDOP over 5) are left out.
-  - Points that never became a confirmed move are pinned to where the boat sat, with a speed of 0.
-  - So a stop is drawn as a dot in the slowest colour, not a scribble, and the boat marker sits still.
-  - Points that turn out to be part of a move keep their own positions, so the line still follows the boat. On `moving-noisy.csv` the drawn line is 6885 m (true 6831 m), where the raw points make 8178 m.
-  - The trip list thumbnails draw the same track. A trip that never moved is a dot.
-  - The GPX export keeps every point as logged.
-- **Catch pins:** circles in each angler's colour: Jase orange, Matt fuchsia. Tapping a pin scrolls the sheet to that catch.
-- **Replay:** a layer filter (`t <= now`) reveals the route and the pins as time passes, over a faded copy of the whole route. A boat marker moves along the route, interpolated between points. Each frame changes only filters and one point, so no route geometry is re-sent. Playback speed defaults to about 40 s for the whole trip and can be changed from 30× to 1200×. A banner and a haptic tap mark each catch.
+- **Base map:** satellite pictures, in light and dark mode alike, drawn by MapLibre ([maplibre_gl](https://pub.dev/packages/maplibre_gl)). They replaced the drawn map everywhere a track is shown. Jason, 2026-12-29: "Satellite is definitely required. Let's replace the cartoon background." and "Yes replace everywhere." The home area picker still uses OpenFreeMap's `liberty` style, where street names help.
+- **Contrast:** the route has a dark outline (`#0f172a`, 85% opacity) under the speed colours, and each catch pin sits on a dark ring. The track still to come is white at 40%. The replay page and the TV review use the same look. A white outline was tried and washed the speed colours out. The trip screen uses light status bar icons over the map in both themes.
+- **Where the pictures come from:** `map_style.dart` picks the source. With a `MAPTILER_KEY` at build time it's MapTiler's satellite tiles, about 1 to 2 m a pixel (free plan, non-commercial, 100,000 requests a month). The key is a GitHub Actions secret, never in the repo, though anyone could dig it out of the APK. Without one it's EOX's Sentinel-2 cloudless (CC BY-NC-SA 4.0): no key, but 10 m a pixel, with water near-black at fishing zooms. The credit stays on the map. Esri World Imagery was the other candidate, but its keys run out after a year.
+- **Route:** dots coloured by speed for motoring, up to yellow when flat out, and a line for each drift in the colour of whoever caught more on it, grey for no fish and orange for a tie (`driftColors` in `replay_track.dart`). In a replay a drift has the colour of whoever is ahead on it so far. A stretch on foot is a line too, in cream (`walkLines`, `kWalk`). Each feature carries its end time.
+- **Points as logged:** the map, the replay, the trip list thumbnails and the GPX export all use every point as the logger wrote it, noise and all (decided 2026-12-09). Nothing is pinned, smoothed or left out, so a stop under cover shows as the scribble the GPS really gave. Max speed is the highest logged reading up to 120 km/h.
+- **Hotspots:** under the track, fish that overlap add up from green to red ([tv-review.md](tv-review.md), "Hotspots"). A playing replay draws them itself (`paintHotspots`). Paused, and with the whole trip showing, they're a MapLibre heatmap layer set to the same sizes and scale.
+- **All-time heat map** (in the trip's menu): the hotspots add up every trip's catches, old trips brought in too, instead of this trip's alone. Jason, 2026-12-30: "I'd also like to be able to see an all time heat map overlay." The demo's catches are left out. It works in a replay as well: the other trips' fish are there from the start and this one's add to them as they're caught. Same drawing, size and see-through as the replay's, but red starts at 10 fish in one place (`kHotTopAllTime`), because the best spot in the five Bemm sessions already adds up to 7.6. Once a spot passes 10, red moves up in fives (`allTimeTop`), so that only the best spots are full red. It's off each time a trip is opened. The TV review, the replay page and the video don't have it.
+- **Catch pins:** circles in each angler's player colour: purple for button 1, light blue for button 2. Tapping a pin scrolls the sheet to that catch.
+- **Car, on foot or boat:** every replay's marker shows which it was (`core/ways.dart`, drawn by `ui/vehicles.dart`). Jason, 2026-12-29: "The transitions are the key. We may need to wait to be sure, but then backtrack for a better starting point."
+  - Nobody changes vehicle on the move, so the track is cut wherever it stood still for 20 s. Each leg between gets one answer from the whole of it. Over 9 km/h is the boat if it's mostly on the water, otherwise the car. A slow leg on land that covers 20 m or more is on foot, however brief. Standing still goes with what's around it: the car where it's parked, the boat at the jetty. A change goes back to where that leg began. The car and the boat last at least a minute, so the marker doesn't flicker.
+  - Jason, 2026-12-30: "There's almost always a small walk from the car to the boat. Walking speed on land is walking." Of the ten launches and landings in the five Bemm sessions, one landing isn't in its log. The other nine all have that walk, 60 m or so in about a minute, and all nine show it.
+  - A parked car's GPS wanders at walking speed, and a car creeps in a queue. So with no boat at either end, a walk has to get 45 m clear of the car for 20 s, or have a fish in it. And if the car next drives off from over 40 m away, it was the car all along. A car that creeps the last few metres to where they get out and walk, after standing still for 20 s, can still pass for part of the walk.
+  - It's only the boat if it got under way at some point: 100 m in 40 seconds on the water, or 200 m well out from the shore. Anything else is somebody fishing off the rocks or a bank. Tested with a real still logger's wander laid along shorelines, up to 45 m out on the map (2026-12-30): the rule before this one, 25 m from the shore, turned most of those into a boat. A slow boat (under 9 km/h all day) up a river under 50 m wide can pass for walking.
+  - Where the water is comes from the built-in map at Sydenham Inlet, and from OpenFreeMap's vector tiles anywhere else (`core/shore.dart`), kept on the phone after the first time. With no signal that first time, it's the boat throughout. A river the map draws only as a line isn't water to it.
+  - One leap in the track isn't speed. Where the GPS dropped out, a trip from My Maps has the whole way done in a few seconds (628 km/h on 25 Feb 2023), and that made the boat a car for its first half hour. Only over 75 km/h kept up for 20 s and 3 points is surely the car.
+  - Stood still takes in the last few steps before it and the first few after, so a change next to a walk moves up to 15 m to where the walking really starts or stops. At Bemm that was 6 to 12 s. Jason, 2026-12-30: "you can see that in various parts when it transitions into the car. The separation is not quite right."
+  - A slow stretch on land is never a drift.
+  - Somewhere new, the first look can come back after the map is up. The track is then worked out again (`didUpdateWidget` in `trip_map.dart`), so the walk doesn't stay dots until the trip is next opened.
+  - The replay slows for a short walk, so it gets at least 3 s on screen whatever the speed (`replaySpeed`). A longer one keeps the replay's speed.
+- **Where they stopped, nothing wanders** (`core/stops.dart`). Jason, 2026-12-31: "I'm very interested in reducing the noise when the device is stopped", worst "every time after the car or boat stops". A still GPS wanders a few metres over minutes, and tens of metres under a roof. So each stop is drawn as one place, the middle of it. The map, the app's replay, the TV review and replay links get that track. The log, GPX, distance, drifts and car, walk or boat still come from the points as logged.
+  - A car or somebody on foot has stopped after 45 s within 8 m, the boat after 3 minutes. It lasts until they're 45 m away in the car, 20 m on foot or 15 m in the boat, and the way off starts from where they were last within 8 m. A stop never crosses a change between car, walk and boat, so the short walk to the boat stays. Drifts aren't touched.
+  - On the five Bemm sessions that's 29 stops, 3 h 43 min in all, with 5 km of wander. Every drift on the links came out the same as before. Not tested on a trip from the current logger, with a point a second.
+  - Where it isn't known whether they were in the car or the boat (no signal the first time), the boat's rule is used.
+- **Replay, paused or moved by hand:** layers on the map, so it can be looked around in. A filter (`t <= now`) reveals the route and pins over a faded copy of the whole route, and one point moves for the boat. `setLayerProperties` resets every property it isn't given, so always pass a layer's full set: leaving some out made the small dots large and grey in b240 to b256.
+- **Replay, playing:** the live map isn't touched. Zooming it lagged on Jason's phone even with nothing else changing (2026-12-28), because it draws every road and name again for each step. So there are two maps. One shows the current view, with the track, catches and boat drawn over it by Flutter (`replay_track.dart`). The other goes to the next view out of sight and loads it. A zoom only scales and fades the two finished pictures (`trip_map.dart`), with the clock and boat held. Views too far apart to slide between dissolve. The second map goes through all the views once, under the first, as soon as it's up, so their tiles are on the phone before Play. If a view still isn't ready when its time comes, the boat waits for it, 2.5 s at most. If the second map hasn't loaded (no signal), the map's own layers and camera are used. The slower they go, the closer the view, with the TV review's rules ([tv-review.md](tv-review.md)). The camera and views are in `lib/core/replay_camera.dart`, and `test/replay_map_test.dart` plays a trip on stand-in maps. Set `REPLAY_SHOTS` to a folder to save its frames.
+- **Photos in the replay** load and decode two ahead (`photos_ahead.dart`). Until b262 one was only fetched after the boat had stopped for it, so the replay stood still over a bare map. The boat waits for one that isn't ready, 2.5 s at most, then goes on without it.
+- **Travel, photos and zooms take turns** (`core/replay_turns.dart`), with the TV review's pauses ([tv-review.md](tv-review.md), "Taking turns"). The trip screen asks it each frame whether the boat may move.
+- **Only the clock and slider** are rebuilt while the boat moves, not the trip screen.
+
+- **The trip's menu** (`ui/trip_menu.dart`): one floating button at the top right of the map holds TV review, Send replay, Make video, the all-time heat map, Fit route and Share GPX. Jason, 2026-12-30: "there are now too many actions from the replay and they need to go into a floating menu button." Anything new to do with a trip goes in there, not in another button. It's at the top because the views leave room there, and a button lower down would cover the track. It stays over the sheet when that's pulled right up. Fit route is grey while the replay plays, which has the camera.
+- **Send replay:** shares a link that plays the session in any browser, for anglers without the app. See [replay.md](replay.md).
+- **TV review:** the score review for the big screen. See [tv-review.md](tv-review.md).
 
 ### Photos
 
-Photos need `READ_MEDIA_IMAGES`, or the user-selected subset on Android 14+. The trip screen explains why before it asks. Photos stay on the phone, and only their timestamps are read.
+Photos need `READ_MEDIA_IMAGES`, or the user-selected subset on Android 14+. The trip screen explains why before it asks. With only some photos allowed it points to Settings for the rest, because Android's picker for that shows every photo and can't be narrowed to a date. Photos stay on the phone, and only their times, file names and places are read. `ACCESS_MEDIA_LOCATION` is for the places; Android gives it without asking once all photos are allowed.
 
-The app picks photos taken from 5 min before the trip to 30 min after it. Each photo goes to the catch made up to 20 min before it, or up to 3 min after it to allow for clock skew. Time before a catch counts double, so a photo goes to the catch it follows. Photos that don't match a catch are counted as "other photos from this trip".
+Photos are looked up by when they were taken (`session_photos.dart`), not when the file reached the phone, which is what `photo_manager`'s own date filter goes by. That one misses photos carried over from an older phone. Android also leaves the date taken empty when a photo has no time zone, so a camera's dated file name counts too, read as the time where the session was.
+
+The app picks photos taken from 5 min before the trip to 30 min after it. It also takes ones from another time on the same date if they were taken within 300 m of the track (`photoMoment`). Each photo goes to the catch made up to 20 min before it, or up to 3 min after it to allow for clock skew. Time before a catch counts double, so a photo goes to the catch it follows. Photos that don't match a catch are counted as "other photos from this trip".
 
 ### Conditions
 
@@ -217,7 +283,7 @@ On 2026-11-11, on a Galaxy S21 (SM-G991B, Android 15), with the logger on COM3 i
 
 ## What's next
 
-- **Real trips.** Real files need a day on the water: long transfers (about 0.5 MB, 30–100 s), many catches, photos and conditions.
+- **Real trips.** Real files need a day on the water: long transfers (about 2 MB, 2–6 min), many catches, photos and conditions.
 - **Catch details.** Species, length, kept or released, and notes, as the proposal describes.
 - **Offline map packs** for the usual water. MapLibre supports offline regions.
 - **Tides.** These need a licensed source (see the proposal's risks).
@@ -237,7 +303,7 @@ The goal: the phone syncs when it comes near the logger, with nobody pressing an
 
 ### What the firmware would need
 
-Today the logger advertises only in Transfer mode, and logging stops while it does. For background sync:
+Since protocol version 6 the logger always advertises, and serves files while it logs (points 1 and 3 below are done, in the data streams' own way). For background sync:
 
 1. **Advertise in Logging mode too.** Use a slow connectable advertisement, for example every 1–2 s, with the same service UUID. Advertise only when there's something to send, or only when the boat is stopped (speed below 2 km/h for 5+ min). That avoids radio use while fishing and lets the phone sync at the ramp.
 2. **Say what's waiting, in the advertisement.** Add manufacturer data with a version byte, the number of files waiting, the total bytes waiting, and a "trip ended" flag. The phone can then skip connecting when there's nothing new. Use a test company ID (0xFFFF) for personal use.

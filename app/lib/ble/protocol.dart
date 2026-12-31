@@ -14,6 +14,11 @@ const String advertisedName = 'GPS Logger';
 /// their firmware needs updating.
 const int protocolVersion = 5;
 
+/// From this version the logger can always be found, and goes on recording while
+/// a phone is connected. Before it, the logger had to be put in Transfer mode,
+/// where it records nothing.
+const int recordsWhileConnectedVersion = 6;
+
 /// The data streams, by their number on the wire.
 enum LogStream {
   track(0),
@@ -36,6 +41,16 @@ abstract final class Cmd {
   static const fetch = 0x13;
   static const info = 0x14;
   static const setPerson = 0x15;
+  static const getHome = 0x16;
+  static const setHome = 0x17;
+  static const getDemo = 0x18;
+  static const setDemo = 0x19;
+  static const startFresh = 0x1A;
+  static const getGps = 0x1B;
+  static const setGps = 0x1C;
+  static const archives = 0x1D;
+  static const openArchive = 0x1E;
+  static const screen = 0x1F;
   static const fwInfo = 0x20;
   static const otaBegin = 0x21;
   static const otaData = 0x22;
@@ -58,6 +73,14 @@ abstract final class Evt {
   static const otaReady = 0x95;
   static const otaAck = 0x96;
   static const otaDone = 0x97;
+  static const home = 0x98;
+  static const demo = 0x99;
+  static const fresh = 0x9A;
+  static const gps = 0x9B;
+  static const archive = 0x9C;
+  static const archivesEnd = 0x9D;
+  static const screen = 0x9F;
+  static const archiveOpen = 0x9E;
   static const error = 0xEE;
 }
 
@@ -98,6 +121,12 @@ String describeLoggerError(int code, String text) {
       return 'The logger didn\'t get this phone\'s id';
     case 13:
       return 'The logger was expecting a different acknowledgement';
+    case 14:
+      return 'The logger refused the home (not a real place, or the radius isn\'t 20 to 5000 m)';
+    case 16:
+      return 'The logger refused the GPS settings (SouthPAN and power save can\'t both be on)';
+    case 17:
+      return 'That archive isn\'t on the logger\'s card any more';
     case 20:
       return 'The logger\'s battery is too low to update. Charge it or plug it into USB';
     case 21:
@@ -174,6 +203,106 @@ Uint8List encodeSetPerson(int index, int count, int colour, int personId, String
 }
 
 Uint8List encodeFwInfo() => Uint8List.fromList([Cmd.fwInfo]);
+Uint8List encodeGetHome() => Uint8List.fromList([Cmd.getHome]);
+
+/// SET_HOME: the home geofence's centre and radius. A radius of 0 clears it.
+Uint8List encodeSetHome(double lat, double lon, int radiusM) {
+  final b = Uint8List(11);
+  b[0] = Cmd.setHome;
+  final d = ByteData.sublistView(b);
+  d.setInt32(1, (lat * 1e7).round(), Endian.little);
+  d.setInt32(5, (lon * 1e7).round(), Endian.little);
+  d.setUint16(9, radiusM, Endian.little);
+  return b;
+}
+
+/// SET_DEMO: demo mode on or off (docs/ble-protocol.md, "Demo mode").
+Uint8List encodeSetDemo(bool on) => Uint8List.fromList([Cmd.setDemo, on ? 1 : 0]);
+
+/// The GPS module's switchable features (docs/gps-module.md). Power save can't
+/// download SouthPAN's corrections, so switching one on switches the other off.
+class GpsFeatures {
+  const GpsFeatures({this.sea = false, this.southPan = false, this.powerSave = false});
+
+  factory GpsFeatures.fromFlags(int f) =>
+      GpsFeatures(sea: f & 1 != 0, southPan: f & 2 != 0, powerSave: f & 4 != 0);
+
+  final bool sea;
+  final bool southPan;
+  final bool powerSave;
+
+  int get flags => (sea ? 1 : 0) | (southPan ? 2 : 0) | (powerSave ? 4 : 0);
+
+  GpsFeatures withSea(bool on) => GpsFeatures(sea: on, southPan: southPan, powerSave: powerSave);
+  GpsFeatures withSouthPan(bool on) => GpsFeatures(sea: sea, southPan: on, powerSave: powerSave && !on);
+  GpsFeatures withPowerSave(bool on) => GpsFeatures(sea: sea, southPan: southPan && !on, powerSave: on);
+
+  @override
+  bool operator ==(Object other) => other is GpsFeatures && other.flags == flags;
+  @override
+  int get hashCode => flags;
+}
+
+Uint8List encodeGetGps() => Uint8List.fromList([Cmd.getGps]);
+Uint8List encodeSetGps(GpsFeatures f) => Uint8List.fromList([Cmd.setGps, f.flags]);
+
+/// How bright the logger's screen is, in percent: for 30 s after a press, and
+/// the rest of the time (0 for a black screen).
+class ScreenLevels {
+  const ScreenLevels({this.bright = 90, this.dim = 10});
+
+  /// "90,5", as the phone keeps it.
+  factory ScreenLevels.parse(String s) {
+    final p = s.split(',');
+    return ScreenLevels(bright: int.parse(p[0]), dim: int.parse(p[1]));
+  }
+
+  /// The logger takes a bright level from here to 100, so the screen can
+  /// always be read, and a dim level from 0 to here.
+  static const floor = 30;
+
+  final int bright;
+  final int dim;
+
+  @override
+  bool operator ==(Object other) => other is ScreenLevels && other.bright == bright && other.dim == dim;
+  @override
+  int get hashCode => Object.hash(bright, dim);
+  @override
+  String toString() => '$bright,$dim';
+}
+
+Uint8List encodeGetScreen() => Uint8List.fromList([Cmd.screen]);
+Uint8List encodeSetScreen(ScreenLevels s) => Uint8List.fromList([Cmd.screen, s.bright, s.dim]);
+
+/// START_FRESH: archive every log on the card (docs/ble-protocol.md, "Start fresh").
+/// The word guards against a stray byte doing it.
+///
+/// With [from], only what was logged before then. Firmware from before
+/// 2026-12-28 ignores it and archives everything.
+Uint8List encodeStartFresh([DateTime? from]) {
+  final b = Uint8List(from == null ? 6 : 10);
+  b[0] = Cmd.startFresh;
+  b.setAll(1, 'FRESH'.codeUnits);
+  if (from != null) ByteData.sublistView(b).setUint32(6, from.millisecondsSinceEpoch ~/ 1000, Endian.little);
+  return b;
+}
+
+/// ARCHIVES: list what Start fresh has put away on the card.
+Uint8List encodeArchives() => Uint8List.fromList([Cmd.archives]);
+
+/// OPEN_ARCHIVE: STATUS and SYNC read the archive [name] from here on, only
+/// [streams] and only undated rows and days [fromDay] to [toDay] (YYYYMMDD, UTC).
+Uint8List encodeOpenArchive(String name, int fromDay, int toDay, Set<LogStream> streams) {
+  final b = Uint8List(10 + name.length);
+  b[0] = Cmd.openArchive;
+  ByteData.sublistView(b)
+    ..setUint32(1, fromDay, Endian.little)
+    ..setUint32(5, toDay, Endian.little);
+  b[9] = streams.fold(0, (m, s) => m | (1 << s.code));
+  b.setAll(10, name.codeUnits);
+  return b;
+}
 
 /// OTA_BEGIN: an image of [size] bytes with build number [build].
 /// [allowOlder] lets the logger take a build no newer than its own (a rollback).
@@ -257,7 +386,11 @@ class SegmentEndEvent extends LoggerEvent {
 }
 
 class SyncDoneEvent extends LoggerEvent {
-  const SyncDoneEvent();
+  const SyncDoneEvent({this.unread = 0});
+
+  /// Files or folders on the card with data for this phone that the logger
+  /// couldn't read (0 from firmware that doesn't say).
+  final int unread;
 }
 
 class AckedEvent extends LoggerEvent {
@@ -307,6 +440,115 @@ class PersonEvent extends LoggerEvent {
   final int catches;
   final int personId;
   final String name;
+}
+
+/// The logger's home geofence (HOME).
+class HomeEvent extends LoggerEvent {
+  const HomeEvent({required this.set, required this.lat, required this.lon, required this.radiusM, required this.away});
+  final bool set;
+  final double lat;
+  final double lon;
+  final int radiusM;
+
+  /// A trip is under way (it's outside the fence).
+  final bool away;
+}
+
+/// Whether the logger is in demo mode (DEMO).
+class DemoEvent extends LoggerEvent {
+  const DemoEvent(this.on);
+  final bool on;
+}
+
+/// What the GPS chip said about one of its features (GPS).
+enum GpsSettingState {
+  unknown,
+  checking,
+  ok,
+  refused,
+  noAnswer;
+
+  static GpsSettingState fromCode(int c) => c >= 0 && c < values.length ? values[c] : unknown;
+}
+
+/// The logger's screen levels (SCREEN).
+class ScreenEvent extends LoggerEvent {
+  const ScreenEvent(this.levels);
+  final ScreenLevels levels;
+}
+
+/// The GPS module's features on the logger, and what the chip said (GPS).
+class GpsEvent extends LoggerEvent {
+  const GpsEvent({
+    required this.features,
+    required this.sea,
+    required this.southPan,
+    required this.powerSave,
+    required this.quality,
+    required this.sats,
+    required this.chip,
+  });
+  final GpsFeatures features;
+  final GpsSettingState sea;
+  final GpsSettingState southPan;
+  final GpsSettingState powerSave;
+
+  /// The fix now: 0 none, 1 GPS, 2 with corrections.
+  final int quality;
+  final int sats;
+
+  /// The chip's hardware version, "" until it answers.
+  final String chip;
+
+  /// The chip hasn't answered about everything yet.
+  bool get checking => [sea, southPan, powerSave].contains(GpsSettingState.checking);
+
+  /// "u-blox 7" for a hardware version this knows, else the version itself.
+  String get chipName => switch (chip) {
+        '' => '',
+        '00040007' => 'u-blox 6',
+        '00070000' => 'u-blox 7',
+        '00080000' => 'u-blox 8',
+        '00190000' => 'u-blox 9',
+        '000A0000' => 'u-blox 10',
+        _ => chip,
+      };
+}
+
+/// The logger archived its logs (FRESH): where they went on the card.
+class FreshEvent extends LoggerEvent {
+  const FreshEvent(this.archive);
+  final String archive;
+}
+
+/// A folder of logs that Start fresh put away on the logger's card (ARCHIVE).
+class ArchiveEvent extends LoggerEvent {
+  const ArchiveEvent({required this.name, required this.firstDay, required this.lastDay, required this.bytes});
+
+  /// The folder's name: when it was made, "20261227-043112" (UTC), or
+  /// "boot42" if the logger didn't know the time.
+  final String name;
+
+  /// The days with track in it (YYYYMMDD, UTC), or 0 if it has none.
+  final int firstDay;
+  final int lastDay;
+  final int bytes;
+
+  /// When it was put away, or null.
+  DateTime? get madeAt {
+    final m = RegExp(r'^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)').firstMatch(name);
+    if (m == null) return null;
+    final v = [for (var i = 1; i <= 6; i++) int.parse(m.group(i)!)];
+    return DateTime.utc(v[0], v[1], v[2], v[3], v[4], v[5]);
+  }
+}
+
+class ArchivesEndEvent extends LoggerEvent {
+  const ArchivesEndEvent();
+}
+
+class ArchiveOpenEvent extends LoggerEvent {
+  const ArchiveOpenEvent();
 }
 
 /// What the logger's last firmware update did (FW_INFO).
@@ -425,7 +667,7 @@ LoggerEvent decodeEvent(Uint8List b) {
       need(14);
       return SegmentEndEvent(_stream(b[1]), u32(2), u32(6), u32(10));
     case Evt.syncDone:
-      return const SyncDoneEvent();
+      return SyncDoneEvent(unread: b.length > 1 ? b[1] : 0);
     case Evt.acked:
       need(10);
       return AckedEvent(_stream(b[1]), u32(2), u32(6));
@@ -464,6 +706,41 @@ LoggerEvent decodeEvent(Uint8List b) {
       return OtaAckEvent(u32(1));
     case Evt.otaDone:
       return const OtaDoneEvent();
+    case Evt.home:
+      need(13);
+      return HomeEvent(
+        set: b[1] != 0,
+        lat: d.getInt32(2, Endian.little) / 1e7,
+        lon: d.getInt32(6, Endian.little) / 1e7,
+        radiusM: u16(10),
+        away: b[12] != 0,
+      );
+    case Evt.demo:
+      need(2);
+      return DemoEvent(b[1] != 0);
+    case Evt.screen:
+      need(3);
+      return ScreenEvent(ScreenLevels(bright: b[1], dim: b[2]));
+    case Evt.gps:
+      need(7);
+      return GpsEvent(
+        features: GpsFeatures.fromFlags(b[1]),
+        sea: GpsSettingState.fromCode(b[2]),
+        southPan: GpsSettingState.fromCode(b[3]),
+        powerSave: GpsSettingState.fromCode(b[4]),
+        quality: b[5],
+        sats: b[6],
+        chip: _text(b, 7),
+      );
+    case Evt.fresh:
+      return FreshEvent(_text(b, 1));
+    case Evt.archive:
+      need(14);
+      return ArchiveEvent(firstDay: u32(1), lastDay: u32(5), bytes: u32(9), name: _text(b, 13));
+    case Evt.archivesEnd:
+      return const ArchivesEndEvent();
+    case Evt.archiveOpen:
+      return const ArchiveOpenEvent();
     case Evt.error:
       need(2);
       return ErrorEvent(b[1], _text(b, 2));

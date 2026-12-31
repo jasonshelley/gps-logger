@@ -18,9 +18,15 @@ const trackHeader =
 const eventsHeader = 'time_utc,boot,uptime_ms,type,button,person_id,name,lat,lon,fix_age_s,detail,check\n';
 const powerHeader = 'time_utc,boot,uptime_ms,battery_mv,source,mode,backlight_pct,check\n';
 
-/// A pretend logger implementing docs/ble-protocol.md (version 5), for tests.
+/// A pretend logger implementing docs/ble-protocol.md for tests: version 5, or 6 for one that
+/// goes on [recording] while the phone is connected.
 class FakeLogger implements LoggerTransport {
   FakeLogger({this.chunk = 239, this.version = protocolVersion, this.maxPiece = 64 * 1024, this.boot = 42});
+
+  /// Version 6: what's logged meanwhile, run after each command. As on the real
+  /// one, a sync only covers what was there when it began.
+  void Function(FakeLogger)? recording;
+  Map<SegKey, int>? _listed;
 
   final int chunk;
   final int version;
@@ -43,6 +49,37 @@ class FakeLogger implements LoggerTransport {
   int? corruptByteAt; // flip a byte at this segment offset in the data sent (once)
   int? disconnectAfterBytes; // drop the link after sending this many data bytes in total
   bool refuseNextAck = false; // answer the next ACK with ERROR 7
+
+  /// Start fresh: false for firmware from before it (ERROR 1). Where the logs went.
+  bool supportsFresh = true;
+  String? archived;
+
+  /// Firmware from before 2026-12-28 archives everything, whatever the time
+  /// sent, and can't read its archives back.
+  bool freshFrom = true;
+
+  /// What Start fresh put away, by folder name.
+  final Map<String, Map<SegKey, List<int>>> archives = {};
+  ({String name, int from, int to, int streams})? _open;
+  Map<SegKey, int> _openAcked = {};
+
+  /// On a trip now (HOME's away).
+  bool away = false;
+
+  /// The GPS module's features: false for firmware from before them (ERROR 1).
+  bool supportsScreen = true;
+  List<int> screen = [90, 10]; // bright, dim
+
+  bool supportsGps = true;
+  int gpsFlags = 0;
+  int gpsChecks = 2; // how many GET_GPS after a change still say "checking"
+  int gpsSouthPanState = 2;
+  int _gpsLeft = 0;
+
+  void _sendGps() {
+    final s = _gpsLeft > 0 ? 1 : 2;
+    _emit([Evt.gps, gpsFlags, s, _gpsLeft > 0 ? 1 : gpsSouthPanState, s, 1, 9, ...ascii.encode('00070000')]);
+  }
 
   /// Firmware updates.
   int fwBuild = 100;
@@ -91,6 +128,9 @@ class FakeLogger implements LoggerTransport {
   @override
   Future<void> get disconnected => _disconnected.future;
 
+  /// The count SYNC_DONE carries; null is older firmware, which sends none.
+  int? unread;
+
   void disconnect() {
     if (!_disconnected.isCompleted) _disconnected.complete();
   }
@@ -106,12 +146,29 @@ class FakeLogger implements LoggerTransport {
   void _error(int code, String text) => _emit([Evt.error, code, ...ascii.encode(text)]);
 
   List<SegKey> _order() {
-    final keys = segments.keys.toList();
+    final keys = _segs.keys.toList();
     keys.sort((a, b) => a.$2 != b.$2 ? a.$2.compareTo(b.$2) : a.$1.code.compareTo(b.$1.code));
     return keys;
   }
 
-  Map<SegKey, int> get _log => acked.putIfAbsent(_phone ?? '', () => {});
+  Map<SegKey, int> get _log => _open != null ? _openAcked : acked.putIfAbsent(_phone ?? '', () => {});
+
+  /// The files STATUS and SYNC are about: the logger's, or an open archive's.
+  Map<SegKey, List<int>> get _segs {
+    final o = _open;
+    if (o == null) return segments;
+    return {
+      for (final MapEntry(key: k, value: v) in archives[o.name]!.entries)
+        if (o.streams & (1 << k.$1.code) != 0 && (k.$2 == 0 || k.$2 >= o.from && k.$2 <= o.to)) k: v,
+    };
+  }
+
+  /// The rows of [file] logged from [iso] on, as src/log_split.h keeps them.
+  static List<int> _from(List<int> file, String iso) {
+    final lines = latin1.decode(file).split('\n');
+    final at = lines.indexWhere((l) => l.startsWith('20') && l.compareTo(iso) >= 0);
+    return at < 0 ? [] : latin1.encode([lines.first, ...lines.sublist(at)].join('\n'));
+  }
 
   void _sendPersons() {
     for (final (i, (id, name, colour)) in anglers.indexed) {
@@ -130,9 +187,12 @@ class FakeLogger implements LoggerTransport {
     if (_disconnected.isCompleted) throw StateError('not connected');
     final op = data[0];
     sent.add(op);
+    if (op == Cmd.hello || op == Cmd.status) _listed = null;
+    scheduleMicrotask(() => recording?.call(this));
     if (version < 5 && op != Cmd.hello) return _error(1, 'Unknown command');
     switch (op) {
       case Cmd.hello:
+        _open = null;
         final id = data.sublist(1);
         _phone = id.length == 16 && id.any((b) => b != 0)
             ? id.map((b) => b.toRadixString(16).padLeft(2, '0')).join()
@@ -140,6 +200,7 @@ class FakeLogger implements LoggerTransport {
         _emit([Evt.hello, version, ..._u16(chunk), ..._u32(boot), clockSet ? 1 : 0]);
       case Cmd.status:
         for (final s in LogStream.values) {
+          final segments = _segs;
           final keys = segments.keys.where((k) => k.$1 == s).toList();
           final days = keys.map((k) => k.$2).where((d) => d != 0).toList()..sort();
           final total = keys.fold(0, (a, k) => a + segments[k]!.length);
@@ -158,8 +219,9 @@ class FakeLogger implements LoggerTransport {
         _emit([Evt.statusEnd]);
       case Cmd.sync:
         if (_phone == null) return _error(12, 'Send HELLO with a phone id first');
+        final listed = _listed ??= {for (final k in _order()) k: _segs[k]!.length};
         for (final k in _order()) {
-          final seg = segments[k]!;
+          final seg = version < 6 ? _segs[k]! : _segs[k]!.sublist(0, listed[k] ?? 0);
           final from = _log[k] ?? 0;
           if (from >= seg.length) continue;
           var len = seg.length - from;
@@ -195,7 +257,8 @@ class FakeLogger implements LoggerTransport {
           _haveLast = true;
           return;
         }
-        _emit([Evt.syncDone]);
+        _listed = null;
+        _emit([Evt.syncDone, ?unread]);
       case Cmd.ack:
         if (data.length < 14) return _error(9, 'short');
         if (_phone == null) return _error(12, 'no phone id');
@@ -297,6 +360,61 @@ class FakeLogger implements LoggerTransport {
           _otaAcked = ota.length;
           _emit([Evt.otaAck, ..._u32(_otaAcked)]);
         }
+      case Cmd.screen:
+        if (!supportsScreen) return _error(1, 'Unknown command');
+        if (data.length == 2) return _error(9, 'SCREEN needs both levels');
+        if (data.length > 2) {
+          if (data[1] < 30 || data[1] > 100 || data[2] > 30) return _error(18, 'Screen level out of range');
+          screen = [data[1], data[2]];
+        }
+        _emit([Evt.screen, ...screen]);
+      case Cmd.getGps:
+        if (!supportsGps) return _error(1, 'Unknown command');
+        if (_gpsLeft > 0) _gpsLeft--;
+        _sendGps();
+      case Cmd.setGps:
+        if (!supportsGps) return _error(1, 'Unknown command');
+        if (data[1] & 6 == 6) return _error(16, 'SouthPAN or power save, not both');
+        gpsFlags = data[1];
+        _gpsLeft = gpsChecks;
+        _sendGps();
+      case Cmd.startFresh:
+        if (!supportsFresh) return _error(1, 'Unknown command');
+        if (ascii.decode(data.sublist(1, 6), allowInvalid: true) != 'FRESH') return _error(15, 'START_FRESH needs FRESH');
+        final old = archives['20261210-004512${archives.isEmpty ? '' : '-${archives.length + 1}'}'] = Map.of(segments);
+        segments.clear();
+        acked.clear();
+        if (freshFrom && data.length >= 10) {
+          final iso = '${DateTime.fromMillisecondsSinceEpoch(_g32(data, 6) * 1000, isUtc: true).toIso8601String().substring(0, 19)}Z';
+          for (final MapEntry(key: k, value: v) in old.entries) {
+            final rows = k.$2 == 0 ? const <int>[] : _from(v, iso);
+            if (rows.isNotEmpty) segments[k] = List.of(rows);
+          }
+        }
+        archived = '/archive/20261210-004512';
+        _emit([Evt.fresh, ...ascii.encode(archived!)]);
+      case Cmd.getHome:
+        _emit([Evt.home, 1, ..._u32(0), ..._u32(0), ..._u16(100), away ? 1 : 0]);
+      case Cmd.archives:
+        if (!freshFrom) return _error(1, 'Unknown command');
+        for (final MapEntry(key: name, value: files) in archives.entries) {
+          final days = [for (final k in files.keys) if (k.$1 == LogStream.track && k.$2 != 0) k.$2]..sort();
+          _emit([
+            Evt.archive,
+            ..._u32(days.firstOrNull ?? 0),
+            ..._u32(days.lastOrNull ?? 0),
+            ..._u32(files.values.fold(0, (a, f) => a + f.length)),
+            ...ascii.encode(name),
+          ]);
+        }
+        _emit([Evt.archivesEnd]);
+      case Cmd.openArchive:
+        final name = ascii.decode(data.sublist(10));
+        if (!archives.containsKey(name)) return _error(17, 'No such archive');
+        _open = (name: name, from: _g32(data, 1), to: _g32(data, 5), streams: data[9]);
+        _openAcked = {};
+        _haveLast = false;
+        _emit([Evt.archiveOpen]);
       case Cmd.otaEnd:
         final ota = _ota;
         if (ota == null) return _error(28, 'No update in progress');

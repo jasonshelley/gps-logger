@@ -17,7 +17,23 @@ static bool s_sampled = false;
 static gauge::Gauge s_gauge;
 static uint32_t s_lastSaveMs = 0;
 static bool s_onBattery = false;
+static charge::Detector s_charge;
+static bool s_chargeEnded = false;      // off charge, and still settling ...
+static uint32_t s_chargeEndedMs = 0;    // ... since then
 static const uint32_t kSaveEveryMs = 10UL * 60 * 1000;
+
+// The load, for the gauge (battery_gauge.h): readings count as steady once the
+// screen has been dim or off for BATT_SETTLE_MS, close to the load the discharge curve was
+// measured at (a dim screen, about 15 mA more). Each time it goes off also measures how far a bright screen
+// pulls the voltage down.
+static bool s_bright = true;  // the screen starts bright
+static uint32_t s_backlightSinceMs = 0;
+static bool s_transfer = false;       // a phone is connected
+static uint32_t s_transferSinceMs = 0;  // ... or gone since then
+static uint16_t s_mvBright = 0;       // smoothed voltage just before the screen went off, 0 if not usable
+static bool s_sagPending = false;     // measure the sag at the first steady reading
+static uint16_t s_sagMv = 0;          // bright screen's sag, averaged; 0 until measured
+static uint32_t s_lastSteadyMs = 0;   // last steady reading, 0 if none this boot
 
 static void loadGauge() {
   Preferences p;
@@ -25,7 +41,8 @@ static void loadGauge() {
   if (p.begin("gauge", true)) {
     st.dropPct = p.getFloat("drop", 0);
     st.hours = p.getFloat("hours", 0);
-    st.lastPct = p.getChar("last", -1);
+    // "lastf" since the steady-load gauge; firmware before it kept a whole number in "last".
+    st.lastPct = p.isKey("lastf") ? p.getFloat("lastf", -1) : (float)p.getChar("last", -1);
     p.end();
   }
   s_gauge.begin(st);
@@ -37,7 +54,7 @@ void save() {
   if (!p.begin("gauge", false)) return;
   p.putFloat("drop", st.dropPct);
   p.putFloat("hours", st.hours);
-  p.putChar("last", st.lastPct);
+  p.putFloat("lastf", st.lastPct);
   p.end();
 }
 
@@ -73,14 +90,53 @@ void poll(uint32_t nowMs) {
   // The gauge follows the smoothed voltage on battery; USB or a charger ends the run.
   Source src = source();
   if (src == Source::Battery) {
-    s_gauge.onBattery(s_mv, nowMs);
+    bool off = !s_bright;
+    bool steady = off && !s_transfer && nowMs - s_backlightSinceMs >= BATT_SETTLE_MS &&
+                  nowMs - s_transferSinceMs >= BATT_SETTLE_MS;
+    const bool settled = steady;
+    uint16_t mv = s_mv;
+    if (steady && s_sagPending) {
+      s_sagPending = false;
+      int sag = (int)s_mv - (int)s_mvBright;
+      // (On charge, the charger takes up part of the load.)
+      if (s_mvBright && sag >= 0 && sag <= 400 && s_charge.state() == charge::State::None)
+        s_sagMv = s_sagMv ? (uint16_t)((s_sagMv * 3 + sag + 2) / 4) : (uint16_t)sag;
+    }
+    // Bright for a long time with no phone (buttons pressed often): the bright reading plus the
+    // measured sag stands in, so the gauge doesn't stall.
+    if (!steady && !off && !s_transfer && s_sagMv && nowMs - s_backlightSinceMs >= BATT_STEADY_FALLBACK_MS &&
+        (!s_lastSteadyMs || nowMs - s_lastSteadyMs >= BATT_STEADY_FALLBACK_MS)) {
+      steady = true;
+      mv = (uint16_t)(s_mv + s_sagMv);
+    }
+    // On charge the voltage says more about the charger than the cells: the gauge
+    // stops, as on USB, and learns again once they've settled afterwards.
+    bool wasCharging = s_charge.state() != charge::State::None;
+    s_charge.onReading(s_mv, nowMs, settled, s_sagMv);
+    if (s_charge.state() != charge::State::None) {
+      s_gauge.offBattery();
+      if (!wasCharging) save();
+      s_chargeEnded = false;
+      s_onBattery = false;
+      return;
+    }
+    if (wasCharging) {
+      s_chargeEnded = true;
+      s_chargeEndedMs = nowMs;
+    }
+    if (s_chargeEnded && nowMs - s_chargeEndedMs >= BATT_CHARGE_SETTLE_MS) s_chargeEnded = false;
+    if (s_chargeEnded) steady = false;
+    if (steady) s_lastSteadyMs = nowMs;
+    s_gauge.onBattery(mv, nowMs, steady);
     if (nowMs - s_lastSaveMs >= kSaveEveryMs) {
       s_lastSaveMs = nowMs;
       save();
     }
-  } else if (src == Source::External && s_onBattery) {
-    s_gauge.offBattery();
-    save();
+  } else if (src == Source::External) {
+    s_gauge.offBattery();  // a charge may follow
+    s_charge.reset();
+    s_chargeEnded = false;
+    if (s_onBattery) save();
   }
   s_onBattery = src == Source::Battery;
 }
@@ -95,6 +151,30 @@ Source source() {
   if (s_mv > BATT_EXTERNAL_MV) return Source::External;
   return Source::Battery;
 }
+
+charge::State charging() { return source() == Source::Battery ? s_charge.state() : charge::State::None; }
+
+bool onCharger() { return source() == Source::External || charging() == charge::State::Charging; }
+
+void setBright(bool bright, uint32_t nowMs) {
+  if (bright == s_bright) return;
+  bool goingOff = !bright;
+  // A sag measured only from a bright spell long enough for the smoothing to follow it.
+  s_mvBright = goingOff && !s_transfer && nowMs - s_transferSinceMs >= 10000 && nowMs - s_backlightSinceMs >= 10000 ? s_mv : 0;
+  s_sagPending = goingOff && s_mvBright;
+  s_bright = bright;
+  s_backlightSinceMs = nowMs;
+}
+
+void setTransfer(bool on, uint32_t nowMs) {
+  if (on == s_transfer) return;
+  s_transfer = on;
+  s_transferSinceMs = nowMs;
+  s_mvBright = 0;  // a sag measured across the change would have Bluetooth's in it
+  s_sagPending = false;
+}
+
+uint16_t brightSagMv() { return s_sagMv; }
 
 uint16_t millivolts() { return s_mv; }
 uint16_t rawMillivolts() { return s_rawMv; }

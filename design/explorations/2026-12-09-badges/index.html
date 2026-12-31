@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Award badges</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f4f1ea; --ink: #1d1d1f; --muted: #5d5a55; --card: #ffffff; --line: #ddd7cc;
+          --cream: #fbeccb; --brown: #4a2c17; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr)); gap: 20px; }
+  .board { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .board h2 { margin: 0; font-size: 18px; }
+  .board h2 span { display: inline-block; min-width: 28px; height: 28px; line-height: 28px; padding: 0 6px; text-align: center; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; margin-right: 8px; }
+  .think { color: var(--muted); margin: 4px 0 14px; }
+  .wrap { width: 344px; height: 640px; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 6px #111, 0 6px 18px rgba(0,0,0,.25); margin: 6px; }
+  .screen { width: 172px; height: 320px; transform: scale(2); transform-origin: 0 0; position: relative; overflow: hidden; font-family: 'Fredoka', sans-serif; font-weight: 700; color: #fff; background: #000; }
+  .pic { position: absolute; left: 0; right: 0; top: 26px; height: 294px; background: url('../../../assets/backgrounds/evening.jpg') 0 -21px / 172px 322px no-repeat; }
+  .legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; margin: 28px 0 0; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  .legend h2 { grid-column: 1 / -1; font-size: 16px; margin: 0 0 4px; }
+  .legend div { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  .legend svg { width: 26px; height: 26px; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } .wrap { transform: scale(.8); transform-origin: 0 0; margin-bottom: -120px; } }
+
+  .digits { position: absolute; left: 0; right: 0; text-align: center; font-size: 72px; line-height: 1; color: #fff;
+            -webkit-text-stroke: 8px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 rgba(0,0,0,.55); }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 26px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 12px;
+         background: repeating-linear-gradient(90deg, #6b4226 0 28px, #5a361f 28px 30px); border-bottom: 2px solid #3b2313; color: var(--cream); }
+  .tag { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 1px 10px; background: var(--cream); color: var(--brown); border: 2px solid var(--brown); border-radius: 8px; font-size: 16px; box-shadow: 0 2px 0 var(--brown); }
+  .tag i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .tag small { font-size: 12px; opacity: .8; margin-left: 5px; }
+
+  /* Coins: cream discs with a brown icon */
+  .coin { position: absolute; width: 15px; height: 15px; border-radius: 50%; background: var(--cream); border: 1.5px solid var(--brown); box-shadow: 0 1px 0 var(--brown); }
+  .coin svg { position: absolute; inset: 1px; width: 10px; height: 10px; }
+  .coin b { position: absolute; right: -4px; top: -5px; font-size: 8px; line-height: 9px; min-width: 9px; padding: 0 1px; text-align: center; border-radius: 5px; background: var(--brown); color: var(--cream); }
+  /* Gems: no icon, a colour per award */
+  .gem { position: absolute; width: 9px; height: 9px; transform: rotate(45deg); border: 1.5px solid var(--brown); box-shadow: inset 2px 2px 0 rgba(255,255,255,.45); }
+  /* Pins board (C) */
+  .pinboard { position: absolute; left: 14px; right: 14px; background: var(--cream); border: 2px solid var(--brown); border-radius: 8px; box-shadow: 0 2px 0 var(--brown); color: var(--brown); }
+  .pinboard .name { position: absolute; left: 7px; top: 1px; font-size: 16px; }
+  .pinboard .name i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: 1px; }
+  .pinboard .score { position: absolute; right: 7px; top: 4px; font-size: 12px; opacity: .8; }
+  .pinboard .coin { width: 13px; height: 13px; }
+  .pinboard .coin svg { width: 8px; height: 8px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="first"><path d="M6 5 L9 3 V13 M6 13 H12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="early"><path d="M2 12 H14 M4.5 12 A3.5 3.5 0 0 1 11.5 12 M8 3 V5.5 M3.5 5.5 L5 7 M12.5 5.5 L11 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+    <g id="golden"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1.5 V3.5 M8 12.5 V14.5 M1.5 8 H3.5 M12.5 8 H14.5 M3.4 3.4 L4.8 4.8 M11.2 11.2 L12.6 12.6 M12.6 3.4 L11.2 4.8 M4.8 11.2 L3.4 12.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+    <g id="night"><path d="M10 2 A6 6 0 1 0 14 11 A4.6 4.6 0 1 1 10 2Z" fill="currentColor"/></g>
+    <g id="streak"><path d="M8 1.5 C10.5 4.5 12.5 6 12.5 9.5 A4.5 4.5 0 0 1 3.5 9.5 C3.5 7.5 5 6.5 5.5 4.5 C6.5 5.5 7 6.5 7.5 7.5 C8 5.5 8 3.5 8 1.5Z" fill="currentColor"/></g>
+    <g id="fire"><path d="M8 1.5 L9.8 6 L14.5 6.2 L10.8 9.1 L12.1 13.8 L8 11.1 L3.9 13.8 L5.2 9.1 L1.5 6.2 L6.2 6Z" fill="currentColor"/></g>
+    <g id="hat"><path d="M5 3 H11 V11 H5Z M2 11.5 H14" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g>
+    <g id="drought"><path d="M8 1.5 C11 5.5 12.5 7.5 12.5 10 A4.5 4.5 0 0 1 3.5 10 C3.5 7.5 5 5.5 8 1.5Z" fill="currentColor"/></g>
+    <g id="double"><path d="M5.5 2.5 V10 A2.2 2.2 0 1 1 1.6 10 M13.5 2.5 V10 A2.2 2.2 0 1 1 9.6 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+    <g id="equal"><path d="M3 5.5 H13 M3 10.5 H13" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></g>
+    <g id="lead"><path d="M8 14 V3 M3.5 7.5 L8 3 L12.5 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="everyone"><path d="M8 14 L2.5 8.5 A3 3 0 0 1 8 4.5 A3 3 0 0 1 13.5 8.5Z" fill="currentColor"/></g>
+    <g id="winner"><path d="M4.5 2.5 H11.5 V6 A3.5 3.5 0 0 1 4.5 6Z M8 9.5 V12 M5 13.5 H11" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="last"><path d="M4 14.5 V2 M4 2.5 H12.5 L10.5 5.5 L12.5 8.5 H4" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></g>
+    <g id="comeback"><path d="M12.5 11 A5 5 0 1 1 11 4.5 M11 1.5 V4.8 H7.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+  </defs>
+</svg>
+
+<h1>Badges: how should a big day look?</h1>
+<p class="intro">Jase is having a big day (13 awards, 9 different kinds); Matt has 4. Each version shows the same awards a different way. To make room, the points have moved into the name tag ("JASE 120") in every version. What each symbol means is listed at the bottom.</p>
+
+<div class="grid">
+  <section class="board">
+    <h2><span>A</span>Coin row</h2>
+    <p class="think">A row of coins under the count, one per kind of award, with a little number for repeats.</p>
+    <div class="wrap"><div class="screen" id="vA"></div></div>
+  </section>
+  <section class="board">
+    <h2><span>B</span>Coins up the sides</h2>
+    <p class="think">Every award is its own coin, stacking up both sides of the count, so a big day really looks full.</p>
+    <div class="wrap"><div class="screen" id="vB"></div></div>
+  </section>
+  <section class="board">
+    <h2><span>C</span>Pins on the name board</h2>
+    <p class="think">The name tag becomes a cream board, and the awards are pinned to it like badges on a cap.</p>
+    <div class="wrap"><div class="screen" id="vC"></div></div>
+  </section>
+  <section class="board">
+    <h2><span>D</span>Coloured gems</h2>
+    <p class="think">No symbols: each award is a small gem in its own colour, in a row under the count. Quick to see "lots", but you learn the colours in the app.</p>
+    <div class="wrap"><div class="screen" id="vD"></div></div>
+  </section>
+</div>
+
+<div class="legend" id="legend"><h2>What the symbols mean</h2></div>
+
+<script>
+const NAMES = { first: 'First Blood', early: 'Early Bird', golden: 'Golden Hour', night: 'Night Owl', streak: 'Hot Streak', fire: 'On Fire',
+  hat: 'Hat Trick', drought: 'Drought Breaker', double: 'Double Hookup', equal: 'Equaliser', lead: 'Lead Change', everyone: 'Everyone Scores',
+  winner: 'Trip Winner', last: 'Last Cast', comeback: 'Comeback' };
+const GEM = { first: '#e53935', early: '#ffb74d', golden: '#ffd600', night: '#5c6bc0', streak: '#ff7043', fire: '#d81b60', hat: '#8d6e63',
+  drought: '#4fc3f7', double: '#26a69a', equal: '#bdbdbd', lead: '#9ccc65', everyone: '#f06292', winner: '#ffca28', last: '#7e57c2', comeback: '#66bb6a' };
+// Awards in the order earned.
+const JASE = ['first', 'early', 'golden', 'streak', 'lead', 'hat', 'lead', 'double', 'streak', 'fire', 'drought', 'lead', 'golden'];
+const MATT = ['double', 'equal', 'golden', 'equal'];
+const anglers = [
+  { name: 'JASE', colour: '#4CAF50', count: 7, pts: 245, awards: JASE },
+  { name: 'MATT', colour: '#FF5722', count: 5, pts: 50, awards: MATT },
+];
+const HALF = [{ top: 26 }, { top: 187 }]; // each half is 133 px of water
+const icon = (id, size) => `<svg viewBox="0 0 16 16" width="${size}" height="${size}" style="color:#4a2c17"><use href="#${id}"/></svg>`;
+const kinds = list => { const m = new Map(); list.forEach(a => m.set(a, (m.get(a) || 0) + 1)); return [...m]; };
+const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
+
+function frame(id) {
+  const s = document.getElementById(id);
+  s.innerHTML = '<div class="pic"></div><div class="bar"><span>6:42 pm</span><span>81%</span></div>';
+  return s;
+}
+function tag(s, a, top) {
+  s.append(el(`<div class="tag" style="top:${top}px"><i style="background:${a.colour}"></i>${a.name}<small>${a.pts}</small></div>`));
+}
+function coin(s, id, x, y, n) {
+  s.append(el(`<div class="coin" style="left:${x}px;top:${y}px">${icon(id, 10)}${n > 1 ? `<b>${n}</b>` : ''}</div>`));
+}
+
+// A: one coin per kind, centred rows under the count
+(() => { const s = frame('vA');
+  anglers.forEach((a, i) => { const t = HALF[i].top;
+    tag(s, a, t + 16);
+    s.append(el(`<div class="digits" style="top:${t + 40}px">${a.count}</div>`));
+    const k = kinds(a.awards), per = 9, step = 18;
+    k.forEach(([id, n], j) => { const row = Math.floor(j / per), inRow = Math.min(per, k.length - row * per);
+      const x0 = (172 - (inRow * step - 4)) / 2; coin(s, id, x0 + (j % per) * step, t + 114 + row * 19, n); });
+  }); })();
+
+// B: every award its own coin, filling columns either side of the count
+(() => { const s = frame('vB');
+  const cols = [8, 26, 131, 149];
+  anglers.forEach((a, i) => { const t = HALF[i].top;
+    tag(s, a, t + 18);
+    s.append(el(`<div class="digits" style="top:${t + 48}px">${a.count}</div>`));
+    a.awards.forEach((id, j) => { const c = [0, 3, 1, 2][j % 4], row = Math.floor(j / 4);
+      coin(s, id, cols[c], t + 112 - row * 19, 1); });
+  }); })();
+
+// C: pins on a cream name board
+(() => { const s = frame('vC');
+  anglers.forEach((a, i) => { const t = HALF[i].top;
+    const per = 8, rows = Math.max(1, Math.ceil(a.awards.length / per)), h = 22 + rows * 16;
+    const b = el(`<div class="pinboard" style="top:${t + 10}px;height:${h}px"><span class="name"><i style="background:${a.colour}"></i>${a.name}</span><span class="score">${a.pts} pts</span></div>`);
+    s.append(b);
+    a.awards.forEach((id, j) => { const c = el(`<div class="coin" style="left:${6 + (j % per) * 15.5}px;top:${21 + Math.floor(j / per) * 16}px">${icon(id, 8)}</div>`); b.append(c); });
+    s.append(el(`<div class="digits" style="top:${t + 14 + h + Math.max(0, (133 - 14 - h - 72) / 2) - 2}px">${a.count}</div>`));
+  }); })();
+
+// D: gems in a row under the count
+(() => { const s = frame('vD');
+  anglers.forEach((a, i) => { const t = HALF[i].top;
+    tag(s, a, t + 16);
+    s.append(el(`<div class="digits" style="top:${t + 40}px">${a.count}</div>`));
+    const per = 13, step = 12.5;
+    a.awards.forEach((id, j) => { const row = Math.floor(j / per), inRow = Math.min(per, a.awards.length - row * per);
+      const x0 = (172 - (inRow * step - 5)) / 2;
+      s.append(el(`<div class="gem" style="left:${x0 + (j % per) * step}px;top:${t + 117 + row * 13}px;background:${GEM[id]}"></div>`)); });
+  }); })();
+
+const lg = document.getElementById('legend');
+Object.entries(NAMES).forEach(([id, name]) => lg.append(el(`<div>${icon(id, 26)}<span style="display:inline-block;width:10px;height:10px;transform:rotate(45deg);background:${GEM[id]};border:1.5px solid #4a2c17"></span>${name}</div>`)));
+</script>
+</body>
+</html>

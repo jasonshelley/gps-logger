@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip screen directions</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f4f1ea; --ink: #1d1d1f; --muted: #5d5a55; --card: #ffffff; --line: #ddd7cc;
+          --cream: #fbeccb; --brown: #4a2c17; --wood1: #8a5a34; --wood2: #6b4226; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--muted); margin: 0 0 24px; max-width: 72ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(392px, 1fr)); gap: 20px; align-items: start; }
+  .board { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .board h2 { margin: 0; font-size: 18px; }
+  .board h2 span { display: inline-block; min-width: 28px; height: 28px; line-height: 28px; text-align: center; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; margin-right: 8px; }
+  .think { color: var(--muted); margin: 4px 0 12px; }
+  .phone { width: 360px; border-radius: 22px; overflow: hidden; box-shadow: 0 0 0 7px #111, 0 8px 20px rgba(0,0,0,.25); margin: 8px; position: relative; font-family: Roboto, sans-serif; background: #fbf7ef; color: #2b2118; }
+  .fold { position: absolute; left: -7px; right: -7px; top: 800px; border-top: 2px dashed #e03131; z-index: 5; }
+  .fold span { position: absolute; right: 10px; top: -20px; font: 600 11px system-ui; color: #e03131; background: #fff; padding: 0 4px; border-radius: 3px; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } .phone { transform: scale(.85); transform-origin: 0 0; } }
+
+  .map { height: 380px; position: relative; }
+  .map svg { display: block; }
+  .rb { position: absolute; top: 36px; width: 40px; height: 40px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.25); display: flex; align-items: center; justify-content: center; font-size: 18px; color: #333; }
+  .sheet { position: relative; margin-top: -24px; border-radius: 24px 24px 0 0; padding: 10px 16px 24px; background: #fbf7ef; box-shadow: 0 -2px 10px rgba(0,0,0,.15); }
+  .handle { width: 36px; height: 4px; border-radius: 2px; background: #c9bba3; margin: 0 auto 12px; }
+  .tday { font-size: 12px; font-weight: 700; letter-spacing: .8px; color: #8a5a34; }
+  .tname { font-family: Fredoka; font-weight: 700; font-size: 24px; line-height: 1.15; }
+  .ttime { font-size: 13px; opacity: .75; }
+  .replay { display: flex; align-items: center; gap: 10px; margin: 12px 0 14px; }
+  .play { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 18px; flex: none; }
+  .track { flex: 1; height: 4px; border-radius: 2px; background: #e6d9c0; position: relative; }
+  .track::after { content: ''; position: absolute; left: 0; top: -5px; width: 14px; height: 14px; border-radius: 50%; background: #8a5a34; }
+  .spd { font-size: 13px; font-weight: 700; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+  .tile { border-radius: 14px; padding: 10px 12px; background: #fff; border: 1px solid #eadfcb; }
+  .tile small { display: block; font-size: 11px; opacity: .7; }
+  .tile b { font-size: 16px; font-weight: 700; }
+  .sec { font-family: Fredoka; font-weight: 700; font-size: 20px; margin: 18px 0 8px; display: flex; align-items: baseline; gap: 8px; }
+  .sec em { font-style: normal; opacity: .5; }
+  .card { border-radius: 16px; padding: 12px; background: #fff; border: 1px solid #eadfcb; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+  .rank { width: 30px; font-family: Fredoka; font-weight: 700; color: #8a5a34; }
+  .chip { font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px; background: #f3e6c8; }
+  .chip i, .tag i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .fish { font-size: 13px; opacity: .7; }
+  .award { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid #f1e8d6; font-size: 14px; }
+  .award .when { margin-left: auto; font-size: 12px; opacity: .6; }
+  .award .plus { font-family: Fredoka; font-weight: 700; color: #6b4226; width: 32px; text-align: right; }
+  .catch { display: flex; gap: 10px; }
+  .num { width: 32px; height: 32px; border-radius: 50%; color: #fff; font-family: Fredoka; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none; -webkit-text-stroke: 3px rgba(0,0,0,.35); paint-order: stroke fill; }
+  .cwho { font-family: Fredoka; font-weight: 600; font-size: 16px; }
+  .cwhen { font-size: 12px; opacity: .7; }
+  .conds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .cond { font-size: 12px; padding: 3px 8px; border-radius: 8px; background: #f6efe2; }
+  .photo { width: 64px; height: 64px; border-radius: 10px; flex: none; margin-left: auto; background: linear-gradient(135deg, #8fb3c4, #5d8a73); }
+
+  .fd { font-family: Fredoka; font-weight: 700; color: #fff; -webkit-text-stroke: 6px #000; paint-order: stroke fill; text-shadow: 2px 2px 0 rgba(0,0,0,.5); line-height: 1.05; }
+  .coin { width: 16px; height: 16px; border-radius: 50%; background: var(--cream); border: 1.5px solid var(--brown); box-shadow: 0 1px 0 var(--brown); position: relative; display: inline-block; flex: none; }
+  .coin svg { position: absolute; inset: 1.5px; width: 10px; height: 10px; color: var(--brown); }
+  .coin.big { width: 30px; height: 30px; border-width: 2px; box-shadow: 0 2px 0 var(--brown); }
+  .coin.big svg { inset: 4px; width: 18px; height: 18px; }
+  .coins { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+  .wood { background: repeating-linear-gradient(0deg, rgba(0,0,0,.10) 0 1px, transparent 1px 4px), linear-gradient(180deg, var(--wood1), var(--wood2)); }
+  .plank { font-family: Fredoka; font-weight: 700; font-size: 12px; padding: 1px 9px; color: var(--cream); border: 1.5px solid #3b2313; border-radius: 3px; box-shadow: 0 2px 0 #2a180c; -webkit-text-stroke: 2.5px #3b2313; paint-order: stroke fill; white-space: nowrap; }
+  .tag { padding: 1px 12px; background: var(--cream); color: var(--brown); border: 2px solid var(--brown); border-radius: 8px; font-family: Fredoka; font-weight: 700; font-size: 16px; box-shadow: 0 2px 0 var(--brown); display: inline-flex; align-items: center; gap: 5px; }
+
+  /* B: lake scoreboard at the top of the sheet */
+  .scoreboard { margin: 4px -16px 14px; height: 210px; position: relative; color: #fff; background: url('../../../assets/backgrounds/morning.jpg') center -150px / 400px auto no-repeat; }
+  .scoreboard::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.25), rgba(0,0,0,0) 40%, rgba(0,0,0,.3)); }
+  .scoreboard > * { position: relative; z-index: 1; }
+  .halves { display: flex; padding-top: 14px; }
+  .half { flex: 1; display: flex; flex-direction: column; align-items: center; }
+  .hcoins { display: flex; gap: 3px; margin-top: 8px; flex-wrap: wrap; justify-content: center; max-width: 150px; }
+  .winner { position: absolute; left: 0; right: 0; bottom: 0; height: 28px; display: flex; justify-content: center; align-items: center; font-family: Fredoka; font-weight: 600; font-size: 14px; color: var(--cream); border-top: 2px solid #3b2313; }
+  .winner span { -webkit-text-stroke: 3px #3b2313; paint-order: stroke fill; }
+
+  /* C: cabin sheet */
+  .C .sheet { background: #f3e6c8; border-top: 3px solid var(--brown); }
+  .C .handle { background: var(--wood2); height: 6px; width: 48px; border-radius: 3px; }
+  .C .tile, .C .card { background: var(--cream); border: 2px solid var(--brown); box-shadow: 0 2px 0 var(--brown); border-radius: 10px; color: var(--brown); }
+  .C .board-wood { padding: 10px; border-radius: 10px; border: 2px solid #3b2313; box-shadow: 0 3px 0 #2a180c; }
+  .C .board-wood .row { background: var(--cream); border: 2px solid var(--brown); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
+  .C .board-wood .title { font-family: Fredoka; font-weight: 700; color: var(--cream); -webkit-text-stroke: 3px #3b2313; paint-order: stroke fill; font-size: 16px; margin: 0 0 8px 2px; letter-spacing: .5px; }
+  .C .cond { background: #f3e6c8; border: 1px solid #c9a97a; }
+
+  /* D: badge wall */
+  .wall { display: flex; flex-direction: column; gap: 12px; }
+  .wall .who { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .wall .coins { gap: 8px; }
+  .wall .cap { font-size: 10px; text-align: center; width: 44px; line-height: 1.1; margin-top: 3px; opacity: .75; }
+  .wall .item { display: flex; flex-direction: column; align-items: center; width: 44px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="first"><path d="M6 5 L9 3 V13 M6 13 H12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="early"><path d="M2 12 H14 M4.5 12 A3.5 3.5 0 0 1 11.5 12 M8 3 V5.5 M3.5 5.5 L5 7 M12.5 5.5 L11 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+    <g id="golden"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1.5 V3.5 M8 12.5 V14.5 M1.5 8 H3.5 M12.5 8 H14.5 M3.4 3.4 L4.8 4.8 M11.2 11.2 L12.6 12.6 M12.6 3.4 L11.2 4.8 M4.8 11.2 L3.4 12.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+    <g id="streak"><path d="M8 1.5 C10.5 4.5 12.5 6 12.5 9.5 A4.5 4.5 0 0 1 3.5 9.5 C3.5 7.5 5 6.5 5.5 4.5 C6.5 5.5 7 6.5 7.5 7.5 C8 5.5 8 3.5 8 1.5Z" fill="currentColor"/></g>
+    <g id="hat"><path d="M5 3 H11 V11 H5Z M2 11.5 H14" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g>
+    <g id="lead"><path d="M8 14 V3 M3.5 7.5 L8 3 L12.5 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="double"><path d="M5.5 2.5 V10 A2.2 2.2 0 1 1 1.6 10 M13.5 2.5 V10 A2.2 2.2 0 1 1 9.6 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+    <g id="winner"><path d="M4.5 2.5 H11.5 V6 A3.5 3.5 0 0 1 4.5 6Z M8 9.5 V12 M5 13.5 H11" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="last"><path d="M4 14.5 V2 M4 2.5 H12.5 L10.5 5.5 L12.5 8.5 H4" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></g>
+    <g id="map">
+      <rect width="360" height="380" fill="#aad3df"/>
+      <path d="M0 0 H360 V90 C300 120 260 70 200 100 S90 60 0 120Z" fill="#e8eadf"/>
+      <path d="M0 300 C60 270 120 320 190 290 S320 300 360 270 V380 H0Z" fill="#e8eadf"/>
+      <path d="M250 150 C280 140 310 170 300 200 S250 230 240 200 S230 160 250 150Z" fill="#dfe6d3"/>
+      <path d="M40 270 C70 230 90 250 120 210" fill="none" stroke="#6366f1" stroke-width="4" stroke-linecap="round"/>
+      <path d="M120 210 C150 170 170 180 200 150" fill="none" stroke="#a3e635" stroke-width="4" stroke-linecap="round"/>
+      <path d="M200 150 C215 135 222 150 214 165 C206 180 220 190 232 178" fill="none" stroke="#0ea5e9" stroke-width="4" stroke-linecap="round"/>
+      <path d="M232 178 C250 160 200 220 160 240 S80 260 50 275" fill="none" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="40" cy="270" r="6" fill="#2b8a3e" stroke="#fff" stroke-width="2"/>
+    </g>
+  </defs>
+</svg>
+
+<h1>The trip screen: how should it look?</h1>
+<p class="intro">One trip, four ways. The map stays a map; what changes is the sheet that slides up over it: the trip's details, replay, the Match report (who won and every award) and the catches. Each phone is shown scrolled all the way down; the red dashed line is the bottom of the screen when the trip first opens.</p>
+
+<div class="grid" id="grid"></div>
+
+<template id="tmpl"><section class="board"><h2><span></span></h2><p class="think"></p><div class="phone"></div></section></template>
+
+<script>
+const coin = (id, big) => `<span class="coin${big ? ' big' : ''}"><svg viewBox="0 0 16 16"><use href="#${id}"/></svg></span>`;
+const NAMES = { first: 'First Blood', early: 'Early Bird', golden: 'Golden Hour', streak: 'Hot Streak', hat: 'Hat Trick', lead: 'Lead Change', double: 'Double Hookup', winner: 'Trip Winner', last: 'Last Cast' };
+const A = [
+  { id: 'first', who: 'Jase', t: '5:41 am', p: 25 }, { id: 'early', who: 'Jase', t: '5:41 am', p: 10 }, { id: 'golden', who: 'Jase', t: '6:20 am', p: 10 },
+  { id: 'double', who: 'Matt', t: '6:58 am', p: 20 }, { id: 'double', who: 'Jase', t: '6:58 am', p: 20 }, { id: 'streak', who: 'Jase', t: '7:30 am', p: 25 },
+  { id: 'hat', who: 'Jase', t: '7:44 am', p: 25 }, { id: 'lead', who: 'Matt', t: '9:12 am', p: 10 }, { id: 'last', who: 'Jase', t: '11:05 am', p: 25 }, { id: 'winner', who: 'Jase', t: 'end', p: 50 },
+];
+const P = { Jase: { col: '#4CAF50', fish: 7, pts: 0 }, Matt: { col: '#FF5722', fish: 5, pts: 0 } };
+A.forEach(a => P[a.who].pts += a.p);
+const by = who => A.filter(a => a.who === who).map(a => a.id);
+
+const map = `<div class="map"><svg viewBox="0 0 360 380" width="360" height="380"><use href="#map"/>
+  <circle cx="120" cy="210" r="9" fill="#4CAF50" stroke="#fff" stroke-width="2"/><circle cx="200" cy="150" r="9" fill="#4CAF50" stroke="#fff" stroke-width="2"/><circle cx="214" cy="165" r="9" fill="#FF5722" stroke="#fff" stroke-width="2"/><circle cx="160" cy="240" r="9" fill="#FF5722" stroke="#fff" stroke-width="2"/></svg>
+  <div class="rb" style="left:12px">&#8592;</div><div class="rb" style="right:60px">&#9678;</div><div class="rb" style="right:12px">&#8679;</div></div>`;
+const head = (playCls) => `<div class="handle"></div><div class="tday">SAT 6 DEC</div><div class="tname">Saturday morning</div><div class="ttime">5:12 am – 11:24 am</div>
+  <div class="replay"><div class="play ${playCls}">&#9654;</div><div class="track"></div><div class="spd">60×</div></div>`;
+const stats = `<div class="stats">${[['Duration', '6h 12m'], ['Distance', '23.4 km'], ['On the water', '5h 40m'], ['Max speed', '31 km/h'], ['Sunrise · sunset', '5:39 am · 7:58 pm'], ['Moon', '62%']].map(([l, v]) => `<div class="tile"><small>${l}</small><b>${v}</b></div>`).join('')}</div>`;
+const catches = (withCoins) => `<div class="sec">Catches <em>12</em></div>
+  ${[{ n: 1, who: 'Jase', ord: '1st', t: '5:41 am · 2 min after sunrise', aw: ['first', 'early'] }, { n: 1, who: 'Matt', ord: '1st', t: '6:58 am · 1h 19m after sunrise', aw: ['double'] }].map(c => `<div class="card" style="margin-bottom:10px">
+    <div class="catch"><div class="num" style="background:${P[c.who].col}">${c.n}</div><div><div class="cwho">${c.who}'s ${c.ord} catch</div><div class="cwhen">${c.t}</div>
+    ${withCoins ? `<div class="coins" style="margin-top:6px">${c.aw.map(id => coin(id)).join('')}<span class="fish" style="margin-left:4px">${c.aw.map(id => NAMES[id]).join(', ')}</span></div>` : ''}</div><div class="photo"></div></div>
+    <div class="conds"><span class="cond">&#9728; Golden hour</span><span class="cond">&#x1F32C; 8 kn SE</span><span class="cond">&#8776; 0.6 m · 7 s</span><span class="cond">21.4 °C water</span></div></div>`).join('')}`;
+const standings = (plankCls) => ['Jase', 'Matt'].sort((a, b) => P[b].pts - P[a].pts).map((w, i) => `<div class="row"><span class="rank">${i + 1}${i ? 'ND' : 'ST'}</span><span class="chip"><i style="background:${P[w].col}"></i>${w}</span><span class="fish">${P[w].fish} fish</span><span style="margin-left:auto" class="plank ${plankCls}">${P[w].pts} pts</span></div>`).join('');
+const awardList = () => A.map(a => `<div class="award">${coin(a.id)}<span><b>${NAMES[a.id]}</b> · ${a.who}</span><span class="when">${a.t}</span><span class="plus">+${a.p}</span></div>`).join('');
+
+const V = [
+  { k: 'A', cls: 'A', title: 'Warm and plain', think: 'Same warm cards as the home screen. The Match report is a card with the standings and every award, each with its coin.',
+    html: () => map + `<div class="sheet">${head('wood" style="color:#fbeccb')}${stats}<div class="sec">Match report</div><div class="card">${standings('wood')}${awardList()}</div>${catches(false)}</div>` },
+  { k: 'B', cls: 'B', title: 'Lake scoreboard', think: 'The sheet opens with a scoreboard like the home banner, on the picture for the time of day the trip started. Each catch card shows the coins it earned.',
+    html: () => map + `<div class="sheet">${head('wood" style="color:#fbeccb')}
+      <div class="scoreboard"><div class="halves">${['Jase', 'Matt'].map(w => `<div class="half"><span class="tag"><i style="background:${P[w].col}"></i>${w.toUpperCase()}</span><div class="fd" style="font-size:56px;margin-top:2px">${P[w].fish}</div><span class="plank wood">${P[w].pts} pts</span><div class="hcoins">${by(w).map(id => coin(id)).join('')}</div></div>`).join('')}</div>
+      <div class="winner wood"><span>${coin('winner')} Jase wins the trip</span></div></div>
+      ${stats}<div class="sec">Every award</div><div class="card">${awardList()}</div>${catches(true)}</div>` },
+  { k: 'C', cls: 'C', title: 'Cabin sheet', think: 'The sheet is cream with a brown edge, like the logger’s labels. The standings sit on a wooden board.',
+    html: () => map + `<div class="sheet">${head('wood" style="color:#fbeccb;border:2px solid #3b2313')}${stats}<div class="sec">Match report</div>
+      <div class="board-wood wood"><div class="title">STANDINGS</div>${standings('wood')}</div><div class="card" style="margin-top:10px">${awardList()}</div>${catches(false)}</div>` },
+  { k: 'D', cls: 'D', title: 'Badge wall', think: 'The Match report is each angler’s badges as big coins with their names, like a sash. Points and fish sit beside the name.',
+    html: () => map + `<div class="sheet">${head('wood" style="color:#fbeccb')}${stats}<div class="sec">Match report</div>
+      <div class="card wall">${['Jase', 'Matt'].sort((a, b) => P[b].pts - P[a].pts).map((w, i) => `<div><div class="who"><span class="rank">${i + 1}${i ? 'ND' : 'ST'}</span><span class="chip"><i style="background:${P[w].col}"></i>${w}</span><span class="fish">${P[w].fish} fish</span><span class="plank wood" style="margin-left:auto">${P[w].pts} pts</span></div>
+        <div class="coins">${by(w).map(id => `<div class="item">${coin(id, true)}<div class="cap">${NAMES[id]}</div></div>`).join('')}</div></div>`).join('')}</div>${catches(true)}</div>` },
+];
+
+const grid = document.getElementById('grid');
+for (const v of V) {
+  const n = document.getElementById('tmpl').content.cloneNode(true);
+  n.querySelector('h2 span').textContent = v.k;
+  n.querySelector('h2').append(v.title);
+  n.querySelector('.think').textContent = v.think;
+  const p = n.querySelector('.phone');
+  p.classList.add(v.cls);
+  p.innerHTML = v.html() + '<div class="fold"><span>bottom of the screen on opening</span></div>';
+  grid.append(n);
+}
+</script>
+</body>
+</html>

@@ -77,6 +77,21 @@ void main() {
     expect((await repo.undatedCatches()).map((c) => c.angler), ['Jase', 'Matt']);
   });
 
+  test("the all-time heat map has every trip's placed catches, without the demo's", () async {
+    await import('gps20261108.csv');
+    final one = (await repo.placedCatches()).length;
+    expect(one, greaterThan(0));
+    final bytes = File('test/fixtures/gps20261110.csv').readAsBytesSync();
+    await repo.importLog('sample-gps20261110.csv', bytes, Crc32.of(bytes));
+    expect(await repo.trips(), hasLength(3));
+    expect(await repo.placedCatches(), hasLength(one));
+    await repo.removeSamples();
+    await import('gps20261110.csv');
+    final all = await repo.placedCatches();
+    expect(all.length, greaterThan(one));
+    expect(all.every((c) => c.event.hasPosition), isTrue);
+  });
+
   test('conditions cache', () async {
     final bytes = File('test/fixtures/gps20261108.csv').readAsBytesSync();
     await repo.importLog('gps20261108.csv', bytes, Crc32.of(bytes));

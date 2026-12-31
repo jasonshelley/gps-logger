@@ -8,6 +8,7 @@ asking for the picture. The image is the real frame LVGL draws, pixel for pixel
 Example (PowerShell, from the project folder):
   C:\\pio\\venv\\Scripts\\python.exe tools\\screenshot.py screen.png
   C:\\pio\\venv\\Scripts\\python.exe tools\\screenshot.py screen.png --scale 1
+  C:\\pio\\venv\\Scripts\\python.exe tools\\screenshot.py scores.png --send page
 """
 import argparse
 import struct
@@ -47,6 +48,9 @@ def main():
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--delay", type=float, default=6.0, help="seconds after boot before the picture (default 6)")
     ap.add_argument("--scale", type=int, default=3, help="enlarge each pixel this many times (default 3)")
+    ap.add_argument("--send", action="append", default=[], metavar="CMD",
+                    help="a console command to send before the picture, e.g. --send page or "
+                         "--send \"sign catch 1\" (repeat for more; each gets a second to draw)")
     args = ap.parse_args()
 
     if not args.port:
@@ -84,6 +88,9 @@ def main():
         else:
             print("[screenshot.py] no 'Ready.' seen; asking anyway", file=sys.stderr)
         time.sleep(args.delay)
+        for cmd in args.send:
+            port.write(cmd.encode("ascii") + b"\n")
+            time.sleep(1.0)
         port.reset_input_buffer()
         pending.clear()
         port.write(b"screenshot\n")

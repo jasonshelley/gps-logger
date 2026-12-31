@@ -4,39 +4,90 @@ import 'dart:typed_data';
 import 'package:universal_ble/universal_ble.dart';
 
 import '../sync/logger_session.dart';
+import 'logger_link.dart';
 import 'protocol.dart';
 
-/// Finds the logger. It only advertises while its switch is on Transfer.
-class LoggerScanner {
-  /// Scans for up to [timeout] and returns the first logger seen (the
-  /// strongest one if several turn up in the first second), or null.
-  static Future<BleDevice?> findLogger({Duration timeout = const Duration(seconds: 12)}) async {
-    final found = <BleDevice>[];
-    final first = Completer<void>();
-    final sub = UniversalBle.scanStream.listen((d) {
-      final advertisesService = d.services.any((s) => s.toLowerCase() == serviceUuid);
-      if (!advertisesService && d.name != advertisedName) return;
-      found.removeWhere((x) => x.deviceId == d.deviceId);
-      found.add(d);
-      if (!first.isCompleted) first.complete();
-    });
+/// The phone's Bluetooth, for [LoggerLink].
+class BleRadio implements LoggerRadio {
+  const BleRadio();
+
+  /// Android quietly downgrades a scan that has run for 30 minutes, so start a new one before that.
+  static const _renewScan = Duration(minutes: 20);
+
+  /// The logger advertises once a second to save its battery. Listen closely at
+  /// first, so opening the app finds it at once, then ease off for the phone's battery.
+  static const _closely = Duration(seconds: 30);
+
+  @override
+  Future<bool> ready() async {
     try {
-      await UniversalBle.startScan(scanFilter: ScanFilter(withServices: [serviceUuid]));
-      await first.future.timeout(timeout, onTimeout: () {});
-      if (found.isNotEmpty) {
-        // Give a second logger nearby a moment to show up, then take the closest.
-        await Future<void>.delayed(const Duration(milliseconds: 800));
-      }
-    } finally {
-      await sub.cancel();
+      return await UniversalBle.hasPermissions() &&
+          await UniversalBle.getBluetoothAvailabilityState() == AvailabilityState.poweredOn;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Stream<void> get changes => UniversalBle.availabilityStream;
+
+  @override
+  Stream<FoundLogger> adverts() {
+    StreamSubscription<BleDevice>? sub;
+    Timer? renew, ease;
+    Future<void> scan(AndroidScanMode mode) => UniversalBle.startScan(
+          scanFilter: ScanFilter(withServices: [serviceUuid]),
+          platformConfig: PlatformConfig(android: AndroidOptions(scanMode: mode)),
+        );
+    Future<void> stop() async {
       try {
         await UniversalBle.stopScan();
       } catch (_) {}
     }
-    if (found.isEmpty) return null;
-    found.sort((a, b) => (b.rssi ?? -999).compareTo(a.rssi ?? -999));
-    return found.first;
+
+    late final StreamController<FoundLogger> out;
+    out = StreamController<FoundLogger>(
+      onListen: () async {
+        sub = UniversalBle.scanStream.listen((d) {
+          final advertisesService = d.services.any((s) => s.toLowerCase() == serviceUuid);
+          if (!advertisesService && d.name != advertisedName) return;
+          if (!out.isClosed) out.add((id: d.deviceId, name: d.name ?? advertisedName, rssi: d.rssi ?? -999));
+        });
+        Future<void> again() async {
+          await stop();
+          if (out.isClosed || !out.hasListener) return;
+          try {
+            await scan(AndroidScanMode.balanced);
+          } catch (e) {
+            if (!out.isClosed) out.addError(e);
+          }
+        }
+
+        ease = Timer(_closely, again);
+        renew = Timer.periodic(_renewScan, (_) => again());
+        try {
+          await scan(AndroidScanMode.lowLatency);
+          // Cancelled while the scan was starting.
+          if (!out.hasListener) await stop();
+        } catch (e) {
+          if (!out.isClosed && out.hasListener) out.addError(e);
+        }
+      },
+      onCancel: () async {
+        ease?.cancel();
+        renew?.cancel();
+        await sub?.cancel();
+        await stop();
+      },
+    );
+    return out.stream;
   }
+
+  @override
+  Future<LoggerTransport> connect(String id) => BleLoggerTransport.connect(id);
+
+  @override
+  Future<void> close(LoggerTransport transport) => (transport as BleLoggerTransport).close();
 }
 
 /// The logger's GATT service over Bluetooth LE.

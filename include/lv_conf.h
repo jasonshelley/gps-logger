@@ -4,7 +4,7 @@
  *
  * Started from LVGL's lv_conf_template.h for 8.3.x. Changes from the template:
  *  - content enabled (#if 1)
- *  - LV_MEM_SIZE 40 KB
+ *  - LV_MEM_SIZE 72 KB (the retro pages have many small objects)
  *  - LV_TICK_CUSTOM 1 using esp_timer_get_time(), so no tick timer is needed
  *  - Montserrat 12, 20 and 24 enabled (14 is the default font)
  *
@@ -52,7 +52,7 @@
 #define LV_MEM_CUSTOM 0
 #if LV_MEM_CUSTOM == 0
     /*Size of the memory available for `lv_mem_alloc()` in bytes (>= 2kB)*/
-    #define LV_MEM_SIZE (40U * 1024U)          /*[bytes]*/
+    #define LV_MEM_SIZE (72U * 1024U)          /*[bytes]*/
 
     /*Set an address for the memory pool instead of allocating it as a normal array. Can be in external SRAM too.*/
     #define LV_MEM_ADR 0     /*0: unused*/

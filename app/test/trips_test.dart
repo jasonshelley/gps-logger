@@ -52,21 +52,21 @@ void main() {
     expect(s.bounds!.minLat, -33.80);
   });
 
-  test('stats ignore GPS jumps, poor fixes and gaps where the logger was off', () {
+  test('distance ignores GPS jumps, poor fixes and gaps; max speed and bounds use every point', () {
     final s = computeTripStats([
       pt(0, -33.80, 151.2),
       pt(5, -33.70, 151.2), // 11 km in 5 s, back within 30 s: a glitch
       pt(10, -33.80, 151.2),
-      pt(60, -33.70, 151.2, 90, 9.9), // HDOP 9.9: ignored, speed and all
+      pt(60, -33.70, 151.2, 90, 9.9), // HDOP 9.9: no distance, but drawn as logged
       pt(100, -33.70, 151.2, 90, 9.9),
       pt(10 + 20 * 60, -33.81, 151.2), // after a 20-minute gap: a new anchor
       pt(20 + 20 * 60, -33.8101, 151.2),
     ], const []);
     expect(s.distanceM, 0);
     expect(s.waterS, 0);
-    expect(s.maxSpeedKmh, isNull);
-    expect(s.bounds!.minLat, -33.81); // the ignored points don't stretch it
-    expect(s.bounds!.maxLat, -33.80);
+    expect(s.maxSpeedKmh, 90); // as logged: only readings over 120 km/h are skipped
+    expect(s.bounds!.minLat, -33.8101); // every point, as the map draws them
+    expect(s.bounds!.maxLat, -33.70);
   });
 
   test('sample day with two trips', () {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../ble/protocol.dart';
 import '../data/repository.dart';
 import '../main.dart';
+import 'logger_strip.dart';
 import 'theme.dart';
 
 /// Who is on each of the logger's catch buttons. The logger stores it and
@@ -37,7 +38,14 @@ class _AnglersScreenState extends State<AnglersScreen> {
     super.didChangeDependencies();
     if (_loaded) return;
     _repo = AppScope.of(context).repo;
+    _repo.addListener(_checkPending);
     _load();
+  }
+
+  /// A sync can take the change to the logger while this is open.
+  Future<void> _checkPending() async {
+    final pending = await _repo.buttonsPending();
+    if (mounted && pending != _pending) setState(() => _pending = pending);
   }
 
   Future<void> _load() async {
@@ -59,6 +67,7 @@ class _AnglersScreenState extends State<AnglersScreen> {
 
   @override
   void dispose() {
+    _repo.removeListener(_checkPending);
     for (final r in _rows) {
       r.name.dispose();
     }
@@ -90,12 +99,9 @@ class _AnglersScreenState extends State<AnglersScreen> {
     ];
     await _repo.setButtons(list);
     if (!mounted) return;
-    setState(() {
-      _pending = true;
-      _dirty = false;
-    });
+    setState(() => _dirty = false);
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Saved. It goes to the logger at the next sync.')));
+        .showSnackBar(SnackBar(content: Text('Saved. ${whenSent(AppScope.of(context).sync)}')));
   }
 
   void _changed() => setState(() => _dirty = true);
@@ -152,8 +158,8 @@ class _AnglersScreenState extends State<AnglersScreen> {
                 ),
               const SizedBox(height: 8),
               Text(
-                'The logger has 2 catch buttons, green and yellow, and its screen shows each button\'s angler in '
-                'that colour. A third or fourth angler shows on its screen but can\'t log a catch until more '
+                'The logger has 2 catch buttons (on the coloured keypad, green is 1 and yellow is 2), and its '
+                'screen shows each button\'s angler in the colour above. A third or fourth angler shows on its screen but can\'t log a catch until more '
                 'buttons are fitted.',
                 style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
@@ -175,15 +181,13 @@ class _AnglersScreenState extends State<AnglersScreen> {
               Container(
                 width: 14,
                 height: 14,
-                decoration: BoxDecoration(color: Color(AnglerStyle.loggerButtons[i].$2), shape: BoxShape.circle),
+                decoration: BoxDecoration(color: Color(AnglerStyle.loggerButtons[i]), shape: BoxShape.circle),
               ),
               const SizedBox(width: 8),
             ],
             Expanded(
               child: Text(
-                i < AnglerStyle.loggerButtons.length
-                    ? 'Button ${i + 1} (${AnglerStyle.loggerButtons[i].$1})'
-                    : 'Button ${i + 1}',
+                'Button ${i + 1}',
                 style: t.labelLarge?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
@@ -229,34 +233,37 @@ class _AnglersScreenState extends State<AnglersScreen> {
             ),
             onChanged: (_) => _changed(),
           ),
-          const SizedBox(height: 12),
-          Wrap(spacing: 10, children: [
-            for (var c = 0; c < loggerColours.length; c++)
-              Semantics(
-                label: loggerColourNames[c],
-                selected: r.colour == c,
-                button: true,
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () => setState(() {
-                    r.colour = c;
-                    _dirty = true;
-                  }),
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: Color(AnglerStyle.loggerColour(c)),
-                      shape: BoxShape.circle,
-                      border: r.colour == c
-                          ? Border.all(color: Theme.of(context).colorScheme.onSurface, width: 3)
-                          : null,
+          // The two buttons' colours are fixed; anyone after them has a choice.
+          if (i >= AnglerStyle.loggerButtons.length) ...[
+            const SizedBox(height: 12),
+            Wrap(spacing: 10, children: [
+              for (var c = 0; c < loggerColours.length; c++)
+                Semantics(
+                  label: loggerColourNames[c],
+                  selected: r.colour == c,
+                  button: true,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => setState(() {
+                      r.colour = c;
+                      _dirty = true;
+                    }),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: Color(AnglerStyle.loggerColour(c)),
+                        shape: BoxShape.circle,
+                        border: r.colour == c
+                            ? Border.all(color: Theme.of(context).colorScheme.onSurface, width: 3)
+                            : null,
+                      ),
+                      child: r.colour == c ? const Icon(Icons.check_rounded, size: 18, color: Colors.white) : null,
                     ),
-                    child: r.colour == c ? const Icon(Icons.check_rounded, size: 18, color: Colors.white) : null,
                   ),
                 ),
-              ),
-          ]),
+            ]),
+          ],
         ]),
       ),
     );
