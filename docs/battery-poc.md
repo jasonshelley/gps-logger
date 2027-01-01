@@ -205,7 +205,7 @@ At 2.5 mA a 5200 mAh pack lasts about 3 months switched off; at 1 mA, about 7 mo
 - **Short press while on:** the details page, like BOOT (which will be inside the box).
 - **Plugging in the battery** turns it on, as before.
 - **Auto-off:** on battery, with no movement, no button and no phone for 2 hours (`AUTO_OFF_MS`), it switches itself off, after a one-minute countdown on screen that any button cancels. It's not active on USB or the charger. Anchored for more than 2 hours without a catch, press the power button when the countdown shows (or raise `AUTO_OFF_MS`).
-- **Low battery:** the safe shutdown (`BATT_SHUTDOWN_MV`, off for now) uses the same off state. Turned on with a flat battery, it shows "Battery flat" for 3 s and sleeps again.
+- **Low battery:** the safe shutdown (`BATT_SHUTDOWN_MV`, 3300) uses the same off state. Turned on with a flat battery, it shows "Battery flat" for 3 s and sleeps again.
 - **Charging:** with the TP4056 build, the logger no longer needs switching off with a hard switch to charge: off, it draws far less than the charger's 100 mA "full" threshold, so the charge finishes normally.
 
 **Keep a hard switch?** Recommended: a small switch inside the box, in the battery wire, for storage and as a reset if the firmware ever hangs. Nothing else can restart a hung logger in a sealed box. Day to day, it stays on.
@@ -379,13 +379,13 @@ The battery reading is in (`src/battery.cpp`, PR #1). What happens at low batter
 #define PIN_BATT_ADC          0      // 100k/100k divider from the 5V pin
 #define BATT_LOW_MV           3500   // shown orange
 #define BATT_CRITICAL_MV      3350   // shown red
-#define BATT_SHUTDOWN_MV      0      // safe shutdown; 0 = off for now (see below)
+#define BATT_SHUTDOWN_MV      3300   // safe shutdown; 0 = off (see below)
 #define BATT_SHUTDOWN_HOLD_MS 60000  // must stay low this long, so a spike doesn't trigger it
 #define PIN_GPS_POWER         23     // BC327 base via 1k: LOW = GPS on
 ```
 
 - **Shutdown:** on battery at or below `BATT_SHUTDOWN_MV` for a minute, the logger does a [soft power-off](#soft-power-off) with the reason `low battery <mV> mV`: GPS off (UART pins as inputs), screen asleep, backlight off, deep sleep. The power button wakes it, and if the battery is still flat it says so and sleeps again.
-- **The limit is off (0) for now** (decided 2026-11-30): the logger runs until it browns out, so the power stream shows the whole run and the app can learn the battery curve. The original plan was 3300 mV. Once a few runs are logged, set `BATT_SHUTDOWN_MV` to a safe value; the GPS switch is what makes that shutdown actually save the cells.
+- **The limit is 3300 mV** (2027-01-01). It was off at first so the app could see whole runs down to brown-out. The battery wiring now has no protection board, so this is what stops the cells being run flat. Off, the logger still draws a little, so charge the cells within a few days.
 - **Even with the limit off,** the switch helps at brown-out: when the chip resets, GPIO 23 lets go and the pull-up turns the GPS off. It may come back on each time the chip restarts, though, so a brown-out can turn into a reset loop that keeps draining the cells. A shutdown limit avoids that.
 - **Power button and auto-off:** see [Soft power-off](#soft-power-off) (`PIN_POWER_BUTTON`, `POWER_OFF_HOLD_MS`, `POWER_ON_HOLD_MS`, `AUTO_OFF_MS`).
 - **Console:** `status` shows `GPS power: on/OFF`, and `gps off` / `gps on` switch it by hand, for measuring the GPS's share of the current on the bench.

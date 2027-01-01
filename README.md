@@ -206,7 +206,7 @@ The logger is meant to stay connected to its battery, and the power button turns
 - **A short press** while it's on does what a BOOT press does: if the screen is dim or off it only brightens it; if it's bright it shows the details page.
 - **Auto-off:** only at home. At home, on battery, with no movement, no button press and no phone for 1 hour (`AUTO_OFF_MS`), it switches itself off. While a trip is under way it never does, and the hour starts when the trip ends. With no GPS fix since it was turned on (indoors) it counts as home. For the last minute the screen counts down; any button keeps it on.
 - **Home:** the same home the trips use (Settings > Home in the app: a point and a radius, sent at the next sync, or `home here` on the console). With no home set, a GPS fix in the last 10 minutes counts as away, so it stays on outdoors and only switches off once it's been indoors a while.
-- **Low battery:** below `BATT_SHUTDOWN_MV` it switches off the same way (off, 0, for now). Turned on with a flat battery, it shows "Battery flat" and goes back to sleep.
+- **Low battery:** below `BATT_SHUTDOWN_MV` it switches off the same way (3300 mV). Turned on with a flat battery, it shows "Battery flat" and goes back to sleep.
 
 The logger restarts itself if its program freezes for 2 minutes (`WATCHDOG_MS`) or its Bluetooth won't advertise any more (`BLE_STUCK_MS`), so a closed box never has to be opened for that.
 

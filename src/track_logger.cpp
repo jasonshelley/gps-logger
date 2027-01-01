@@ -308,8 +308,7 @@ void tick(uint32_t nowMs, bool phone, uint8_t backlightPct) {
     writeEvent(utc, nowMs, "clock", -1, nullptr, -1, "");
   }
   // On a low battery, log more often, so the data shows closely when the logger
-  // finally browns out. Nothing stops the logger early: runs to empty are what
-  // the app learns the battery curve from.
+  // runs down to the safe shutdown (checkShutdown).
   bool low = battery::source() == battery::Source::Battery && battery::millivolts() <= BATT_LOW_MV;
   uint32_t interval = low ? POWER_LOG_LOW_INTERVAL_MS : POWER_LOG_INTERVAL_MS;
   if (!s_powerLogged || nowMs - s_lastPowerMs >= interval) {
