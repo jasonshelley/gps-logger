@@ -60,7 +60,7 @@ All three buttons are active low: wire each between its GPIO and GND. The intern
 - GPIO 4 and 5 (labels IO4, IO5): SD CS and MISO, which are also strapping pins. The old sketch had the buttons here.
 - GPIO 6, 7, 14, 15, 21, 22: the LCD. Not on the header.
 - GPIO 8: the RGB LED (the [status light](#status-light)). Not on the header.
-- GPIO 9 (label BOOT): the BOOT button, which shows the details page, as the power button does. Nothing needs it, so it can be shut in the box.
+- GPIO 9 (label BOOT): the BOOT button, which does what the power button does while the logger is on. Nothing needs it, so it can be shut in the box.
 - GPIO 12 and 13 (labels USB_N, USB_P): USB.
 
 IO20 and the TXD/RXD pins are spare (IO0 reads the battery, IO3 is the power button, IO23 switches the GPS's power, IO20 is kept for the charger's PGOOD).
@@ -175,7 +175,7 @@ The LED is on the back of the board, so from the front only its glow can be seen
 
 **Screen:** on for 30 s after any button press and during a firmware update, then dim (10%) to save the battery (`SCREEN_ON_MS` in `config.h`). Both levels are set in the app (Settings, Dev), and a dim level of 0 turns the screen off altogether. It also comes on by itself for a battery warning, when a charge starts or ends, and for the auto-off countdown. Logging carries on and the status light keeps pulsing, which is how to tell a dark logger from one that's switched off. The screen comes on, or brightens, as a button goes down. A catch button still logs its catch, dark or not; BOOT and the power button only turn the screen on. Some power banks switch themselves off below 50–100 mA, which the logger now draws less than.
 
-**BOOT button** (on the board): a press while the screen is dim or off only brightens it. A press while it's on shows the **details page** for 30 s, and another press goes back: date, time with seconds, satellites tracked of visible, HDOP, latitude and longitude, points logged this trip, card state, battery, how long it has run on this pack, when today's trip started, and the firmware's git commit. Holding it for 2 s switches modes (see [Switching modes](#switching-modes)). It never logs anything. (Holding BOOT while resetting still starts the bootloader for flashing.)
+**BOOT button** (on the board): a press while the screen is dim or off only brightens it. A press while it's on shows the **details page** for 30 s, and another press goes back: date, time with seconds, satellites tracked of visible, HDOP, latitude and longitude, points logged this trip, card state, battery, how long it has run on this pack, when today's trip started, and the firmware's git commit. Holding it for 3 s switches the logger off, as the power button does (see [Power](#power)), so a board with no buttons wired up can still be switched off. It can't switch it back on, because GPIO 9 can't wake the chip from deep sleep: tap **RESET** for that. It never logs anything. (Holding BOOT while resetting still starts the bootloader for flashing.)
 
 ### Trip meter
 
@@ -201,8 +201,8 @@ Both follow the movement rule in [docs/metrics.md](docs/metrics.md), which the p
 
 The logger is meant to stay connected to its battery, and the power button turns it on and off:
 
-- **Off:** hold the power button for 3 s. The screen says "Switching off", and the logger writes a `power_off` event, cuts the GPS's power (the transistor switch on GPIO 23), puts the screen to sleep and goes into deep sleep. Estimated draw switched off: 0.5–2.5 mA.
-- **On:** hold any button (red, green or yellow) for about a second. The screen lights straight away with a green bar that fills while you hold; when it's full the logger is on. Let go sooner (a knock in a bag) and it goes back to sleep. Holding a catch button to turn on doesn't log a catch. Plugging in the battery also turns it on.
+- **Off:** hold the power button, or BOOT on the board, for 3 s. The screen says "Switching off", and the logger writes a `power_off` event, cuts the GPS's power (the transistor switch on GPIO 23), puts the screen to sleep and goes into deep sleep. Estimated draw switched off: 0.5–2.5 mA.
+- **On:** hold any button (red, green or yellow) for about a second. The screen lights straight away with a green bar that fills while you hold; when it's full the logger is on. Let go sooner (a knock in a bag) and it goes back to sleep. Holding a catch button to turn on doesn't log a catch. Plugging in the battery also turns it on, and so does a tap of the board's RESET button. BOOT can't.
 - **A short press** while it's on does what a BOOT press does: if the screen is dim or off it only brightens it; if it's bright it shows the details page.
 - **Auto-off:** only at home. At home, on battery, with no movement, no button press and no phone for 1 hour (`AUTO_OFF_MS`), it switches itself off. While a trip is under way it never does, and the hour starts when the trip ends. With no GPS fix since it was turned on (indoors) it counts as home. For the last minute the screen counts down; any button keeps it on.
 - **Home:** the same home the trips use (Settings > Home in the app: a point and a radius, sent at the next sync, or `home here` on the console). With no home set, a GPS fix in the last 10 minutes counts as away, so it stays on outdoors and only switches off once it's been indoors a while.

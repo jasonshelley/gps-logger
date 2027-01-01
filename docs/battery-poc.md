@@ -199,11 +199,11 @@ At 2.5 mA a 5200 mAh pack lasts about 3 months switched off; at 1 mA, about 7 mo
 
 **Behaviour:**
 
-- **Off:** hold the power button 3 s. "Switching off" shows, the logger writes a `power_off` event, cuts the GPS, sleeps the screen and goes into deep sleep. It waits for the button to be released first, so the release doesn't turn it straight back on.
+- **Off:** hold the power button, or the board's BOOT button, 3 s. "Switching off" shows, the logger writes a `power_off` event, cuts the GPS, sleeps the screen and goes into deep sleep. It waits for the button to be released first, so the release doesn't turn it straight back on.
 - **On:** press and hold about 1 s. The chip wakes on any press but goes back to sleep unless the button is still down after 1 s, so a knock in a bag doesn't turn it on. A `power_on` event follows the `boot` event.
 - **A button stuck down** (squashed in a bag): the logger sleeps on a one-minute timer and checks again, instead of waking over and over.
 - **Short press while on:** the details page, like BOOT (which will be inside the box).
-- **Plugging in the battery** turns it on, as before.
+- **Plugging in the battery** turns it on, as before. So does the board's RESET button. BOOT can't: GPIO 9 isn't an LP pin.
 - **Auto-off:** on battery, with no movement, no button and no phone for 2 hours (`AUTO_OFF_MS`), it switches itself off, after a one-minute countdown on screen that any button cancels. It's not active on USB or the charger. Anchored for more than 2 hours without a catch, press the power button when the countdown shows (or raise `AUTO_OFF_MS`).
 - **Low battery:** the safe shutdown (`BATT_SHUTDOWN_MV`, 3300) uses the same off state. Turned on with a flat battery, it shows "Battery flat" for 3 s and sleeps again.
 - **Charging:** with the TP4056 build, the logger no longer needs switching off with a hard switch to charge: off, it draws far less than the charger's 100 mA "full" threshold, so the charge finishes normally.
