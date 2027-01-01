@@ -72,8 +72,9 @@
 // ones that can wake it from deep sleep. It replaces the old mode switch input.
 #define PIN_POWER_BUTTON  3
 // The board's BOOT button. Held at reset it starts the ROM bootloader; after
-// boot it's a plain input (external pull-up): a press wakes the screen and
-// steps through the screen pages.
+// boot it's a plain input (external pull-up) that does what the power button does:
+// a press wakes the screen and steps through the pages, a hold switches off.
+// GPIO 9 isn't an LP pin, so it can't wake the chip: RESET turns it on again.
 #define PIN_BTN_BOOT      9
 
 #define BUTTON_DEBOUNCE_MS    50

@@ -89,7 +89,7 @@ Firmware a0e22d2 (the first stream firmware) wrote rows without a button (`boot`
 | `catch` | A catch button pressed | empty |
 | `undo` | A catch button held 2 s | The catch it cancels: `catch <boot>:<uptime_ms>` of that catch row. Migrated undos say `catch <time_utc>`, or nothing when that catch had no time (then it's the person's latest catch) |
 | `migrated` | After copying old logs into the streams | `files N track N catches N undos N skipped N` |
-| `power_off` | Soft power-off: the power button held 3 s, auto-off, or a low battery | Why: `power button`, `idle at home for 60 min` (`no movement for 120 min` before firmware with the home area), `low battery <mV> mV` (at or below `BATT_SHUTDOWN_MV`, 3300) or `battery flat` (turned on below it) |
+| `power_off` | Soft power-off: the power button or BOOT held 3 s, auto-off, or a low battery | Why: `power button`, `BOOT button`, `idle at home for 60 min` (`no movement for 120 min` before firmware with the home area), `low battery <mV> mV` (at or below `BATT_SHUTDOWN_MV`, 3300) or `battery flat` (turned on below it) |
 | `battery_low` | On battery at or below `BATT_WARN_MV` (3.45 V) for a minute: the "Battery low" notice. Once per pack | empty |
 | `charge_start`, `charge_full`, `charge_end` | The logger worked out from the voltage that the cells went on charge, are full, or came off it ([battery-poc.md](battery-poc.md#charging-display)) | The battery voltage then: `3987 mV` |
 | `gps_config` | Each time the GPS starts or its features are switched, once the chip has answered ([gps-module.md](gps-module.md)) | `sea on ok; southpan off ok; power_save off ok; chip 00070000`: each switch, then `ok`, `refused` or `no_answer` |

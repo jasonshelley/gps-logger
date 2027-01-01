@@ -39,10 +39,10 @@ static_assert(sizeof(kButtonColours) / sizeof(kButtonColours[0]) == kButtons,
               "ANGLER_BUTTON_COLOURS needs one colour per catch button");
 static Button* s_catchButtons[kButtons];
 
-// BOOT: press for Details and back to Catches. (It's inside the box once that's
-// built; the power button does the same.)
-static Button s_boot(PIN_BTN_BOOT, BUTTON_DEBOUNCE_MS, BUTTON_HOLD_MS);
-// Power button: press for the next page (like BOOT), hold to switch off.
+// BOOT, on the board itself: the same as the power button, so the logger can be
+// switched off with no buttons wired up. It can't switch it on again (config.h).
+static Button s_boot(PIN_BTN_BOOT, BUTTON_DEBOUNCE_MS, POWER_OFF_HOLD_MS);
+// Power button: press for the next page, hold to switch off.
 static Button s_power(PIN_POWER_BUTTON, BUTTON_DEBOUNCE_MS, POWER_OFF_HOLD_MS);
 
 static uint32_t s_lastSlowUi = 0;
@@ -308,7 +308,7 @@ void loop() {
   s_screen.buttons(anyDown, now);
 
   if (s_power.takeHold()) power::off("power button");  // never returns
-  s_boot.takeHold();  // does nothing
+  if (s_boot.takeHold()) power::off("BOOT button");
   if (s_boot.takePress() | s_power.takePress()) {
     // A press that turned the screen on does only that; the next one turns the page.
     if (s_screen.pressTurnsPage()) ui::nextPage(now);
