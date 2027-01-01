@@ -6,6 +6,12 @@
 /// it (Jason, 2026-12-31: "I'm very interested in reducing the noise when the
 /// device is stopped", worst "every time after the car or boat stops").
 ///
+/// On foot it's different: where exactly they were is the point, and standing
+/// still as one place was too strong (Jason, 2026-12-31: "With noise, I could
+/// see which side of the rocks I was on. Would a 1d Kalman filter be better?
+/// Still noisy but in between"). So a walk gets a Kalman filter each way, which
+/// takes out the jitter from one second to the next and leaves the rest.
+///
 /// Only what's drawn is changed. The log, the GPX, the distance, the drifts and
 /// the car, walk or boat all come from the points as logged.
 library;
@@ -28,23 +34,29 @@ class _Rule {
   final double seedM, holdM, straysM;
 }
 
-// A walk is over 2.5 km/h, which is 31 m in 45 s, and a drift can be as slow as
+// A car creeping at 2.5 km/h does 31 m in 45 s, and a drift can be as slow as
 // 0.5 km/h, which is 25 m in 3 minutes. So neither is a stop. A parked car stays
-// put until it's driven off, and has 45 m as in ways.dart.
+// put until it's driven off, and has 45 m as in ways.dart. On foot there are no
+// stops, only [_walk].
 const _rules = {
   By.car: _Rule(45 * 1000, 8, 45, straysM: 75),
-  By.foot: _Rule(45 * 1000, 8, 20),
   By.boat: _Rule(3 * 60 * 1000, 8, 15),
 };
 const _strays = 0.15;
 const _leaveM = 8.0; // the way off starts where they were last this close
 
+// The walk's filter: how far out a fix is at HDOP 1, and how much the walking
+// speed changes (m/s after a second). Picked on an hour on the rocks at Yarra
+// Bay, a fix a second: 40 minutes around one spot go from 2.2 km of line to 240 m,
+// and a walk moves 1.6 m or so. A larger _fixM or smaller _turnMs smooths more.
+const _fixM = 3.0, _turnMs = 0.05;
+
 /// The track to draw for the points [p] of a trip, with its catches at [catchMs].
 List<TrackPoint> drawnTrack(List<TrackPoint> p, List<int> catchMs, List<Way> ways) =>
     settle(p, ways, findDrifts(p, catchMs, ways: ways));
 
-/// [p] with every point of a stop at the middle of that stop, at no speed. As
-/// many points as [p], at the same times. The [drifts] are left as they are, and
+/// [p] with every point of a stop at the middle of that stop, at no speed, and
+/// the stretches on foot lightly smoothed. As many points as [p], at the same times. The [drifts] are left as they are, and
 /// so is everything on the move. A stop never goes across a change of [ways], so
 /// a short walk from the car to the boat isn't taken for part of either.
 List<TrackPoint> settle(List<TrackPoint> p, List<Way> ways, List<Drift> drifts) {
@@ -61,10 +73,69 @@ List<TrackPoint> settle(List<TrackPoint> p, List<Way> ways, List<Drift> drifts) 
     while (b + 1 < n && !drifting[a] && !drifting[b + 1] && p[b + 1].t - p[b].t <= _gapMs && wayAt(ways, p[b + 1].t) == by) {
       b++;
     }
-    if (!drifting[a] && b - a > 1) _settle(p, a, b, _rules[by]!, out);
+    if (!drifting[a] && b - a > 1) {
+      by == By.foot ? _walk(p, a, b, out) : _settle(p, a, b, _rules[by]!, out);
+    }
     a = b + 1;
   }
   return out;
+}
+
+/// Points [first]..[last] through a Kalman filter that expects a steady walk,
+/// forwards and then back, so the line neither lags nor leans. North and east
+/// are each done on their own.
+void _walk(List<TrackPoint> p, int first, int last, List<TrackPoint> out) {
+  final n = last - first + 1, o = p[first], mLon = 111320 * math.cos(o.lat * math.pi / 180);
+  final dt = [for (var k = 0; k < n; k++) k == 0 ? 0.0 : (p[first + k].t - p[first + k - 1].t) / 1000];
+  // The spread is the same for north and east: it doesn't depend on where they are.
+  // pa, pb and pc are place, place with speed, and speed; f is after the fix, g before it.
+  final gain = List.filled(n, (0.0, 0.0)), f = List.filled(n, (0.0, 0.0, 0.0)), g = List.filled(n, (0.0, 0.0, 0.0));
+  var (pa, pb, pc) = (25.0, 0.0, 4.0);
+  for (var k = 0; k < n; k++) {
+    final d = dt[k], q = _turnMs * _turnMs;
+    (pa, pb, pc) = (pa + 2 * d * pb + d * d * pc + q * d * d * d / 3, pb + d * pc + q * d * d / 2, pc + q * d);
+    g[k] = (pa, pb, pc);
+    final m = _fixM * math.max(p[first + k].hdop ?? 1, 0.8), all = pa + m * m, u = pa / all, v = pb / all;
+    gain[k] = (u, v);
+    (pa, pb, pc) = (pa - u * pa, pb - u * pb, pc - v * pb);
+    f[k] = (pa, pb, pc);
+  }
+
+  List<double> smooth(double Function(TrackPoint) at) {
+    final x = List.filled(n, 0.0), v = List.filled(n, 0.0);
+    for (var k = 0; k < n; k++) {
+      final before = k == 0 ? at(p[first]) : x[k - 1] + dt[k] * v[k - 1], was = k == 0 ? 0.0 : v[k - 1];
+      final miss = at(p[first + k]) - before;
+      x[k] = before + gain[k].$1 * miss;
+      v[k] = was + gain[k].$2 * miss;
+    }
+    for (var k = n - 2; k >= 0; k--) {
+      final d = dt[k + 1];
+      final (a, b, c) = f[k];
+      final (ga, gb, gc) = g[k + 1];
+      final det = ga * gc - gb * gb;
+      if (det <= 0) continue;
+      final ex = x[k + 1] - (x[k] + d * v[k]), ev = v[k + 1] - v[k];
+      final ux = (gc * ex - gb * ev) / det, uv = (ga * ev - gb * ex) / det;
+      x[k] += (a + d * b) * ux + b * uv;
+      v[k] += (b + d * c) * ux + c * uv;
+    }
+    return x;
+  }
+
+  final x = smooth((q) => (q.lon - o.lon) * mLon), y = smooth((q) => (q.lat - o.lat) * 111320);
+  for (var k = 0; k < n; k++) {
+    final q = p[first + k];
+    out[first + k] = TrackPoint(
+        time: q.time,
+        lat: o.lat + y[k] / 111320,
+        lon: o.lon + x[k] / mLon,
+        altM: q.altM,
+        speedKmh: q.speedKmh,
+        courseDeg: q.courseDeg,
+        hdop: q.hdop,
+        sats: q.sats);
+  }
 }
 
 void _settle(List<TrackPoint> p, int first, int last, _Rule rule, List<TrackPoint> out) {

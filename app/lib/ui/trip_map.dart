@@ -16,6 +16,7 @@ import '../core/ways.dart';
 import '../data/repository.dart';
 import 'hotspots.dart';
 import 'map_style.dart';
+import 'mini_map.dart';
 import 'replay_track.dart';
 import 'theme.dart';
 import 'vehicles.dart';
@@ -195,7 +196,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
-    _zoom.dispose();
+    _ring.dispose();
     _time.dispose();
     _map?.onFeatureTapped.clear();
     super.dispose();
@@ -321,6 +322,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    _ring = AnimationController(vsync: this, duration: const Duration(milliseconds: 900), value: 1);
     _setHeat();
   }
 
@@ -565,7 +567,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     setState(() => _touring = true); // a map that isn't drawn may not load
     for (final v in _viewsAt(_viewSpeed)) {
       if (!mounted || _playing || _stage) break;
-      await _load(1, _fit(v));
+      await _load(1, v.camera);
     }
     if (mounted) setState(() => _touring = false);
   }
@@ -573,13 +575,10 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   // ---- Replay ----
   //
   // Paused or moved by hand, the replay is layers on the map, so it can be
-  // looked around in. Playing, it has to be smooth, and the live map isn't: it
-  // draws every road and name again for each step of a zoom (Jason,
-  // 2026-12-28: "The lag is better but not good"). So a playing replay leaves
-  // the maps alone. There are two. One shows this view with the track, catches
-  // and boat drawn over it ([ReplayTrackPainter]). The other goes to the next
-  // view, out of sight, and loads it. To zoom, the phone only scales and fades
-  // the two finished pictures.
+  // looked around in. Playing, it has to be smooth, so it leaves the maps
+  // alone. There are two. One shows this view with the track, catches and boat
+  // drawn over it ([ReplayTrackPainter]). The other goes to the next view, out
+  // of sight, and loads it. A cut swaps the two in one frame.
 
   /// Shows the trip up to [t] (ms), or the whole trip when null. [speed] is
   /// the replay's speed (trip time per screen time), for how long views stay.
@@ -617,40 +616,41 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
 
   bool _playing = false;
 
-  /// Whether the camera is on its way to another view. The replay stands still
-  /// meanwhile (Jason, 2026-12-28: "The action needs to stop while zooming").
-  bool get moving => _moving;
+  /// Whether a playing replay is still taking over the maps.
+  bool get starting => _moving;
   bool _moving = false;
   int _move = 0; // counts the moves, so an old one ending doesn't end a new one
 
-  /// Whether a playing replay should be in another view by now. It stays in
-  /// this one until [zoom], so the trip screen can show a photo first
-  /// (ReplayTurns).
-  bool zoomDue(int speed) {
+  /// Whether a playing replay should be in another view by now.
+  bool cutDue(int speed) {
     if (!_playing || _moving || _size.isEmpty) return false;
     final vs = _viewsAt(speed);
     if (vs.isEmpty) return false;
     final v = vs[_viewAt(vs, _want)];
-    if (_stage) return !_cams[_front]!.sameAs(_fit(v), _size.height);
+    if (_stage) return !_cams[_front]!.sameAs(v.camera, _size.height);
     return _styleReady && v != _shown;
   }
 
-  /// Starts the move to the view for now, once that has loaded (2.5 s at most).
-  void zoom(int speed) {
-    if (!zoomDue(speed)) return;
+  /// Cuts to the view for now, if it has loaded (2.5 s at most). Whether it did.
+  bool cut(int speed) {
+    if (!cutDue(speed)) return true;
     if (!_stage) {
       _followLive(speed);
-      return;
+      return true;
     }
-    final vs = _viewsAt(speed), c = _fit(vs[_viewAt(vs, _want)]);
-    unawaited(_load(1 - _front, c));
-    if (_loaded[1 - _front]) unawaited(_go(c, speed));
+    final vs = _viewsAt(speed), back = 1 - _front, c = vs[_viewAt(vs, _want)].camera;
+    unawaited(_load(back, c));
+    if (!_loaded[back]) return false;
+    setState(() => _front = back);
+    unawaited(_ring.forward(from: 0));
+    _ready(speed);
+    return true;
   }
 
-  /// When the camera changes view.
-  List<int> zoomTimes(int speed) => [for (final v in _viewsAt(speed).skip(1)) v.t];
+  /// When the pictures change.
+  List<int> cutTimes(int speed) => [for (final v in _viewsAt(speed).skip(1)) v.t];
 
-  /// When the camera next changes view after [t], or null.
+  /// When the picture next changes after [t], or null.
   int? nextView(int t, int speed) {
     for (final v in _viewsAt(speed)) {
       if (v.t > t) return v.t;
@@ -661,10 +661,24 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   List<ReplayView>? _views;
   int _viewSpeed = 60;
   List<Way>? _viewWays;
+  Size _viewSize = Size.zero;
+  double _viewPadding = 0;
   List<ReplayView> _viewsAt(int speed) {
-    if (_views == null || _viewSpeed != speed || !identical(_viewWays, widget.ways)) {
-      _views = replayViews(_data.track, _drifts, speed, ways: widget.ways);
+    if (_size.isEmpty) return const [];
+    if (_views == null ||
+        _viewSpeed != speed ||
+        _viewSize != _size ||
+        _viewPadding != widget.bottomPadding ||
+        !identical(_viewWays, widget.ways)) {
+      final right = _size.width - 40, bottom = _size.height - widget.bottomPadding - 24;
+      _views = replayViews(_data.track, _drifts, speed, ways: widget.ways, w: _size.width, h: _size.height, rooms: [
+        // beside the small map, or under it
+        (left: MiniMap.area.right + 24, top: 110, right: right, bottom: bottom),
+        (left: 40, top: MiniMap.area.bottom + 24, right: right, bottom: bottom),
+      ]);
       _viewSpeed = speed;
+      _viewSize = _size;
+      _viewPadding = widget.bottomPadding;
       _viewWays = widget.ways;
     }
     return _views!;
@@ -679,9 +693,6 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     return i;
   }
 
-  ReplayCamera _fit(ReplayView v) => ReplayCamera.fit(v.box, _size.width, _size.height,
-      left: 40, right: 40, top: 110, bottom: widget.bottomPadding + 24);
-
   // ---- Playing: two maps ----
 
   Size _size = Size.zero;
@@ -694,10 +705,9 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   final _loads = <Future<void>?>[null, null]; // done once it has all it shows
   final _loaded = [false, false];
   int _front = 0;
-  bool _going = false; // on the way from the front map's view to the other's
-  bool _dissolve = false; // the views are too far apart to slide between
-  late final _zoom = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
-  late final _eased = CurvedAnimation(parent: _zoom, curve: Curves.easeInOutCubic);
+  // Round the boat for a moment after a cut (Jason, 2027-01-01: "I think the
+  // ring may help but I don't want it to stay").
+  late final AnimationController _ring;
   final _time = ValueNotifier<int>(0);
   late ReplayTrack _track = _makeTrack();
   ReplayTrack _makeTrack() => ReplayTrack(_data, _drifts, _trackDots, walks: _walks);
@@ -758,7 +768,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     } catch (_) {
       // No second map yet: the map's own layers show it this time.
     } finally {
-      if (move == _move && !_going) _moving = false;
+      if (move == _move) _moving = false;
     }
   }
 
@@ -766,56 +776,23 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   void _ready(int speed) {
     final vs = _viewsAt(speed);
     if (vs.isEmpty || _size.isEmpty) return;
-    final i = _viewAt(vs, _want), c = _fit(vs[i]);
+    final i = _viewAt(vs, _want), c = vs[i].camera;
     if (!_cams[_front]!.sameAs(c, _size.height)) {
       unawaited(_load(1 - _front, c));
     } else if (i + 1 < vs.length) {
-      unawaited(_load(1 - _front, _fit(vs[i + 1])));
+      unawaited(_load(1 - _front, vs[i + 1].camera));
     }
-  }
-
-  Future<void> _go(ReplayCamera to, int speed) async {
-    final move = ++_move, back = 1 - _front, from = _cams[_front]!;
-    _moving = true;
-    await _load(back, to);
-    if (move != _move || !mounted) return;
-    _track.prepare(from.k, to.k);
-    setState(() {
-      _going = true;
-      _dissolve = from.bareTowards(to, _size.width, _size.height) > 0.15;
-    });
-    try {
-      await _zoom.forward(from: 0).orCancel;
-    } on TickerCanceled {
-      // paused on the way
-    }
-    if (!mounted) return;
-    if (move == _move) {
-      _arrive();
-      _moving = false;
-      _ready(speed);
-    }
-  }
-
-  void _arrive() {
-    if (!_going) return;
-    setState(() {
-      _going = false;
-      _front = 1 - _front;
-    });
   }
 
   /// Paused, moved by hand or over: the first map takes over again, with its
   /// own layers, once it shows the same as the replay did.
   Future<void> _leave() async {
     final m = _map!, move = ++_move;
-    _zoom.stop();
-    _arrive();
     _moving = false;
     final vs = _views;
     if (_want != _whole && vs != null && vs.isNotEmpty) {
       final v = _shown = vs[_viewAt(vs, _want)];
-      await _load(0, _fit(v));
+      await _load(0, v.camera);
     } else {
       final b = _bounds();
       if (b != null) {
@@ -848,43 +825,6 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
     _cams[0] = _loads[0] = null; // it can be moved by hand now
   }
 
-  double get _f => _going ? _eased.value : 0;
-  ReplayCamera get _camera =>
-      _going && !_dissolve ? _cams[_front]!.towards(_cams[1 - _front]!, _f) : _cams[_front]!;
-
-  List<TrackLook> _looks() {
-    final a = _cams[_front];
-    if (a == null) return const [];
-    final la = dotLevelAt(a.zoom);
-    if (!_going) return [(camera: a, dotLevel: la, opacity: 1)];
-    final b = _cams[1 - _front]!, lb = dotLevelAt(b.zoom);
-    if (_dissolve) return [(camera: a, dotLevel: la, opacity: 1 - _f), (camera: b, dotLevel: lb, opacity: _f)];
-    return [(camera: _camera, dotLevel: la + (lb - la) * _f, opacity: 1)];
-  }
-
-  // Whichever map is closest in lies over the other and fades: in on the way
-  // in, out on the way out.
-  int get _top {
-    if (!_going) return _front;
-    final back = 1 - _front;
-    return _dissolve || _cams[back]!.k >= _cams[_front]!.k ? back : _front;
-  }
-
-  double _opacity(int i) {
-    if (!_going || i != _top) return 1;
-    if (_dissolve) return _f;
-    return i == _front ? 1 - const Interval(0.35, 0.85).transform(_f) : const Interval(0.15, 0.65).transform(_f);
-  }
-
-  Matrix4 _place(int i) {
-    final own = _cams[i];
-    if (!_going || _dissolve || own == null) return Matrix4.identity();
-    final c = _camera, s = c.k / own.k, w = _size.width / 2, h = _size.height / 2;
-    return Matrix4.identity()
-      ..translateByDouble((own.x - c.x) * c.k + w * (1 - s), (own.y - c.y) * c.k + h * (1 - s), 0, 1)
-      ..scaleByDouble(s, s, 1, 1);
-  }
-
   // ---- Not playing: the map itself ----
 
   ReplayView? _shown;
@@ -901,24 +841,11 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
   }
 
   Future<void> _moveLive(MapLibreMapController m, ReplayView v) async {
-    final move = ++_move;
-    _moving = true;
+    final c = v.camera;
     try {
-      final b = v.box;
-      await m
-          .animateCamera(
-              CameraUpdate.newLatLngBounds(
-                  LatLngBounds(southwest: LatLng(b.minLat, b.minLon), northeast: LatLng(b.maxLat, b.maxLon)),
-                  left: 40,
-                  right: 40,
-                  top: 110,
-                  bottom: widget.bottomPadding + 24),
-              duration: const Duration(milliseconds: 1200))
-          .timeout(const Duration(seconds: 3));
+      await m.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(target: LatLng(c.lat, c.lon), zoom: c.zoom)));
     } catch (_) {
-      // The style reloading, or no answer: the replay goes on.
-    } finally {
-      if (move == _move) _moving = false;
+      // The style reloading: the replay goes on.
     }
   }
 
@@ -981,15 +908,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
       _size = box.biggest;
       final maps = [
         for (var i = 0; i < (_two ? 2 : 1); i++)
-          AnimatedBuilder(
-            key: ValueKey(i),
-            animation: _zoom,
-            child: i == 0 ? _liveMap() : _secondMap(),
-            builder: (_, map) => Offstage(
-              offstage: i == 1 && !_stage && !_touring,
-              child: Opacity(opacity: _opacity(i), child: Transform(transform: _place(i), child: map)),
-            ),
-          ),
+          Offstage(key: ValueKey(i), offstage: i == 1 && !_stage && !_touring, child: i == 0 ? _liveMap() : _secondMap()),
       ];
       return ClipRect(
         child: Stack(
@@ -1000,7 +919,7 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
             IgnorePointer(
               key: const ValueKey('maps'),
               ignoring: _stage,
-              child: Stack(fit: StackFit.expand, children: _top == 0 ? maps.reversed.toList() : maps),
+              child: Stack(fit: StackFit.expand, children: _front == 0 ? maps.reversed.toList() : maps),
             ),
             if (_stage)
               IgnorePointer(
@@ -1012,10 +931,20 @@ class TripMapState extends State<TripMap> with SingleTickerProviderStateMixin {
                         heat: _heat,
                         ways: widget.ways,
                         time: () => _time.value,
-                        looks: _looks,
-                        repaint: Listenable.merge([_time, _zoom])),
+                        camera: () => _cams[_front],
+                        ring: () => _ring.isAnimating ? _ring.value : null,
+                        repaint: Listenable.merge([_time, _ring])),
                     child: const SizedBox.expand(),
                   ),
+                ),
+              ),
+            if (_stage && (_views?.length ?? 0) > 1)
+              Positioned.fromRect(
+                key: const ValueKey('mini'),
+                rect: MiniMap.area,
+                child: IgnorePointer(
+                  child: MiniMap(
+                      track: _data.track, ways: widget.ways, time: _time, camera: _cams[_front], size: _size, bottom: widget.bottomPadding),
                 ),
               ),
             Positioned(

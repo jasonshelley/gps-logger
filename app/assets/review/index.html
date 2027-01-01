@@ -28,6 +28,8 @@ html,body{margin:0;height:100%;background:#0b1214;color:var(--ink);font:500 30px
 #land canvas,#land svg,#trail canvas{position:absolute;left:0;top:0;overflow:visible}
 .pic{overflow:visible;visibility:hidden}.pic.on{visibility:visible}
 #land .pic,#trail .pic{will-change:transform,opacity}
+#mini{position:absolute;border-radius:16px;overflow:hidden;box-shadow:0 0 0 4px #F8F1D4,0 0 0 7px #14191D}#mini>*{position:absolute;left:0;top:0}#spots .ring{position:absolute;left:0;top:0;width:420px;height:420px;margin:-210px 0 0 -210px;box-sizing:border-box;border:16px solid #FFD34D;border-radius:50%;box-shadow:0 0 0 5px #14191D,inset 0 0 0 5px #14191D;opacity:0;will-change:transform,opacity}
+#mini i{width:14px;height:14px;margin:-9px 0 0 -9px;border-radius:50%;background:#fff;border:2px solid #14191D;box-shadow:0 0 0 2px #fff}
 #trail .hot{z-index:-1}
 #light>*{position:absolute;left:0;top:0;will-change:transform,opacity}
 #tint{left:-400px!important;top:-200px!important;width:2720px;height:1480px}
@@ -128,7 +130,6 @@ svg text{font-family:Fredoka,sans-serif}
 #ban span{display:inline-block;font:700 84px/1 Fredoka,sans-serif;color:#fff;border:8px solid var(--gold);border-radius:34px;padding:22px 56px 28px;animation:ban 2.4s both}
 @keyframes ban{0%{opacity:0;transform:scale(.4)}12%{opacity:1;transform:scale(1.08)}18%,82%{opacity:1;transform:none}100%{opacity:0;transform:scale(.95)}}
 #ban .hi{position:absolute;left:0;top:20px}/* beside the drift the camera has closed in on */
-#ban .dry{background:rgba(20,25,29,.92);border-color:#fff;font-size:60px;padding:20px 50px 26px;animation-duration:4s}#ban .dry small{display:block;font-size:34px;font-weight:500;margin-top:14px}
 #ban .vs{background:rgba(20,25,29,.92);animation-duration:3s}#ban .vs i{font-style:normal;border-radius:22px;padding:4px 30px 12px}
 /* a photo, when the boat reaches the time it was taken */
 #pic{position:absolute;left:0;top:0}
@@ -185,7 +186,7 @@ const put=(w,lon,lat)=>[(mercX(lon)-w.ox)*w.k,(mercY(lat)-w.oy)*w.k];
 // Drifts are the slow stretches between motoring, on the water (Jason, 2026-12-26). Slow at the water's edge before the
 // first run or after the last one is launching or docking. A drift goes 1 or 2 km/h and a boat under way 8 or more, so
 // 5 km/h tells them apart. A burst of speed that covers less than 60 m isn't motoring.
-const DRIFT_KMH=5,MIN_DRIFT_S=180,GAP_S=300,BURST_M=60,RUN_M=100,SAME_PLACE_M=200,PRESS_MIN=1,WALK_M=8;
+const DRIFT_KMH=5,MIN_DRIFT_S=180,GAP_S=300,BURST_M=60,RUN_M=100,SAME_PLACE_M=200,PRESS_MIN=1,WALK_M=2;
 // is this place on the water? Only known where the shapes are built in; null elsewhere
 const onWater=(()=>{let g,w;return p=>{const L=WORLD.ground;if(!L)return null;if(!g){g=document.createElement('canvas').getContext('2d');w=new Path2D(L.water)}return g.isPointInPath(w,p.x,p.y)}})();
 // stretches of points with the same mark, as [first, last]
@@ -250,7 +251,7 @@ function build(s,i){const P=RAW[i],n=P.length,C=[],D=[];
  slow.forEach(([a,b])=>D.push({n:D.length,s:i,i0:a,i1:b,t0:P[a].t,t1:P[b].t,a:[P[a].x,P[a].y],b:[P[b].x,P[b].y],sc:[0,0]}));
  D.forEach(d=>{d.now=[0,0];for(let k=d.i0+1;k<=d.i1;k++){P[k].on=1;P[k].dr=d}});
  // On foot it's a line too (Jason, 2026-12-31: "I'd like the walking to be lines rather than dots"). It passes over points
- // close to the last one, so that standing still doesn't make a scribble. The same as walkLines in drifts.dart.
+ // very close to the last one. The app has already smoothed the walk (stops.dart). The same as walkLines in drifts.dart.
  let q0=null;for(let k=1;k<n;k++){const p=P[k];if(P[k-1].by!==2||p.m==='g'||p.on){q0=null;continue}p.foot=1;q0=q0||P[k-1];if(dist(q0,p)<WALK_M)p.pass=1;else q0=p}
  // a fish counts for the drift it was caught on, or just before or after it. Caught anywhere else it still counts in the score.
  let ct=0;for(let q=0;q+1<s.catches.length;q+=2){ct+=s.catches[q+1];const c={w:s.catches[q],t:m0+ct/60,s:i,d:-1,i:0};
@@ -327,8 +328,8 @@ let cam={k:1,x:0,y:0},view=null,world=null,move=null,gl=null;
 // they can't be had, with no signal say, the drawn map: the shapes built in, or OpenFreeMap's tiles somewhere else.
 let sat=!!TILES;const pics=()=>sat||!!world.ground;        // pics: the land is ready-made pictures that slide
 function setGround(w){if(w===world)return;world=w;view=null;dry=null;const g=pics();land.forEach(c=>{show1(c,0);c.world=null});$('gl').className=g?'':gl?'on':'';if(!g)tiles()}
-// The satellite tiles, each {img, ok, bad}, the latest used last. One canvas holds all that a view shows, so a zoom only
-// has to slide and fade it.
+// The satellite tiles, each {img, ok, bad}, the latest used last. One canvas holds all that a view shows, so a move
+// between screens only has to slide and fade it.
 const DEEP='#16323a',tileOf=new Map();let had=0,lost=0,soon=0;
 function tile(z,x,y){const n=2**z,url=TILES.url.replace('{z}',z).replace('{x}',(x%n+n)%n).replace('{y}',y);let t=tileOf.get(url);
  if(t){tileOf.delete(url);tileOf.set(url,t);return t}
@@ -401,7 +402,7 @@ const TILE_STYLE={version:8,sources:{omt:{type:'vector',url:'https://tiles.openf
 // Everything the move shows is drawn before it starts. Then each picture gets its whole path at once, and the browser
 // slides them without this script (Web Animations), so a busy phone can't hold the camera up. o.also gives more things
 // to move, each [element, transform at a view, opacity at a time from 0 to 1], and o.done runs on arrival.
-const ZOOM_MS=1200,ramp=(f,a,b)=>Math.max(0,Math.min(1,(f-a)/(b-a)));
+const ramp=(f,a,b)=>Math.max(0,Math.min(1,(f-a)/(b-a)));
 const camAt=(b,s)=>{const k=Math.min((s[2]-s[0])/(b[2]-b[0]),(s[3]-s[1])/(b[3]-b[1]));return{k,x:(s[0]+s[2])/2-(b[0]+b[2])/2*k,y:(s[1]+s[3])/2-(b[1]+b[3])/2*k}};
 // the way from one view to another: the middle of the screen moves in a straight line on the map while the scale eases
 // When one takes in the whole of the other, one point stays still, so that it does all the way.
@@ -413,8 +414,8 @@ function wayTo(from,to){if(nested(from,to))return f=>{const e=f<.5?4*f*f*f:1-Mat
 // the view that takes in everything on that way
 function wideOf(at){const B=[1/0,1/0,-1/0,-1/0];for(let i=0;i<=10;i++){const v=at(i/10),x0=(pane.x-v.x)/v.k,y0=(pane.y-v.y)/v.k;B[0]=Math.min(B[0],x0);B[1]=Math.min(B[1],y0);B[2]=Math.max(B[2],x0+pane.w/v.k);B[3]=Math.max(B[3],y0+pane.h/v.k)}
  const u=Math.min(pane.w/(B[2]-B[0]),pane.h/(B[3]-B[1]));return{k:u,x:pane.x+pane.w/2-(B[0]+B[2])/2*u,y:pane.y+pane.h/2-(B[1]+B[3])/2*u}}
-// Fetches the pictures for a move to b before it's time for it. True once they're here.
-function ahead(b,s){if(!sat||!view)return true;const to=camAt(b,s),l=nested(cam,to)?[to]:[to,wideOf(wayTo(cam,to))];l.forEach(fetchTiles);return l.every(loaded)}
+// Fetches the pictures for a cut to b before it's time for it. True once they're here.
+function ahead(b,s){if(!sat||!view)return true;const to=camAt(b,s);fetchTiles(to);return loaded(to)}
 function aim(b,s,o={}){if(move){const v=move.now();arrive(true);view=v}
  cam=camAt(b,s);const k=cam.k;dry=o.dry||null;
  $('cam').setAttribute('transform',`translate(${cam.x},${cam.y}) scale(${k})`);
@@ -442,7 +443,6 @@ function aim(b,s,o={}){if(move){const v=move.now();arrive(true);view=v}
 function arrive(dropped){const m=move;if(!m)return;move=null;cancelAnimationFrame(m.raf);view={...cam};
  m.parts.forEach(([e,tf])=>css(e,'transform',tf(view)));if(m.g){const[wide,old,next]=land;land[1]=next;land[2]=old;show1(next,1);show1(old,0);show1(wide,0)}
  paint();if(m.done&&!dropped)m.done();m.anims.forEach(a=>{a.onfinish=null;a.cancel()})}
-const aimDry=(b,s)=>aim(b,s,{dry:bedOf(b)});                // over the bottom, if there's a picture of it
 const px=n=>n/cam.k;                                        // a size on screen, in map units
 function box(r){const all=r.list.reduce((a,s)=>a.concat(s.P),[]),P=all.length?all:[{x:0,y:0}],lo=k=>P.reduce((m,p)=>Math.min(m,p[k]),1/0),hi=k=>P.reduce((m,p)=>Math.max(m,p[k]),-1/0);return grow([lo('x'),lo('y'),hi('x'),hi('y')],150,120)}
 // at least w by h units, with a little room around
@@ -519,27 +519,27 @@ const paidHead=(b,name,ds)=>b?head(name(b)+' paid best',[0,1].filter(k=>b.sc[k])
 const DRIVE_X=40;                                           // an hour on the water takes a minute and a half
 const WHOLE_X=120,WHOLE_MAX_S=600;                          // the whole trip: half a minute, or less so it's 10 minutes at most
 const FISH_S=2,PHOTO_S=4,INTRO_S=3,TITLE_S=2.5;                         // and the clock stops this long for each fish, each photo and the start
-// Travel, photos and zooms come one at a time, with the boat still in between (Jason, 2026-12-30: "The synchronization
-// between the traveling and the photos and the zooming is still a problem", then "a distinct pause, please"): SETTLE_S as
-// it stops, HOLD_S after each photo stop and each zoom. If what's next isn't loaded, it waits there, WAIT_S at most.
-// A photo taken within NEAR_S of a zoom shares its stop.
+// Travel and photos come one at a time, with the boat still in between (Jason, 2026-12-30: "The synchronization between the
+// traveling and the photos and the zooming is still a problem", then "a distinct pause, please"): SETTLE_S as it stops,
+// HOLD_S after each photo stop. If what's next isn't loaded, it waits there, WAIT_S at most. A photo that comes within
+// NEAR_S after a cut waits that long, so there's time to see where they are.
 const SETTLE_S=.4,HOLD_S=.7,WAIT_S=2.5,NEAR_S=1.5;
-// Once the camera has closed in on a drift the water fades away (DRAIN_MS), while everything stands still, and the bottom
-// shows until the camera leaves. The first time there's a caption, and FIRST_S to read it.
-const DRAIN_MS=1500,FIRST_S=2.6,PALE='Pale is shallow sand. Dark is deeper water or weed.';
+// After a cut a ring closes in on the boat for RING_S and is gone. The boat keeps going (Jason, 2027-01-01: "Let's try and
+// avoid waiting. I think the ring may help but I don't want it to stay").
+const RING_S=.9;
+const PALE='Pale is shallow sand. Dark is deeper water or weed.';
 const RW=1728,RH=316;
 const offMins=s=>s.P.reduce((a,p,i)=>p.m==='g'?a+p.t-s.P[i-1].t:a,0);// the logger was off: skipped
 // A short walk, to the boat say, is over in a blink at that pace. So it gets at least WALK_S (Jason, 2026-12-30), and the
-// clock slows for it. One that takes that long anyway, along a river bank say, keeps the pace. For each: its first point,
+// clock slows for it, long enough for its own close picture. One that takes that long anyway, along a river bank say, keeps the pace. For each: its first point,
 // the point after its last, the pace and the extra seconds.
-const WALK_S=3;
+const WALK_S=6;
 function walks(s){if(s.walks)return s.walks;const P=s.P,x=s.x||DRIVE_X,W=s.walks=[];
  for(let i=0;i<P.length;i++)if(P[i].by===2){let j=i+1,m=0;for(;j<P.length;j++){if(P[j].cut)break;if(P[j].m!=='g')m+=P[j].t-P[j-1].t;if(P[j].by!==2)break}
   const at=m*60/x,want=s.walkS||WALK_S;if(m>0&&at<want)W.push([i,j,m*60/want,want-at]);i=j-1}
  return W}
 const paceAt=(s,i)=>{const w=walks(s).find(w=>i>=w[0]&&i<w[1]);return w?w[2]:s.x||DRIVE_X};
-const drains=s=>{const n=s.heads?1:views(s).filter(v=>v.drift&&bedOf(v.b,s)).length;return n&&(n*DRAIN_MS/1000+FIRST_S)};
-const driveSecs=s=>INTRO_S+walks(s).reduce((a,w)=>a+w[3],0)+views(s).length*(SETTLE_S+ZOOM_MS/1000+HOLD_S)+drains(s)+(s.t1-s.t0-offMins(s))*60/(s.x||DRIVE_X)+s.C.length*(s.fishS||FISH_S)+(s.heads||[]).length*TITLE_S+s.F.reduce((a,f)=>a+f.l.length*PHOTO_S+SETTLE_S+HOLD_S,0);
+const driveSecs=s=>INTRO_S+walks(s).reduce((a,w)=>a+w[3],0)+(s.t1-s.t0-offMins(s))*60/(s.x||DRIVE_X)+s.C.length*(s.fishS||FISH_S)+(s.heads||[]).length*TITLE_S+s.F.reduce((a,f)=>a+f.l.length*PHOTO_S+SETTLE_S+HOLD_S,0);
 // Every session one after another as if it were one, for the whole-trip replay: the same marks on one clock, with
 // the time between sessions left out. Each photo stop shows one photo.
 const wholes={};
@@ -548,29 +548,37 @@ function whole(list){const id=list.map(s=>s.i).join();if(wholes[id])return whole
   s.P.filter(p=>p.t<=s.t1).forEach((p,k)=>w.P.push({...p,...(still&&Math.hypot(p.x-still[0],p.y-still[1])*UNIT_M<60?{x:still[0],y:still[1],v:0}:{}),t:p.t+o,m:k||!w.P.length?p.m:'g',cut:!k}));
   s.C.forEach(c=>w.C.push({...c,t:c.t+o}));s.F.forEach(f=>w.F.push({...f,t:f.t+o,l:f.l.slice(0,1)}));w.heads.push({t:w.t1,s,o});w.t1+=s.t1-s.t0;w.D.push({t0:s.t0+o,t1:w.t1,name:s.when});w.sc=add(w.sc,s.sc)});
  w.x=Math.max(WHOLE_X,(w.t1-offMins(w))*60/WHOLE_MAX_S);return wholes[id]=w}
-// What the camera looks at, and from when. The slower they go, the closer it is (Jason, 2026-12-30: "How about making the
-// zoom relative to the speed?"): each drift close up, and between drifts a view for each stretch at much the same speed.
-// Stopped, walking or creeping is close too, so the ramp is one view from parking the car to the boat leaving. Motoring
-// slowly is wider, and fast is wider still, with the next drift in it. A view stays at least VIEW_S on screen, so a shorter
-// stretch joins the one next to it, but for a walk. The replay stops while the camera moves, so a view that wouldn't be
-// about twice as close or as wide as the last one shares it, and so do drifts one after another in the same place.
-const VIEW_S=4,CLOSE_KMH=6,SLOW_KMH=14,LOOK_S=15;
-const tiers=(P,i0,i1)=>{const m=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)*UNIT_M,l=[];
- for(let k=i0;k<i1;k++){let a=k,b=k+1;while(a>0&&P[a].m!=='g'&&(P[k].t-P[a-1].t)*60<=LOOK_S)a--;while(b+1<P.length&&P[b+1].m!=='g'&&(P[b+1].t-P[k].t)*60<=LOOK_S)b++;
-  const v=P[k+1].m==='g'?0:m(P[a],P[b])/1000/Math.max(1/3600,(P[b].t-P[a].t)/60);l.push(P[k].by===2||v<CLOSE_KMH?0:v<SLOW_KMH?1:2)}
- return l};
-// a stretch between drifts, cut by speed: {t, z, c: 0 close 1 wider 2 widest}
-const HOP_M=100;
-function cutUp(s,a,z){const P=s.P,i0=along(P,a).i,e=along(P,z).i,i1=e+1<P.length&&P[e].t<z?e+1:e,T=tiers(P,i0,i1),L=[];
- const together=()=>{for(let k=1;k<L.length;k++)if(L[k].c===L[k-1].c){const q=L[k-1];q.sec+=L[k].sec;q.i1=L[k].i1;q.w=q.w||L[k].w;L.splice(k--,1)}};
- T.forEach((c,n)=>{const k=i0+n;L.push({t:Math.max(a,P[k].t),c,i0:k,i1:k+1,w:P[k].by===2&&!s.list,sec:P[k+1].m==='g'?0:(Math.min(z,P[k+1].t)-Math.max(a,P[k].t))*60/paceAt(s,k)})});together();
- // The shortest joins a neighbour until all are long enough. If it goes anywhere the view has to be as wide as it needs,
- // so it keeps off the walk, and with nothing else to join it stays as it is.
- const hop=q=>P.slice(q.i0,q.i1+1).every(p=>Math.hypot(p.x-P[q.i0].x,p.y-P[q.i0].y)*UNIT_M<HOP_M),cost=(q,o)=>!o||o.w&&!hop(q)?99:Math.abs(o.c-q.c);
- for(;;){let n=-1;L.forEach((q,k)=>{if(q.sec<VIEW_S&&!q.w&&Math.min(cost(q,L[k-1]),cost(q,L[k+1]))<99&&(n<0||q.sec<L[n].sec))n=k});if(n<0)break;
-  const q=L[n],b=L[n-1],f=L[n+1],o=cost(q,b)<cost(q,f)?b:f;
-  o.sec+=q.sec;if(!hop(q))o.c=Math.max(o.c,q.c);if(o===f){f.t=q.t;f.i0=q.i0}else b.i1=q.i1;L.splice(n,1);together()}
- return L.length?L.map((q,k)=>({...q,z:k+1<L.length?L[k+1].t:z})):[{t:a,z,c:2}]}
+// There's no zooming: a session is a few still pictures with straight cuts between them, and only the boat moves (Jason,
+// 2027-01-01, on smooth zooming: "is smooth zooming the right thing to do at all?", then "I think the fixed zoom works").
+// Each picture takes in everything they do while it's up. stills(s) picks the cheapest way to split the session. All of SHOT
+// can be tuned:
+//   least    seconds a picture stays up
+//   natural  what a cut costs where a drift or a walk starts or ends
+//   other    what it costs anywhere else. Never within a drift.
+//   weight   what each second costs, times how wide the picture is (log2): more for a kind that should be seen closer
+//   slack    how much wider than it has to be a picture may be, so there's room to line it up with the one before
+//   edge     metres of room round the track, close  metres from top to bottom at the closest
+const SHOT={least:5,natural:14,other:22,slack:1.4,weight:{drift:1,walk:1.2,ride:.35},edge:{drift:45,walk:8,ride:45},close:{drift:230,walk:45,ride:230}};
+// Where the track may be, clear of the boxes in the corners: right of the key, or under it. The one that shows it closer.
+const ROOM=[[690,150,1350,610],[96,300,1350,610]];
+function stills(s){if(s.V)return s.V;const P=s.P,DT=.1,STEP=5,Q=[];
+ for(let t=s.t0;t<s.t1;){const b=along(P,t),i=b.i,n=P[i+1],d=b.on&&n&&n.dr;Q.push({t,x:b.x,y:b.y,k:d?'drift':b.foot?'walk':'ride',d:d||null});t+=DT*paceAt(s,i)/60;if(b.m==='g'&&n)t=Math.max(t,n.t)}
+ const n=Q.length;if(!n)return s.V=[{t:s.t0,b:box({list:[s]}),r:AREA.low}];
+ const none=()=>[1/0,1/0,-1/0,-1/0],take=(b,q)=>{const e=SHOT.edge[q.k]/UNIT_M;b[0]=Math.min(b[0],q.x-e);b[1]=Math.min(b[1],q.y-e);b[2]=Math.max(b[2],q.x+e);b[3]=Math.max(b[3],q.y+e)};
+ const room=b=>ROOM.map(r=>[Math.max((b[2]-b[0])/(r[2]-r[0]),(b[3]-b[1])/(r[3]-r[1])),r]).sort((a,b)=>a[0]-b[0])[0],H=ROOM[0][3]-ROOM[0][1],closest=k=>SHOT.close[k]/UNIT_M/H;
+ // the places it may be cut, and what each costs
+ const J=[];for(let i=0;i<n;i++){const c=i&&(Q[i].k!==Q[i-1].k||Q[i].d!==Q[i-1].d);if(c||i%STEP===0&&(!i||!Q[i].d))J.push([i,!i?0:c?SHOT.natural:SHOT.other])}J.push([n,0]);
+ const best=J.map(()=>1/0),from=J.map(()=>0);best[0]=0;
+ for(let a=0;a<J.length-1;a++){if(best[a]===1/0)continue;const b=none();let w=0;
+  for(let z=a+1;z<J.length;z++){for(let i=J[z-1][0];i<J[z][0];i++){take(b,Q[i]);w+=DT*SHOT.weight[Q[i].k]}
+   if((J[z][0]-J[a][0])*DT<SHOT.least&&(a||z<J.length-1))continue;const c=best[a]+J[a][1]+w*Math.log2(Math.max(room(b)[0],closest('walk')));if(c<best[z]){best[z]=c;from[z]=a}}}
+ const V=[];for(let z=J.length-1;z>0;z=from[z]){const i=J[from[z]][0],l=Q.slice(i,J[z][0]),b=none();l.forEach(q=>take(b,q));const[m,r]=room(b),walk=l.filter(q=>q.k==='walk').length*2>l.length?'walk':'drift',k=1/Math.max(m*SHOT.slack,closest(walk));V.unshift({t:i?Q[i].t:s.t0,b,r,k,a:Q[i],z:Q[Math.min(n-1,J[z][0])],at:[0,1].map(c=>(r[c]+r[c+2])/2-(b[c]+b[c+2])/2*k)})}
+ // Right after a cut Jason "didn't know where we were and it took a second to find" (2027-01-01). So the pictures are moved
+ // about, as far as they still take in all they have to, until the boat jumps as little as it can at each cut.
+ for(let n=0;n<80;n++)V.forEach((v,i)=>[0,1].forEach(c=>{const p=V[i-1],q=V[i+1],x='xy'[c],w=[];if(p)w.push(p.z[x]*p.k+p.at[c]-v.a[x]*v.k);if(q)w.push(q.a[x]*q.k+q.at[c]-v.z[x]*v.k);if(!w.length)return;
+  const lo=v.r[c]-v.b[c]*v.k,hi=v.r[c+2]-v.b[c+2]*v.k;v.at[c]=Math.max(lo,Math.min(hi,w.reduce((a,b)=>a+b)/w.length))}));
+ V.forEach((v,i)=>{const p=V[i-1];v.jump=p?Math.hypot(...[0,1].map(c=>{const x='xy'[c];return p.z[x]*p.k+p.at[c]-v.a[x]*v.k-v.at[c]})):0;v.b=[0,1,2,3].map(c=>(v.r[c]-v.at[c%2])/v.k)});
+ return s.V=V}
 // The whole trip keeps one view of the whole fishing area (Jason, 2026-12-30: "leave out the zoom in and out, but include
 // the entire fishing area and show the whole thing"): for each session, all from the first drift or fish to the last. The
 // boat's way to and from the ramp is in it too, unless that would make it over WIDER times the size. The drive never is.
@@ -579,15 +587,25 @@ function fishingArea(s){const all=s.P,A=[],B=[];s.heads.forEach(({t,s:n})=>{cons
   const Q=T.length?P.filter(p=>p.t>=a-.2&&p.t<=z+.2):P.filter(p=>!p.by);A.push(...(Q.length?Q:P));if(P.some(p=>p.by))B.push(...P.filter(p=>!p.by))});
  const of=l=>[Math.min(...l.map(p=>p.x)),Math.min(...l.map(p=>p.y)),Math.max(...l.map(p=>p.x)),Math.max(...l.map(p=>p.y))],size=b=>Math.max((b[2]-b[0])/(AREA.low[2]-AREA.low[0]),(b[3]-b[1])/(AREA.low[3]-AREA.low[1]));
  const a=grow(of(A),120,40),b=grow(of(A.concat(B)),120,40);return size(b)<=WIDER*size(a)?b:a}
-function views(s){const P=s.P;if(!P.length)return[];if(s.heads)return s.V||(s.V=[{t:s.t0,b:fishingArea(s)}]);const x=s.x||DRIVE_X,min=VIEW_S*x/60,D=[];
- for(let i=1;i<P.length;i++)if(P[i].on){let j=i;while(j+1<P.length&&P[j+1].on&&P[j+1].m!=='g')j++;D.push([P[i-1].t,P[j].t]);i=j}
- const cut=[];let t=s.t0;const run=(a,z,to)=>cutUp(s,a,z).forEach(q=>cut.push([q.t,q.z,q.c&&q.z===z?to:q.z,q.c,q.w]));
- D.forEach(([a,z])=>{if(z-a<min)return;if(a-t>=min||!cut.length&&a>t)run(t,a,z);cut.push([a,z]);t=z});
- if(s.t1-t>=min||!cut.length)run(t,s.t1,s.t1);
- const V=cut.map(([a,z,to,c,w])=>{const p=P.filter(p=>p.t>=a&&p.t<=(to||z)),q=p.length?p:[along(P,a)],lo=k=>q.reduce((m,v)=>Math.min(m,v[k]),1/0),hi=k=>q.reduce((m,v)=>Math.max(m,v[k]),-1/0),b=[lo('x'),lo('y'),hi('x'),hi('y')];
-  return{t:a,c,w,drift:to===undefined,b:!c?grow(b,40,40,13):c<2?grow(b,120,40):grow(b,300,80)}});
- const size=b=>Math.max((b[2]-b[0])/(AREA.low[2]-AREA.low[0]),(b[3]-b[1])/(AREA.low[3]-AREA.low[1])),out=[];
- V.forEach(v=>{const u=out[out.length-1];if(u&&(u.drift===v.drift||!u.c&&!v.c)){const b=[0,1].map(i=>Math.min(u.b[i],v.b[i])).concat([2,3].map(i=>Math.max(u.b[i],v.b[i]))),least=Math.min(u.least,size(v.b));if(size(b)<=least*(u.c!==v.c&&(u.w||v.w)?1.5:2.2)){u.b=b;u.least=least;u.w=u.w||v.w;u.drift=u.drift||v.drift;return}}out.push({...v,least:size(v.b)})});return out}
+const views=s=>!s.P.length?[]:s.heads?s.V||(s.V=[{t:s.t0,b:fishingArea(s),r:AREA.low}]):stills(s);
+// Where that is: a small map of everywhere they fished, with a box round what the picture shows. A long drive isn't in it.
+const MINI=[1524,246,300,360];let mini=null;
+function miniMap(s){if(mini){mini.e.remove();mini=null}if(!s||views(s).length<2)return;
+ const boat=s.P.some(p=>!p.by),A=s.P.filter(p=>p.by===2||p.on||boat&&!p.by),B=A.length?A:s.P,of=k=>B.map(p=>p[k]),[l,t,w,h]=MINI,e=document.createElement('div');e.id='mini';e.style.cssText=`left:${l}px;top:${t}px;width:${w}px;height:${h}px`;
+ e.innerHTML=`<canvas width="${w}" height="${h}"></canvas><svg viewBox="0 0 ${w} ${h}"><path fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2"/><path fill="none" stroke="#fff" stroke-width="3"/><rect fill="none" stroke="#14191D" stroke-width="7" rx="3"/><rect fill="none" stroke="#F2B632" stroke-width="4" rx="3"/></svg><i></i>`;$('marks').after(e);
+ const v=camAt(grow([Math.min(...of('x')),Math.min(...of('y')),Math.max(...of('x')),Math.max(...of('y'))],1,1,0),[26,26,w-26,h-26]),at=p=>[p.x*v.k+v.x,p.y*v.k+v.y].map(n=>n.toFixed(1));mini={e,v,at,s,i:0,d:''};
+ const[all]=e.querySelectorAll('path');let q=null,d='';s.P.forEach((p,i)=>{if(!i||p.m==='g'||!q)d+='M'+at(p);else if(Math.hypot(p.x-q.x,p.y-q.y)*v.k<1.5&&s.P[i+1]&&s.P[i+1].m!=='g')return;else d+='L'+at(p);q=p});all.setAttribute('d',d);miniLand(20)}
+// its picture of the land, again as the tiles come
+function miniLand(tries){const m=mini;if(!m||!m.e.isConnected)return;const g=m.e.firstChild.getContext('2d'),[,,w,h]=MINI,v=m.v;g.setTransform(1,0,0,1,0,0);g.fillStyle=DEEP;g.fillRect(0,0,w,h);
+ if(sat){const s=v.k*world.k,z=Math.max(0,Math.min(TILES.max,Math.round(Math.log2(s/512)+.2))),n=2**z,a=(p,o,d)=>((p-d)/s+o)*n,X=x=>Math.round((x/n-world.ox)*s+v.x),Y=y=>Math.round((y/n-world.oy)*s+v.y);let lacks=0;
+  for(let y=Math.max(0,Math.floor(a(0,world.oy,v.y)));y<Math.min(n,a(h,world.oy,v.y));y++)for(let x=Math.floor(a(0,world.ox,v.x));x<a(w,world.ox,v.x);x++){const t=tile(z,x,y);if(t.ok)g.drawImage(t.img,X(x),Y(y),X(x+1)-X(x),Y(y+1)-Y(y));else if(!t.bad)lacks++}
+  if(lacks&&tries)setTimeout(()=>{if(mini===m)miniLand(tries-1)},400);return}
+ if(world.ground){const m1=world.ground;g.setTransform(v.k,0,0,v.k,v.x,v.y);g.fillStyle=m1.wood?LAND.wood:LAND.fill;g.fillRect(-9e4,-9e4,18e4,18e4);['wood','wet','sand'].forEach(k=>{if(m1[k]){g.fillStyle=LAND[k];g.fill(new Path2D(m1[k]))}});g.fillStyle='#3FB6E8';g.fill(new Path2D(m1.water))}}
+// the box, at each cut, and them and the way they've come, as they go
+function miniBox(c){if(!mini)return;const v=mini.v,[,,w,h]=MINI,X=x=>Math.max(4,Math.min(w-4,(x-c.x)/c.k*v.k+v.x)),Y=y=>Math.max(4,Math.min(h-4,(y-c.y)/c.k*v.k+v.y)),x0=X(0),y0=Y(130),bw=Math.max(16,X(1920)-x0),bh=Math.max(12,Y(640)-y0),x=(x0+X(1920)-bw)/2,y=(y0+Y(640)-bh)/2;
+ mini.e.querySelectorAll('rect').forEach(r=>Object.entries({x,y,width:bw,height:bh}).forEach(([k,n])=>r.setAttribute(k,n.toFixed(1))))}
+function miniAt(b){if(!mini)return;const m=mini,P=m.s.P,p=m.at(b);css(m.e.lastChild,'transform',`translate(${p[0]}px,${p[1]}px)`);if(b.i<m.i+12&&b.i<P.length-1&&m.d)return;
+ for(let i=m.d?m.i+1:0;i<=b.i;i++)m.d+=(!i||P[i].m==='g'?'M':'L')+m.at(P[i]);m.i=b.i;m.e.querySelectorAll('path')[1].setAttribute('d',m.d)}
 // The trace is coloured by the boat's speed, with the app's own colours (speedRamp in app/lib/ui/theme.dart), in steps.
 const SPEEDS=[[0,"#6366F1"],[5,"#0EA5E9"],[14,"#22D3EE"],[24,"#A3E635"],[35,"#FDE047"]];
 const speedStep=v=>Math.round(Math.min(SPEEDS[SPEEDS.length-1][0],v)/2)*2;
@@ -632,7 +650,7 @@ function unlight(){lit=null;$('light').innerHTML=''}
 const css=(e,k,v)=>{if(e['_'+k]!==v){e['_'+k]=v;e.style[k]=v}};      // only touch the page when something changed
 const seen=(e,o)=>{css(e,'opacity',o.toFixed(3));css(e,'visibility',o>.004?'visible':'hidden')};
 const SUN_RAYS=Array.from({length:12},(_,i)=>`<path d="M-7,-46L0,-66L7,-46Z" fill="#FFC928" stroke="#14191D" stroke-width="4" stroke-linejoin="round" transform="rotate(${i*30})"/>`).join('');
-function light(ms,p){if(!sky||!p)return null;if(lit&&Math.abs(ms-lit.ms)<15000)return lit;const s=sky.sunAt(ms,p.lat,p.lon),m=sky.moonAt(ms,p.lat,p.lon),at=az=>{const x=960+Math.sin(az*Math.PI/180)*860;// clear of the boxes in the corners and the chart
+function light(ms,p){if(!sky||!p)return null;if(lit&&Math.abs(ms-lit.ms)<15000)return lit;const s=sky.sunAt(ms,p.lat,p.lon),m=sky.moonAt(ms,p.lat,p.lon),at=az=>{const x=Math.min(mini?1430:1920,960+Math.sin(az*Math.PI/180)*860);// clear of the boxes in the corners and the chart
   return[x,Math.max(170+Math.max(0,Math.min(1,(Math.abs(x-960)-330)/130))*160,Math.min(585,430-Math.cos(az*Math.PI/180)*250))]};
  let i=0;while(i<TINTS.length-2&&s.alt<TINTS[i+1][0])i++;const a=TINTS[i],b=TINTS[i+1],u=Math.max(0,Math.min(1,(a[0]-s.alt)/(a[0]-b[0]))),mix=k=>(a[k]+(b[k]-a[k])*u)*(sat?k===2?s.alt<-4?.75:.4:.6:1);// the pictures are darker than the drawn map was
  if(!$('tint'))$('light').innerHTML=`<div id="tint"></div><canvas id="shine" width="128" height="128"></canvas><svg id="moon" viewBox="-70 -70 140 140"><circle r="34" fill="#F4F1DC" stroke="#14191D" stroke-width="5"/><circle cx="-10" cy="-8" r="7" fill="#D9D4B8"/><circle cx="11" cy="9" r="9" fill="#D9D4B8"/></svg><svg id="sun1" viewBox="-70 -70 140 140">${SUN_RAYS}<circle r="40" stroke="#14191D" stroke-width="5"/></svg>`;
@@ -656,7 +674,7 @@ const BYS=[[`<path d="${HULL}"/>`,`<path d="${HULL}" fill="#fff" stroke="#14191D
 const ride=by=>{const b=$('boat');if(b.by===by)return;const was=b.by;b.by=by;const v='<svg viewBox="-35.3 -35.3 70.6 70.6">';b.innerHTML=v+BYS[by][1]+'</svg>';$('shade').innerHTML=`${v}<g fill="#0A1A2A" opacity=".38">${BYS[by][0]}</g></svg>`;
  if(was!==undefined&&b.classList.contains('on'))b.firstChild.animate([{transform:'scale(.2)'},{transform:'scale(1.35)',offset:.6},{transform:'none'}],{duration:450,easing:'ease-out'})};
 ride(0);
-const parked=()=>{runRace.me=runRace.redraw=null;$('spots').innerHTML='';trails.forEach(c=>show1(c,0));['tail','boat','shade'].forEach(i=>$(i).classList.remove('on'))};
+const parked=()=>{runRace.me=runRace.redraw=null;miniMap(null);$('spots').innerHTML='';trails.forEach(c=>show1(c,0));['tail','boat','shade'].forEach(i=>$(i).classList.remove('on'))};
 function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s.list||[s]).forEach(x=>x.D.forEach(d=>{if(d.now)d.now=[0,0]}));$('dots').classList.remove('wait');$('lay').innerHTML='';
  if(P.length)['boat','tail'].forEach(i=>$(i).classList.add('on'));$('ends').style.transform=`translate(${(1728-1684)/2}px,4px) scale(${308/RH})`;
  // The trace so far is a picture. The last bit of it, up to the boat, is a small picture of its own drawn each frame,
@@ -695,8 +713,8 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
  if(P.length)pin(P[0].x,P[0].y,drawing('<circle r="11" fill="#fff" stroke="#14191D" stroke-width="5"/>'));
  // everything the drive stops for, in time order
  const E=[...(s.heads||[]).map(q=>({t:q.t,q})),...s.C.map(c=>({t:c.t,c})),...s.F.map(f=>({t:f.t,f}))];
- E.forEach(e=>{e.at=Math.min(e.t,s.t1);if(!e.f)return;const near=NEAR_S*paceAt(s,along(P,e.t).i)/60,v=V.slice(1).find(v=>Math.abs(v.t-e.t)<=near);if(v){e.at=v.t;e.after=e.t>=v.t}});E.sort((a,b)=>a.at-b.at||a.t-b.t);
- let late=0,still=false,ei=0,vi=0,hd=null,sc=[0,0],last=0,now=s.t0,stop=null,over=false,from=s.t0,to=s.heads?s.t0:s.t1,at=t=>clock(t),ms=t=>(DATA.sessions[(s.list?s.list[0]:s).i].start+(t-s.t0)*60)*1000;const got=[[],[]],queue=[];
+ E.forEach(e=>{e.at=Math.min(e.t,s.t1);if(!e.f)return;const near=NEAR_S*paceAt(s,along(P,e.t).i)/60,v=V.slice(1).find(v=>e.t>=v.t&&e.t-v.t<near);if(v)e.at=Math.min(s.t1,v.t+near)});E.sort((a,b)=>a.at-b.at||a.t-b.t);
+ let late=0,rest=false,ei=0,vi=0,hd=null,sc=[0,0],last=0,now=s.t0,stop=null,over=false,from=s.t0,to=s.heads?s.t0:s.t1,at=t=>clock(t),ms=t=>(DATA.sessions[(s.list?s.list[0]:s).i].start+(t-s.t0)*60)*1000;const got=[[],[]],queue=[];
  const load=i=>{const e=E.slice(i).find(e=>e.f);if(e)e.f.l.forEach(p=>{if(!p.img){p.img=new Image();p.img.onerror=()=>{p.bad=1};p.img.src=p.url;if(p.img.decode)p.img.decode().catch(()=>{})}})};
  // the score lines change only with a fish; between fish their ends stretch along
  const steps=w=>{const o=w?4:-4;let p=`M${q.X(s.t0)},${q.Y(0)+o}`;got[w].forEach((e,n)=>{p+=`H${q.X(e)}V${q.Y(n+1)+o}`});$('r'+w).setAttribute('d',p+'h.1');$('b'+w).textContent=sc[w]};
@@ -712,7 +730,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
  // a photo, growing out of the boat
  const photo=p=>{const b=along(P,now),e=$('pic');if(p.bad||!p.img||!p.img.naturalWidth){e.innerHTML='';return false}const w=p.img.naturalWidth,h=p.img.naturalHeight,k=Math.min(1240/w,740/h),W=Math.round(w*k),H=Math.round(h*k),x=864-W/2,y=510-H/2;
   e.innerHTML=`<figure style="left:${x}px;top:${y}px;width:${W+20}px;height:${H+20}px;transform-origin:${b.x*view.k+view.x-96-x}px ${b.y*view.k+view.y-y}px"><figcaption>${clock(p.at)}</figcaption></figure>`;e.firstChild.prepend(p.img);tone(900,0,.03,.06,'square');tone(500,.05,.04,.06,'square');return true};
- const meet=e=>{if(e.q)queue.push({s:TITLE_S,on:()=>title(e.q)});else if(e.c)queue.push({s:s.fishS||FISH_S,on:()=>hit(e.c)});else{flag(e.f);load(ei-1);if(!still)queue.push({s:SETTLE_S});queue.push({s:WAIT_S,until:()=>e.f.l.every(p=>p.bad||p.img&&p.img.complete)});e.f.l.forEach(p=>queue.push({s:PHOTO_S,on:()=>photo(p),off:()=>{$('pic').innerHTML=''}}));queue.push({s:HOLD_S,on:()=>{still=true;load(ei)}})}};
+ const meet=e=>{if(e.q)queue.push({s:TITLE_S,on:()=>title(e.q)});else if(e.c)queue.push({s:s.fishS||FISH_S,on:()=>hit(e.c)});else{flag(e.f);load(ei-1);if(!rest)queue.push({s:SETTLE_S});queue.push({s:WAIT_S,until:()=>e.f.l.every(p=>p.bad||p.img&&p.img.complete)});e.f.l.forEach(p=>queue.push({s:PHOTO_S,on:()=>photo(p),off:()=>{$('pic').innerHTML=''}}));queue.push({s:HOLD_S,on:()=>{rest=true;load(ei)}})}};
  // face where the boat is generally heading (minutes on a drift, seconds under way), so GPS wobble doesn't spin it. On a
  // drift they lie side on to the way they go, whichever side is less of a turn, and sway a little (Jason, 2026-12-30: "We
  // generally drift side on rather than front on, and the boat tends to wiggle around a little bit"). It goes by the
@@ -723,7 +741,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
   sway+=((l?1:0)-sway)*Math.min(1,dt*2);if(!l)side=0;
   if(far>1.5||hd===null){let h=Math.atan2(p1.y-p0.y,p1.x-p0.x);if(l){if(!side)side=hd===null||Math.sin(hd-h)>=0?1:-1;h+=side*Math.PI/2}if(hd===null)hd=h;else{const e=Math.atan2(Math.sin(h-hd),Math.cos(h-hd));hd+=e*Math.min(1,dt*(l?2:4))}}};
  const draw=dt=>{const b=along(P,now);
-  face(b,dt);ride((P[b.i]||{}).by||0);
+  face(b,dt);ride((P[b.i]||{}).by||0);miniAt(b);ring(b,dt);
   const L=light(ms(now),P[b.i]);if(L&&L.dark!==dark){dark=L.dark;fresh=true}
   const X=b.x*view.k+view.x,Y=b.y*view.k+view.y,turn=facing();if(P.length){trail(b,X,Y);warm(dt)}place();css($('boat'),'transform',spotAt(b.x,b.y)(view)+' '+turn+scaled(view,RIDE));
   const far1=L&&(L.shade[0]||L.shade[1]);$('shade').classList.toggle('on',!!far1&&P.length>0);if(far1)css($('shade'),'transform',shadeAt(b,L)(view)+' '+turn+scaled(view,RIDE));
@@ -731,36 +749,32 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
   const x=q.X(now);[0,1].forEach(k=>{const l=got[k],x0=q.X(l.length?l[l.length-1]:s.t0);css($('e'+k),'transform',`translate(${x0}px,${q.Y(l.length)+(k?4:-4)}px) scaleX(${Math.max(0,(x-x0)/1728).toFixed(5)})`)});css($('ph'),'transform',`translateX(${(x-1.5).toFixed(1)}px)`);
   const near=Math.abs(q.Y(sc[0])-q.Y(sc[1]))<70,mid=(q.Y(sc[0])+q.Y(sc[1]))/2,up=sc[1]>sc[0]?1:0;[0,1].forEach(k=>{const y=Math.min(RH-40,near?Math.max(76,Math.min(RH-76,mid))+(k===up?-36:36):q.Y(sc[k]));css($('b'+k),'transform',`translate(${(x+52).toFixed(1)}px,${y}px)`)})};
  const shadeAt=(b,L)=>v=>`translate(${(b.x*v.k+v.x+L.shade[0]*sizeAt(v)).toFixed(1)}px,${(b.y*v.k+v.y+L.shade[1]*sizeAt(v)).toFixed(1)}px)`;
- // The camera goes to b while the boat, the clock and the score stand still (Jason, 2026-12-28: "The action needs to
- // stop while zooming"). then: what follows.
- let zooming=false,told=false;const zoomTo=(b,then,bed)=>{if(!P.length){if(then)then();return}zooming=true;const at=along(P,now);face(at,0);if(fresh&&view&&now>s.t0)whole1(0,view,at.i),fresh=false;const turn=facing(),k0=view?view.k:1,both=!!trails[0].v&&!fresh;
-  if(both)join(at.i);aim(b,AREA.low,{ms:ZOOM_MS,dry:bed,also:()=>{whole1(1,cam,at.i);show1(trails[1],.01);const by=c=>{const v0=c.v;return v=>slide(v0,v)+pane.up},there=spotAt(at.x,at.y),sun=lit,i=[$('boat'),v=>there(v)+' '+turn+scaled(v,RIDE)];
-   return[i,[$('tail'),v=>there(v)+` scale(${v.k/k0})`,f=>1-ramp(f,.35,.65)],...(lit&&$('shade').classList.contains('on')?[[$('shade'),v=>shadeAt(at,sun)(v)+' '+turn+scaled(v,RIDE)]]:[]),...(both?[[trails[0],by(trails[0]),f=>1-ramp(f,.35,.65)]]:[]),[trails[1],by(trails[1]),f=>both?ramp(f,.35,.65):Math.max(.01,ramp(f,0,.3))],...pins.map(([d,x,y])=>[d,pinAt(x,y)])]},
-   done:()=>{zooming=false;if(runRace.me!==me)return;if(!over){const b=V[vi+1]?V[vi+1].b:box({list:s.list||[s]});ahead(b,AREA.low);bedOf(b)}if(trails[1].v&&trails[1].v.k===view.k){trails.reverse();drawn.reverse();fresh=false}pv=null;last=0;draw(0);if(then)then()}})};
- // the water goes from the view that's up
- const drain=(b,bed,then)=>{if(!bed||!bed.ok||dry===bed||calm){then();return}zooming=true;aim(b,AREA.low,{ms:DRAIN_MS,dry:bed,done:()=>{zooming=false;if(runRace.me!==me)return;last=0;draw(0);then()}});
-  if(!told){told=true;$('ban').innerHTML=`<span class="dry">Now take the water away<small>${PALE}</small></span>`;queue.unshift({s:FIRST_S-HOLD_S})}};
+ // The next picture goes up whole, in one frame. Its land is drawn beforehand, out of sight.
+ const cutTo=v=>{const c=land[2],to=camAt(v.b,v.r);if(move)arrive(true);cam=to;view={...to};dry=null;$('cam').setAttribute('transform',`translate(${cam.x},${cam.y}) scale(${cam.k})`);
+  if(pics()&&c.v&&c.v.k===to.k&&c.v.x===to.x&&c.v.y===to.y&&!c.lacks&&!c.bed){land[2]=land[1];land[1]=c;show1(c,1);show1(land[2],0);show1(land[0],0)}else still();
+  paint();fresh=true;pv=null;miniBox(view);ready=false};
+ // the ring goes along with the boat, on the replay's own clock
+ const hoop=document.createElement('div');hoop.className='ring';let ringed=9;const ring=(b,dt)=>{if(ringed>RING_S){css(hoop,'opacity',0);return}const f=ringed/RING_S,e=1-Math.pow(1-Math.min(1,f/.75),3);css(hoop,'opacity',Math.min(1,f*8,(1-f)*5).toFixed(2));css(hoop,'transform',`translate(${(b.x*view.k+view.x).toFixed(1)}px,${(b.y*view.k+view.y).toFixed(1)}px) scale(${(1-.76*e).toFixed(3)})`);ringed+=dt};
+ $('spots').append(hoop);
+ let ready=false;const prepare=v=>{if(ready||!pics()||!ahead(v.b,v.r))return;ready=true;drawLand(land[2],camAt(v.b,v.r),null)};
  runRace.redraw=()=>{fresh=true;pv=null;draw(0)};runRace.prog=()=>(now-s.t0)/(s.t1-s.t0);
  const next=()=>{stop=queue.shift()||null;if(stop&&stop.on&&stop.on()===false)next()};// a photo that won't load is passed over
- // at full time, everything over the bottom
- const end=()=>{over=true;const b=s.heads?V[0]&&V[0].b:box({list:s.list||[s]}),bed=bedOf(b),off=()=>{if(auto)timer=setTimeout(onward,6000)};horn([.45,1.6]);if(s.heads)drain(b,bed,off);else if(dry)zoomTo(b,off,bed);else zoomTo(b,()=>drain(b,bed,off))};
- const go=ts=>{if(runRace.me!==me)return;if(zooming||!due(ts)){raf=requestAnimationFrame(go);return}if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
+ // at full time, all of it
+ const all=s.heads?V[0]:{b:box({list:s.list||[s]}),r:AREA.low};
+ const end=()=>{over=true;horn([.45,1.6]);miniMap(null);if(!s.heads&&P.length)cutTo(all);if(auto)timer=setTimeout(onward,6000)};
+ const go=ts=>{if(runRace.me!==me)return;if(!due(ts)){raf=requestAnimationFrame(go);return}if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
   if(!paused){const e=E[ei],v=V[vi+1],turn=!over&&v&&v.t<=now&&v.t<s.t1;
    if(stop){stop.s-=dt;if(stop.s<=0||stop.until&&stop.until()){if(stop.off)stop.off();next()}}
-   else if(!over&&e&&e.at<=now&&!(e.after&&turn)){now=e.at;ei++;meet(e);next()}
-   else if(turn){if(!still){still=true;queue.push({s:SETTLE_S});next()}
-    else if(ahead(v.b,AREA.low)||(late+=dt)>WAIT_S){late=0;while(vi+1<V.length&&V[vi+1].t<=now)vi++;const v=V[vi],bed=v.drift?bedOf(v.b):null;
-     // from one drift to the next the bottom stays; from the motoring, the water goes once the camera is there
-     zoomTo(v.b,()=>drain(v.b,bed,()=>{queue.push({s:HOLD_S});next()}),bed&&dry?bed:null)}}
-   else if(!over){still=false;const b=along(P,now);now+=dt*paceAt(s,b.i)/60;if(b.m==='g'&&b.i+1<P.length)now=Math.max(now,P[b.i+1].t);// the logger was off
+   else if(!over&&e&&e.at<=now&&!turn){now=e.at;ei++;meet(e);next()}
+   else if(turn){if(ahead(v.b,v.r)||(late+=dt)>WAIT_S){late=0;vi++;cutTo(v);ringed=0}}
+   else if(!over){rest=false;if(v)prepare(v);else if(!s.heads&&P.length)prepare(all);const b=along(P,now);now+=dt*paceAt(s,b.i)/60;if(b.m==='g'&&b.i+1<P.length)now=Math.max(now,P[b.i+1].t);// the logger was off
     now=Math.min(now,s.t1,v?v.t:s.t1,e?e.at:s.t1);if(now>=s.t1&&!e&&!(v&&v.t<s.t1))end()}
-   if(!zooming)draw(dt)}else if(pv!==view)draw(0);
+   draw(dt)}else if(pv!==view)draw(0);
   raf=requestAnimationFrame(go)};
  runRace.skip=t=>{now=t};
- if(V[0])bedOf(V[0].b);
- zoomTo(V.length?V[0].b:null);
- if(calm){E.forEach(e=>{if(e.q){now=e.t;title(e.q)}else{if(s.heads){now=e.t;draw(0)}if(e.c)hit(e.c);else flag(e.f)}});now=s.t1;vi=V.length;if(P.length){const b=s.heads?V[0].b:box({list:s.list||[s]});aim(b,AREA.low,{dry:bedOf(b)})}draw(1);if(auto)timer=setTimeout(onward,12000);return}
- load(0);queue.push({s:INTRO_S,on:()=>{setTimeout(()=>horn([1.4]),300);$('ban').innerHTML=`<span class="vs"><i class="b0">${esc(A[0])}</i> v <i class="b1">${esc(A[1])}</i></span>`}});next();if(!zooming)draw(1);raf=requestAnimationFrame(go)}
+ miniMap(s);if(V[0])cutTo(V[0]);
+ if(calm){E.forEach(e=>{if(e.q){now=e.t;title(e.q)}else{if(s.heads){now=e.t;draw(0)}if(e.c)hit(e.c);else flag(e.f)}});now=s.t1;vi=V.length;miniMap(null);if(P.length)cutTo(all);draw(1);if(auto)timer=setTimeout(onward,12000);return}
+ load(0);queue.push({s:INTRO_S,on:()=>{setTimeout(()=>horn([1.4]),300);$('ban').innerHTML=`<span class="vs"><i class="b0">${esc(A[0])}</i> v <i class="b1">${esc(A[1])}</i></span>`}});next();draw(1);raf=requestAnimationFrame(go)}
 // Fished from one spot: over 20 minutes, and 80% of the time within 60 m of the middle (the walk in is on the track
 // too). Then the drive is the sun going over instead (rocks.js), as long as the spot turns out to be on the shore.
 function spot(s,on=()=>true){const P=s.P,T=[];for(let i=1;i<P.length;i++)if(P[i].m!=='g'&&on(P[i]))T.push([P[i],P[i].t-P[i-1].t]);const all=T.reduce((a,e)=>a+e[1],0);if(all<20)return null;
@@ -771,6 +785,7 @@ function spot(s,on=()=>true){const P=s.P,T=[];for(let i=1;i<P.length;i++)if(P[i]
 const STAY_M=420;
 // With no boat, the drive there and back doesn't count.
 function spotBox(s){const c=s.P.some(p=>!p.by)?s.away?null:spot(s):spot(s,p=>p.by!==1);if(!c)return null;const[x,y]=put(WORLD,c.lon,c.lat),h=STAY_M/UNIT_M/2,b=[x-h,y-h,x+h,y+h];return world===WORLD&&bedOf(b)?b:null}
+const DRAIN_MS=1500;
 function under(s){const b=spotBox(s),bed=bedOf(b),me=under.me={},go=()=>{if(under.me!==me||!view)return;if(!bed.ok&&!bed.bad){setTimeout(go,150);return}aim(b,AREA.wide,{ms:DRAIN_MS,dry:bed})};
  view=null;aim(b,AREA.wide);const c=[(b[0]+b[2])/2,(b[1]+b[3])/2],a=px(1);
  $('lay').innerHTML=s.C.map(c=>`<circle cx="${c.x}" cy="${c.y}" r="${11*a}" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="${4*a}"/>`).join('')+`<g transform="translate(${c}) scale(${1.5*a})">${BYS[2][1]}</g>`;setTimeout(go,calm?0:1800)}
@@ -823,7 +838,7 @@ const LEVELS=['Session','Day','Trip','Season'];
 // Only the levels that say something new: a day with more than one session, a trip of more than a day, a year with more than this trip.
 const levels=()=>[0,...(S.filter(x=>x.day===S[cur].day).length>1?[1]:[]),...(days.length>1?[2]:[]),...(DATA.season.length>S.length?[3]:[])];
 const flips=n=>n===0?'The lead never changed hands':n===1?'The lead changed hands once':n===2?'The lead changed hands twice':`The lead changed hands ${n} times`;
-const bedCredit=()=>{const s=S[cur],q=level<3&&s?bedOf(box({list:[s]}))||bedOf(spotBox(s)):null;return q?`<br>${esc(q.credit)}`:''};
+const bedCredit=()=>{const s=S[cur],q=level<3&&s?bedOf(spotBox(s)):null;return q?`<br>${esc(q.credit)}`:''};
 const putCredit=()=>{const c=credit();$('cr').innerHTML=c;$('cr').className=c.includes('<br>')?'two':''};
 const credit=()=>{const l=DATA.left.length?'Not counted: '+DATA.left.map(x=>`${x[0]} ${x[1]}`).join(', ')+'. ':'';return esc(l)+(sat?(TILES.logo?`<img src="${TILES.logo}" alt="" onerror="this.remove()">`:'')+esc(TILES.credit)+bedCredit():'Map: OpenStreetMap, '+(world.ground?'Overture':'OpenFreeMap'))};
 // level or behind at sunset, and ahead at the end
@@ -834,20 +849,20 @@ function screens(){const s=S[cur];const which=d=>S[d.s].when+', drift '+(d.n+1),
   {hold:driveSecs(s)+6,pause:1,h:()=>q.h,m:()=>runStay(s,q)},
   ...(spotBox(s)?[{hold:11,h:()=>head('What was under you',PALE),m:()=>under(s)}]:[]),
   {hold:10,horn:1,h:()=>duel(r,dark&&lateWin(s,dark)?A[top(s.sc)]+' wins it after '+K.ev.name.toLowerCase():headline(r,'it'),[`${clock(s.t0)} to ${clock(s.t1)}`,...(dark?[`After ${K.ev.name.toLowerCase()} ${dark[0]}–${dark[1]}`]:K?[]:[...(s.D.length?[plural(s.D.length,'drift')]:[]),s.km.toFixed(1)+' km'])]),m:()=>{aim(b,AREA.hero);marks(r,{route:5,dots:1,dur:4})}},
-  ...(ds.length?[{hold:14,h:()=>paidHead(bestDrift(ds),d=>'Drift '+(d.n+1),ds)+paidList(fits(ds,14),bestDrift(ds),d=>'Drift '+(d.n+1)),m:()=>{aimDry(boxD(ds),AREA.paid);drifts(ds,{})}}]:[]),
+  ...(ds.length?[{hold:14,h:()=>paidHead(bestDrift(ds),d=>'Drift '+(d.n+1),ds)+paidList(fits(ds,14),bestDrift(ds),d=>'Drift '+(d.n+1)),m:()=>{aim(boxD(ds),AREA.paid);drifts(ds,{})}}]:[]),
   {hold:11,h:()=>head('Head to head')+tape(K?rowsS(r).filter(x=>!/drift/i.test(x[0])):rowsS(r)),m:()=>{aim(b,AREA.right);marks(r,{route:5,dots:1,dur:0})}}]}
  // the replay of everything comes first on the trip, or on the day when that's all there was
  const all=()=>{const w=whole(S),q=race(w);return{hold:driveSecs(w)+6,pause:1,h:()=>q.h,m:()=>runRace(w,q)}};
  if(level===1){const list=S.filter(x=>x.day===s.day),r=sum(list),b=box(r),fish=fishy(r.ds).sort((x,y)=>paidD(y)-paidD(x));return[...(days.length===1?[all()]:[]),
   {hold:11,horn:1,h:()=>duel(r,headline(r,s.name),[...(list.length<4?list.map(x=>`${x.part} ${x.sc[0]}–${x.sc[1]}`):[plural(list.length,'session')]),hm(r.mins)+' on the water']),m:()=>{aim(b,AREA.hero);marks(r,{route:4,dots:1,dur:5})}},
   ...(r.cs.length?[{hold:12,h:()=>head('Who was in front','One bar for each fish, as tall as the lead')+lead(r),m:()=>{aim(b,AREA.low);leadMap(r)}}]:[]),
-  ...(fish.length?[{hold:14,h:()=>paidHead(bestDrift(fish),which,fish)+paidList(fish.slice(0,10),bestDrift(fish),ranked),m:()=>{const l=fish.slice(0,10);aimDry(boxD(l),AREA.paid);drifts(l,{rank:1})}}]:[]),
+  ...(fish.length?[{hold:14,h:()=>paidHead(bestDrift(fish),which,fish)+paidList(fish.slice(0,10),bestDrift(fish),ranked),m:()=>{const l=fish.slice(0,10);aim(boxD(l),AREA.paid);drifts(l,{rank:1})}}]:[]),
   {hold:11,h:()=>head('Head to head')+tape(rowsM(r)),m:()=>{aim(b,AREA.right);marks(r,{dots:1,dur:0})}}]}
  if(level===2){const r=sum(S),b=box(r),gap=Math.abs(r.sc[0]-r.sc[1]),best=fishy(r.ds).sort((x,y)=>paidD(y)-paidD(x)).slice(0,8),md=medals(r),mt=top(md.n);return[all(),
   {hold:12,horn:1,h:()=>duel(r,headline(r,'the trip'),[gap===0?'All square':`${gap===1?'One fish':plural(gap,'fish')} in it`,`Sessions won ${r.won[0]}–${r.won[1]}`,`Days won ${[0,1].map(k=>days.filter(d=>top(sum(S.filter(x=>x.day===d)).sc)===k).length).join('–')}`]),m:()=>{aim(b,AREA.hero);marks(r,{nodrift:1,dots:1,dur:6})}},
   ...(r.cs.length?[{hold:12,h:()=>head('Who was in front','One bar for each fish, as tall as the lead')+lead(r,1),m:()=>{aim(b,AREA.low);leadMap(r)}}]:[]),
   {hold:11,items:1,h:()=>head('Every session')+grid(),m:()=>{aim(b,AREA.right);marks(r,{route:sel>=0?5:0,only:sel>=0?sel:undefined,dur:0,dots:1,nodrift:sel<0})}},
-  ...(best.length?[{hold:14,h:()=>paidHead(bestDrift(best),which,best)+paidList(best,bestDrift(best),ranked),m:()=>{aimDry(boxD(best),AREA.paid);drifts(best,{rank:1})}}]:[]),
+  ...(best.length?[{hold:14,h:()=>paidHead(bestDrift(best),which,best)+paidList(best,bestDrift(best),ranked),m:()=>{aim(boxD(best),AREA.paid);drifts(best,{rank:1})}}]:[]),
   {hold:11,h:()=>head('Head to head')+tape(rowsM(r)),m:()=>{aim(b,AREA.right);marks(r,{nodrift:1,dots:1,dur:0})}},
   {hold:12,h:()=>head(mt<0?'Even on medals':`${A[mt]} wins the medals ${md.n[mt]}–${md.n[1-mt]}`,r.hot[0]+r.hot[1]?'Flames mark the Hot Spots':'')+md.h,m:()=>{aim(b,AREA.right);marks(r,{nodrift:1,dots:1,dur:0,nums:r.ds.filter(d=>Math.max(...d.sc)>=3),medal:1,numAt:1})}}]}
  const q=season(),w=top(q.sc),mw=[0,1].map(k=>q.m.filter(x=>top([x[1],x[2]])===k).length),t=top(mw),over=DATA.year<DATA.now;return[
