@@ -205,8 +205,8 @@
 // Safe shutdown: on battery at or below this for BATT_SHUTDOWN_HOLD_MS, the
 // logger switches itself off (the same soft-off as the power button). Woken on
 // a flat battery, it shows "Battery flat" and goes straight back to sleep.
-// It's what stops the cells being run flat: the battery wiring has no protection
-// board. 0 = off: the logger runs until it browns out.
+// It stops in an orderly way, well before the battery's protection board cuts the
+// power (about 2.4 V). 0 = off: the logger runs until it browns out.
 // Off, the logger draws about 0.5-2.5 mA (estimate): the GPS is cut by its
 // transistor switch (PIN_GPS_POWER), the screen sleeps and the chip is in deep
 // sleep. Without the switch fitted, the GPS keeps drawing about 40 mA.

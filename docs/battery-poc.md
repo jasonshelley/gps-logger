@@ -385,7 +385,7 @@ The battery reading is in (`src/battery.cpp`, PR #1). What happens at low batter
 ```
 
 - **Shutdown:** on battery at or below `BATT_SHUTDOWN_MV` for a minute, the logger does a [soft power-off](#soft-power-off) with the reason `low battery <mV> mV`: GPS off (UART pins as inputs), screen asleep, backlight off, deep sleep. The power button wakes it, and if the battery is still flat it says so and sleeps again.
-- **The limit is 3300 mV** (2027-01-01). It was off at first so the app could see whole runs down to brown-out. The battery wiring now has no protection board, so this is what stops the cells being run flat. Off, the logger still draws a little, so charge the cells within a few days.
+- **The limit is 3300 mV** (2027-01-01). It was off at first so the app could see whole runs down to brown-out. This switches the logger off in an orderly way, well before the protection board cuts the power at about 2.4 V, which is the backstop. Off, the logger still draws a little, so charge the cells within a few days.
 - **Even with the limit off,** the switch helps at brown-out: when the chip resets, GPIO 23 lets go and the pull-up turns the GPS off. It may come back on each time the chip restarts, though, so a brown-out can turn into a reset loop that keeps draining the cells. A shutdown limit avoids that.
 - **Power button and auto-off:** see [Soft power-off](#soft-power-off) (`PIN_POWER_BUTTON`, `POWER_OFF_HOLD_MS`, `POWER_ON_HOLD_MS`, `AUTO_OFF_MS`).
 - **Console:** `status` shows `GPS power: on/OFF`, and `gps off` / `gps on` switch it by hand, for measuring the GPS's share of the current on the bench.
