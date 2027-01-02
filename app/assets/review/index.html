@@ -687,7 +687,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
   show1(trails[0],1);show1(trails[1],0);css(trails[0],'transform',slide(trails[0].v,view)+pane.up);
   // the last bit, on a small canvas that goes along with the boat
   const c=$('tail'),g=c.getContext('2d'),q=pane.q,k=view.k,x=Math.round(X),y=Math.round(Y);g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);css(c,'transform',`translate(${x}px,${y}px)`);
-  g.setTransform(q*k,0,0,q*k,q*(view.x-x+240),q*(view.y-y+240));g.lineJoin=g.lineCap='round';const i0=Math.max(first,drawn[0]),Q=P.slice(i0,b.i+1);if(b.on||b.foot)Q.push({...b,m:'d',dr:P[b.i+1].dr});
+  g.setTransform(q*k,0,0,q*k,q*(view.x-x+240),q*(view.y-y+240));g.lineJoin=g.lineCap='round';const i0=Math.max(first,drawn[0]),Q=P.slice(i0,b.i+1);if(b.on||b.foot)Q.push({...b,m:'d',dr:(P[b.i+1]||b).dr});
   [trace(Q,0,Q.length-1,0),dotTrace(P,i0,b.i+1,trails[0].step,now)].forEach((T,n)=>{if(!T.all)return;g.lineWidth=INK[n][0]/k;g.strokeStyle=edge();g.stroke(new Path2D(T.all));g.lineWidth=INK[n][1]/k;T.runs.forEach(([v,r])=>{g.strokeStyle=v;g.stroke(new Path2D(r))})})};
  // Fish and photo marks: each a small picture that keeps its size while the camera moves in and out.
  const pins=[];let pv=null;const pin=(x,y,e)=>{const d=document.createElement('div');d.append(e);$('spots').append(d);pins.push([d,x,y]);pv=null};
