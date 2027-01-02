@@ -130,6 +130,11 @@ svg text{font-family:Fredoka,sans-serif}
 #ban .hi{position:absolute;left:0;top:20px}/* beside the drift the camera has closed in on */
 #ban .dry{background:rgba(20,25,29,.92);border-color:#fff;font-size:60px;padding:20px 50px 26px;animation-duration:4s}#ban .dry small{display:block;font-size:34px;font-weight:500;margin-top:14px}
 #ban .vs{background:rgba(20,25,29,.92);animation-duration:3s}#ban .vs i{font-style:normal;border-radius:22px;padding:4px 30px 12px}
+/* what the commentator is saying */
+#say{position:absolute;left:0;right:0;bottom:466px;text-align:center;pointer-events:none}
+#say span{display:inline-block;max-width:1320px;text-wrap:balance;background:rgba(20,25,29,.88);border-radius:26px;padding:14px 32px 18px;font-size:38px;line-height:1.25;animation:say .3s both}
+@keyframes say{from{opacity:0}}
+#spots .ring{position:absolute;box-sizing:border-box;border:7px solid var(--gold);border-radius:50%;box-shadow:0 0 0 3px #14191D,inset 0 0 0 3px #14191D;animation:say 1s both}
 /* a photo, when the boat reaches the time it was taken */
 #pic{position:absolute;left:0;top:0}
 #pic figure{position:absolute;margin:0;border:10px solid var(--gold);border-radius:30px;overflow:hidden;background:var(--char);animation:pic .6s cubic-bezier(.2,.9,.3,1) both}
@@ -160,7 +165,7 @@ button:focus{outline:none}button:focus-visible{outline:6px solid #fff;outline-of
 </style></head><body>
 <div id="wrap"><div id="fit"><div id="gl"></div><div id="land"><div class="pic"><canvas></canvas><svg viewBox="0 0 1920 1080"><g></g></svg></div><div class="pic"><canvas></canvas><svg viewBox="0 0 1920 1080"><g></g></svg></div><div class="pic"><canvas></canvas><svg viewBox="0 0 1920 1080"><g></g></svg></div></div><div id="light"></div><div id="trail"><div class="pic"><canvas></canvas><canvas class="hot"></canvas></div><div class="pic"><canvas></canvas><canvas class="hot"></canvas></div></div><canvas id="tail"></canvas><div id="spots"></div><div id="shade"></div><div id="boat"></div><svg class="map" id="marks" viewBox="0 0 1920 1080"><g id="cam"><g id="lay"></g></g></svg><div id="sun"></div>
 <div id="top"><div id="tabs"></div><div id="when"></div></div>
-<div id="scr"></div>
+<div id="scr"></div><div id="say"></div>
 <div id="bot"><div id="help"></div><div id="dots"></div><div id="cr"></div></div></div></div>
 <div id="pad"><div><button id="pPrev">Back</button><button id="pNext">Next</button></div><div><button id="pAuto">Play all</button><button id="pSnd">Sound on</button><button id="pFull">Full screen</button></div><p>Turn the phone sideways to fill the screen. Swipe or tap to move, and tap a tab to change level.</p></div>
 <script>
@@ -656,7 +661,7 @@ const BYS=[[`<path d="${HULL}"/>`,`<path d="${HULL}" fill="#fff" stroke="#14191D
 const ride=by=>{const b=$('boat');if(b.by===by)return;const was=b.by;b.by=by;const v='<svg viewBox="-35.3 -35.3 70.6 70.6">';b.innerHTML=v+BYS[by][1]+'</svg>';$('shade').innerHTML=`${v}<g fill="#0A1A2A" opacity=".38">${BYS[by][0]}</g></svg>`;
  if(was!==undefined&&b.classList.contains('on'))b.firstChild.animate([{transform:'scale(.2)'},{transform:'scale(1.35)',offset:.6},{transform:'none'}],{duration:450,easing:'ease-out'})};
 ride(0);
-const parked=()=>{runRace.me=runRace.redraw=null;$('spots').innerHTML='';trails.forEach(c=>show1(c,0));['tail','boat','shade'].forEach(i=>$(i).classList.remove('on'))};
+const parked=()=>{if(runRace.talk)runRace.talk.stop();runRace.talk=null;runRace.me=runRace.redraw=null;$('spots').innerHTML='';trails.forEach(c=>show1(c,0));['tail','boat','shade'].forEach(i=>$(i).classList.remove('on'))};
 function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s.list||[s]).forEach(x=>x.D.forEach(d=>{if(d.now)d.now=[0,0]}));$('dots').classList.remove('wait');$('lay').innerHTML='';
  if(P.length)['boat','tail'].forEach(i=>$(i).classList.add('on'));$('ends').style.transform=`translate(${(1728-1684)/2}px,4px) scale(${308/RH})`;
  // The trace so far is a picture. The last bit of it, up to the boat, is a small picture of its own drawn each frame,
@@ -682,7 +687,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
   show1(trails[0],1);show1(trails[1],0);css(trails[0],'transform',slide(trails[0].v,view)+pane.up);
   // the last bit, on a small canvas that goes along with the boat
   const c=$('tail'),g=c.getContext('2d'),q=pane.q,k=view.k,x=Math.round(X),y=Math.round(Y);g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);css(c,'transform',`translate(${x}px,${y}px)`);
-  g.setTransform(q*k,0,0,q*k,q*(view.x-x+240),q*(view.y-y+240));g.lineJoin=g.lineCap='round';const i0=Math.max(first,drawn[0]),Q=P.slice(i0,b.i+1);if(b.on||b.foot)Q.push({...b,m:'d',dr:P[b.i+1].dr});
+  g.setTransform(q*k,0,0,q*k,q*(view.x-x+240),q*(view.y-y+240));g.lineJoin=g.lineCap='round';const i0=Math.max(first,drawn[0]),Q=P.slice(i0,b.i+1);if(b.on||b.foot)Q.push({...b,m:'d',dr:(P[b.i+1]||b).dr});
   [trace(Q,0,Q.length-1,0),dotTrace(P,i0,b.i+1,trails[0].step,now)].forEach((T,n)=>{if(!T.all)return;g.lineWidth=INK[n][0]/k;g.strokeStyle=edge();g.stroke(new Path2D(T.all));g.lineWidth=INK[n][1]/k;T.runs.forEach(([v,r])=>{g.strokeStyle=v;g.stroke(new Path2D(r))})})};
  // Fish and photo marks: each a small picture that keeps its size while the camera moves in and out.
  const pins=[];let pv=null;const pin=(x,y,e)=>{const d=document.createElement('div');d.append(e);$('spots').append(d);pins.push([d,x,y]);pv=null};
@@ -707,7 +712,7 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
   if(!calm)$('ban').innerHTML=`<span class="vs">${n.name} ${n.part.toLowerCase()} <i class="b0">${sc[0]}</i><i class="b1">${sc[1]}</i></span>`};
  // and its drift takes the colour of whoever is ahead on it so far
  const hit=c=>{sc[c.w]++;if(c.d>=0){S[c.s].D[c.d].now[c.w]++}fresh=true;caught.push({x:c.x,y:c.y,w1:calm?1:0});got[c.w].push(c.t);steps(c.w);pin(c.x,c.y,drawing(`<circle r="12" fill="${PAINT[c.w]}" stroke="#fff" stroke-width="4"/>`));
-  if(!calm){$('ban').innerHTML=`<span class="b${c.w} hi" ${fit(A[c.w],10,84)}>${esc(A[c.w])}! ${sc[0]}–${sc[1]}</span>`;whistle()}};
+  if(!calm){$('ban').innerHTML=`<span class="b${c.w} hi" ${fit(A[c.w],10,84)}>${esc(A[c.w])}! ${sc[0]}–${sc[1]}</span>`;whistle();talk.add(.7)}};
  const flag=f=>{const b=along(P,f.t);pin(b.x,b.y,drawing(`<g transform="translate(0,-34)"><rect x="-27" y="-24" width="54" height="46" rx="12" fill="#F8F1D4" stroke="#14191D" stroke-width="4"/>${CAMERA}</g>`))};
  // a photo, growing out of the boat
  const photo=p=>{const b=along(P,now),e=$('pic');if(p.bad||!p.img||!p.img.naturalWidth){e.innerHTML='';return false}const w=p.img.naturalWidth,h=p.img.naturalHeight,k=Math.min(1240/w,740/h),W=Math.round(w*k),H=Math.round(h*k),x=864-W/2,y=510-H/2;
@@ -742,25 +747,55 @@ function runRace(s,q){const P=s.P,V=views(s),me={};runRace.me=me;paused=false;(s
   if(!told){told=true;$('ban').innerHTML=`<span class="dry">Now take the water away<small>${PALE}</small></span>`;queue.unshift({s:FIRST_S-HOLD_S})}};
  runRace.redraw=()=>{fresh=true;pv=null;draw(0)};runRace.prog=()=>(now-s.t0)/(s.t1-s.t0);
  const next=()=>{stop=queue.shift()||null;if(stop&&stop.on&&stop.on()===false)next()};// a photo that won't load is passed over
+ // the last lines show one patch of water, with every fish they've caught before it
+ const talk=talker(s),round=r=>{const[x,y]=put(WORLD,r[1],r[0]),h=r[2]*3.2/UNIT_M;return[x-h,y-h,x+h,y+h]};let shown=false,ended=false,lt=0;runRace.talk=talk;
+ talk.show=r=>{if(zooming||shown)return zooming;shown=true;const b=round(r);zoomTo(b,()=>{const[x,y]=put(WORLD,r[1],r[0]),R=r[2]/UNIT_M*view.k/sizeAt(view);
+  (DATA.sessions[s.i].past||[]).forEach(([la,lo,w],i)=>{const[a,b]=put(WORLD,lo,la);pin(a,b,drawing(`<circle r="11" fill="${PAINT[w]||'#fff'}" stroke="#fff" stroke-width="3" opacity=".85"/>`));if(!calm)pins[pins.length-1][0].firstChild.style.animationDelay=Math.min(3,i*.08)+'s'});
+  const o=document.createElement('div');o.className='ring';o.style.cssText=`left:${-R}px;top:${-R}px;width:${2*R}px;height:${2*R}px`;pin(x,y,o)},bedOf(b));return true};
  // at full time, everything over the bottom
- const end=()=>{over=true;const b=s.heads?V[0]&&V[0].b:box({list:s.list||[s]}),bed=bedOf(b),off=()=>{if(auto)timer=setTimeout(onward,6000)};horn([.45,1.6]);if(s.heads)drain(b,bed,off);else if(dry)zoomTo(b,off,bed);else zoomTo(b,()=>drain(b,bed,off))};
- const go=ts=>{if(runRace.me!==me)return;if(zooming||!due(ts)){raf=requestAnimationFrame(go);return}if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
+ const end=()=>{over=true;const b=s.heads?V[0]&&V[0].b:box({list:s.list||[s]}),bed=bedOf(b),off=()=>{ended=true};horn([.45,1.6]);talk.add(2.8);if(s.heads)drain(b,bed,off);else if(dry)zoomTo(b,off,bed);else zoomTo(b,()=>drain(b,bed,off))};
+ const go=ts=>{if(runRace.me!==me)return;const nf=E.slice(ei).find(e=>e.c);if(!paused&&lt)talk.tick((ts-lt)/1000,now,caught.length,nf?(nf.at-now)*60/(s.x||DRIVE_X):over?1/0:(s.t1-now)*60/(s.x||DRIVE_X),ended);lt=ts;
+  if(ended===true&&talk.done()){ended=1;if(auto)timer=setTimeout(onward,6000)}
+  if(zooming||!due(ts)){raf=requestAnimationFrame(go);return}if(!last)last=ts;const dt=Math.min(.25,(ts-last)/1000);last=ts;
   if(!paused){const e=E[ei],v=V[vi+1],turn=!over&&v&&v.t<=now&&v.t<s.t1;
    if(stop){stop.s-=dt;if(stop.s<=0||stop.until&&stop.until()){if(stop.off)stop.off();next()}}
+   else if(!over&&e&&e.c&&e.at<=now&&talk.busy(now,caught.length))now=e.at;// he's still talking: the fish waits
    else if(!over&&e&&e.at<=now&&!(e.after&&turn)){now=e.at;ei++;meet(e);next()}
    else if(turn){if(!still){still=true;queue.push({s:SETTLE_S});next()}
     else if(ahead(v.b,AREA.low)||(late+=dt)>WAIT_S){late=0;while(vi+1<V.length&&V[vi+1].t<=now)vi++;const v=V[vi],bed=v.drift?bedOf(v.b):null;
      // from one drift to the next the bottom stays; from the motoring, the water goes once the camera is there
      zoomTo(v.b,()=>drain(v.b,bed,()=>{queue.push({s:HOLD_S});next()}),bed&&dry?bed:null)}}
    else if(!over){still=false;const b=along(P,now);now+=dt*paceAt(s,b.i)/60;if(b.m==='g'&&b.i+1<P.length)now=Math.max(now,P[b.i+1].t);// the logger was off
-    now=Math.min(now,s.t1,v?v.t:s.t1,e?e.at:s.t1);if(now>=s.t1&&!e&&!(v&&v.t<s.t1))end()}
+    now=Math.min(now,s.t1,v?v.t:s.t1,e?e.at:s.t1);if(now>=s.t1&&!e&&!(v&&v.t<s.t1)&&!talk.busy(now,caught.length))end()}
    if(!zooming)draw(dt)}else if(pv!==view)draw(0);
   raf=requestAnimationFrame(go)};
  runRace.skip=t=>{now=t};
  if(V[0])bedOf(V[0].b);
  zoomTo(V.length?V[0].b:null);
  if(calm){E.forEach(e=>{if(e.q){now=e.t;title(e.q)}else{if(s.heads){now=e.t;draw(0)}if(e.c)hit(e.c);else flag(e.f)}});now=s.t1;vi=V.length;if(P.length){const b=s.heads?V[0].b:box({list:s.list||[s]});aim(b,AREA.low,{dry:bedOf(b)})}draw(1);if(auto)timer=setTimeout(onward,12000);return}
- load(0);queue.push({s:INTRO_S,on:()=>{setTimeout(()=>horn([1.4]),300);$('ban').innerHTML=`<span class="vs"><i class="b0">${esc(A[0])}</i> v <i class="b1">${esc(A[1])}</i></span>`}});next();if(!zooming)draw(1);raf=requestAnimationFrame(go)}
+ load(0);talk.add(2.4);queue.push({s:INTRO_S,on:()=>{setTimeout(()=>horn([1.4]),300);$('ban').innerHTML=`<span class="vs"><i class="b0">${esc(A[0])}</i> v <i class="b1">${esc(A[1])}</i></span>`}});next();if(!zooming)draw(1);raf=requestAnimationFrame(go)}
+// The commentator (app/lib/core/commentary.dart writes the lines, the phone speaks them: v/<session>/<line>). He never talks
+// over a fish: the boat waits for the end of a line that has to be said, and any other is left out if there isn't time.
+// With no voice, or the sound off, the lines are only read. t: on the replay's clock. must: 1 after a fish, say, 2 once the
+// replay has ended. after: how many fish come before it. ring: a patch of water to show, with every earlier fish.
+const WORD_S=.38,BREATH_S=.35;
+function talker(s){const D=s.list?null:DATA.sessions[s.i],L=(D&&D.lines||[]).map(([t,text,must,after,ring],n)=>({t:Math.min(s.t1,s.t0+t/60),text,must,after,ring,n,s:.8+text.split(' ').length*WORD_S})),me={};
+ let k=0,left=0,src=null,gain=null,got=0,gone=false;
+ // a few are fetched ahead. One that's late is read from the screen.
+ const fetchUp=()=>{for(;got<L.length&&got<k+4;got++){const l=L[got];fetch(`v/${s.i}/${l.n}`).then(r=>r.ok?r.arrayBuffer():null).then(b=>b&&ac&&!gone?new Promise((y,n)=>ac.decodeAudioData(b,y,n)):null).then(b=>{if(b){l.buf=b;l.s=b.duration}}).catch(()=>{})}};
+ const quiet=()=>{if(src){try{src.stop()}catch(e){}src=null}$('say').innerHTML=''};
+ const say=l=>{quiet();left=l.s+BREATH_S;$('say').innerHTML=`<span>${esc(l.text)}</span>`;
+  if(l.buf&&ac&&ac.state==='running'){src=ac.createBufferSource();gain=ac.createGain();gain.gain.value=snd?1:0;src.buffer=l.buf;src.connect(gain);gain.connect(ac.destination);src.start()}};
+ me.add=sec=>{left=Math.max(left,sec)};
+ // one frame: the clock, fish so far, seconds until the next one, and at the end whether the map is ready for the last lines
+ me.tick=(dt,now,fish,until,over)=>{if(left>0){left-=dt;if(left>0)return;quiet()}
+  for(;k<L.length;k++){const l=L[k];if(l.must===2?!over:l.t>now+1e-6||l.after>fish)return;if(l.ring&&me.show&&me.show(l.ring))return;if(l.must||l.after===fish&&l.s+BREATH_S<=until){say(l);k++;fetchUp();return}}};
+ me.busy=(now,fish)=>left>0||k<L.length&&L[k].must===1&&L[k].t<=now+1e-6&&L[k].after<=fish;
+ me.done=()=>left<=0&&k>=L.length;
+ me.hush=()=>{if(gain)gain.gain.value=snd?1:0};
+ me.stop=()=>{gone=true;quiet()};
+ fetchUp();return me}
+const lastWords=s=>(DATA.sessions[s.i].lines||[]).reduce((a,l)=>l[2]===2?a+1.2+l[1].split(' ').length*WORD_S:a,0);
 // Fished from one spot: over 20 minutes, and 80% of the time within 60 m of the middle (the walk in is on the track
 // too). Then the drive is the sun going over instead (rocks.js), as long as the spot turns out to be on the shore.
 function spot(s,on=()=>true){const P=s.P,T=[];for(let i=1;i<P.length;i++)if(P[i].m!=='g'&&on(P[i]))T.push([P[i],P[i].t-P[i-1].t]);const all=T.reduce((a,e)=>a+e[1],0);if(all<20)return null;
@@ -831,7 +866,7 @@ const lateWin=(s,dark)=>{const w=top(s.sc);return w>=0&&s.sc[w]-dark[w]<=s.sc[1-
 function screens(){const s=S[cur];const which=d=>S[d.s].when+', drift '+(d.n+1),ranked=(d,i)=>`${i+1}. ${S[d.s].when} ${d.n+1}`,fishy=l=>l.filter(d=>d.sc[0]+d.sc[1]),some=l=>l.length>12?fishy(l):l;
  // the drive comes before the score, so nobody knows the result until full time
  if(level===0){const r=sum([s]),q=race(s),b=box(r),K=s.rocks,ds=K?[]:some(s.D),dark=K&&K.ev?[0,1].map(w=>s.C.filter(c=>c.w===w&&c.t>K.ev.t).length):null;return[
-  {hold:driveSecs(s)+6,pause:1,h:()=>q.h,m:()=>runStay(s,q)},
+  {hold:driveSecs(s)+6+lastWords(s),pause:1,h:()=>q.h,m:()=>runStay(s,q)},
   ...(spotBox(s)?[{hold:11,h:()=>head('What was under you',PALE),m:()=>under(s)}]:[]),
   {hold:10,horn:1,h:()=>duel(r,dark&&lateWin(s,dark)?A[top(s.sc)]+' wins it after '+K.ev.name.toLowerCase():headline(r,'it'),[`${clock(s.t0)} to ${clock(s.t1)}`,...(dark?[`After ${K.ev.name.toLowerCase()} ${dark[0]}–${dark[1]}`]:K?[]:[...(s.D.length?[plural(s.D.length,'drift')]:[]),s.km.toFixed(1)+' km'])]),m:()=>{aim(b,AREA.hero);marks(r,{route:5,dots:1,dur:4})}},
   ...(ds.length?[{hold:14,h:()=>paidHead(bestDrift(ds),d=>'Drift '+(d.n+1),ds)+paidList(fits(ds,14),bestDrift(ds),d=>'Drift '+(d.n+1)),m:()=>{aimDry(boxD(ds),AREA.paid);drifts(ds,{})}}]:[]),
@@ -899,9 +934,9 @@ function key_(k){audio();const p=screens()[page];
  if(k==='ArrowRight'||k==='ArrowLeft'){auto=false;if(!step(k==='ArrowRight'?1:-1))show()}
  else if(k==='ArrowUp'||k==='ArrowDown'){auto=false;const L=levels();lvl(L[(L.indexOf(level)+(k==='ArrowUp'?1:L.length-1))%L.length])}
  else if(k==='Enter'&&p.items&&!auto)pick(cur);
- else if((k==='Enter'||k===' ')&&p.pause){paused=!paused;$('dots').classList.toggle('wait',paused)}
+ else if((k==='Enter'||k===' ')&&p.pause){paused=!paused;$('dots').classList.toggle('wait',paused);if(ac)paused?ac.suspend():ac.resume()}
  else if(k==='Enter'||k===' '||k==='MediaPlayPause'||k==='MediaPlay'){auto=!auto;show()}
- else if(k==='m'){snd=!snd;$('pSnd').textContent=snd?'Sound on':'Sound off'}
+ else if(k==='m'){snd=!snd;if(runRace.talk)runRace.talk.hush();$('pSnd').textContent=snd?'Sound on':'Sound off'}
  else if(k==='f')full()}
 const BACK=['Escape','Backspace','GoBack','BrowserBack','XF86Back'];
 const KEYS=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter',' ','MediaPlayPause','MediaPlay','m','f',...BACK];

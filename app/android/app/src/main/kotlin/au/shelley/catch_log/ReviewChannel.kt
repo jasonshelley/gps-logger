@@ -16,6 +16,7 @@ import io.flutter.plugin.common.MethodChannel
  *                         phone (Samsung's own Smart View leaves Chromecasts out), or without it
  *                         Android's cast settings: "home", "settings" or "none"
  *   keepAwake {on}     -> keeps the screen on while the review is up
+ *   speak {text}       -> [text] in the phone's own voice as a WAV, or null if it has none
  */
 object ReviewChannel {
     private const val GOOGLE_HOME = "com.google.android.apps.chromecast.app"
@@ -41,6 +42,7 @@ object ReviewChannel {
                     else activity.window.clearFlags(flag)
                     result.success(null)
                 }
+                "speak" -> PhoneVoice.speak(activity, call.argument<String>("text") ?: "", result)
                 else -> result.notImplemented()
             }
         }

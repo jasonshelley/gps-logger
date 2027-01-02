@@ -53,6 +53,14 @@ android {
     }
 }
 
+// Releases are built for arm64 alone (.github/workflows), but a plugin's ready-made
+// libraries come along for every kind of phone. sherpa_onnx's would double the download.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**")
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

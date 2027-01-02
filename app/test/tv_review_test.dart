@@ -183,6 +183,7 @@ void main() {
     setUp(() async => s = await ReviewServer.start(
         page: () => 'the page', photo: (i) async => i == 0 ? Uint8List.fromList([1, 2]) : null,
         script: (name) => File('assets/review/$name').readAsBytes(),
+        voice: (session, line) async => session == 1 && line == 2 ? Uint8List.fromList([3, 4]) : null,
         port: 0));
     tearDown(() => s.close());
     Future<(int, List<int>)> get(String url) async {
@@ -199,6 +200,16 @@ void main() {
       for (final bad in ['${s.localUrl}p/7', '${s.localUrl}p/x', '${s.localUrl}q', 'http://127.0.0.1:${s.port}/', 'http://127.0.0.1:${s.port}/1']) {
         expect((await get(bad)).$1, 404, reason: bad);
       }
+    });
+
+    test("gives the commentator's lines", () async {
+      final r = await (await client.getUrl(Uri.parse('${s.localUrl}v/1/2'))).close();
+      expect([r.statusCode, r.headers.contentType?.mimeType], [200, 'audio/wav']);
+      expect(await r.expand((b) => b).toList(), [3, 4]);
+      for (final bad in ['v/1/3', 'v/x/2', 'v/1', 'v/1/2/3']) {
+        expect((await get('${s.localUrl}$bad')).$1, 404, reason: bad);
+      }
+      expect((await get('http://127.0.0.1:${s.port}/1/v/1/2')).$1, 404, reason: 'behind the code too');
     });
 
     test("gives the page's scripts, and no other file", () async {

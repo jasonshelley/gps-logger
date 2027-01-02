@@ -20,6 +20,9 @@ dependencies:
   permission_handler: ^13.0.2
   photo_manager: ^3.12.0
   share_plus: ^13.3.1
+  # The commentator's voice (lib/data/voice.dart). 1.13.8 is the last with espeak-ng, which says names that
+  # are in no dictionary. From 2.0 on they are left out.
+  sherpa_onnx: 1.13.8
   sqflite: ^2.4.6
   timezone: ^0.11.2
   universal_ble: ^3.3.0
