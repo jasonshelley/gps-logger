@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import '../core/commentary.dart';
 import '../core/drifts.dart';
 import '../core/geo.dart';
 import '../core/place_time.dart';
@@ -97,7 +98,7 @@ bool photoInSession(int takenMs, Trip t) =>
 ///
 ///     {anglers: [a, b], left: [[name, fish]...], cur, year, now,
 ///      sessions: [{start, off, pts, catches, km, water, photos,
-///        by, drifts}...],
+///        by, drifts, lines, past}...],
 ///      season: [{start, off, sc: [a, b], lat, lon, home}...]}
 ///
 /// Times are UTC seconds and `off` is minutes ahead of UTC. `pts` is
@@ -105,7 +106,9 @@ bool photoInSession(int takenMs, Trip t) =>
 /// from the one before, positions in 1e-5 degrees. `by` is
 /// [[seconds, 0 boat, 1 car or 2 on foot]...], from then on. `drifts` is
 /// [[from, to]...] in seconds, worked out here from every logged point, so the
-/// TV and the trip map end each drift at the same place.
+/// TV and the trip map end each drift at the same place. `lines` is what the
+/// commentator says, [[seconds, text, Say, fish before it, [lat, lon, m]?]...],
+/// and `past` the earlier fish for his last lines, [[lat, lon, who]...].
 Map<String, Object?>? reviewData({
   required TripData open,
   required List<TripData> group,
@@ -114,6 +117,7 @@ Map<String, Object?>? reviewData({
   required HomeSetting? home,
   List<ReviewPhoto> photos = const [],
   Map<int, List<Way>> ways = const {}, // by trip
+  Map<int, Talk> talk = const {}, // by trip
   DateTime? now,
 }) {
   final sessions = [for (final d in group) if (d.points.length > 1) d];
@@ -133,7 +137,7 @@ Map<String, Object?>? reviewData({
   for (final d in sessions) {
     final mine = [for (final p in unplaced) if (photoInSession(p.takenMs, d.trip)) p];
     unplaced.removeWhere(mine.contains);
-    out.add(_session(d, two, mine, ways[d.trip.id] ?? const []));
+    out.add(_session(d, two, mine, ways[d.trip.id] ?? const [], talk[d.trip.id]));
   }
   return {
     'anglers': two,
@@ -157,9 +161,57 @@ Map<String, Object?>? reviewData({
   };
 }
 
+/// What the commentator says over a session, and the fish before it that he may show.
+class Talk {
+  const Talk(this.lines, this.past);
+  final List<Line> lines;
+  final List<Fish> past;
+}
+
+/// Sessions this close have the same water to compare.
+const double _samePlaceKm = 8;
+
+/// The sessions before [t] at the same place, oldest first: the commentator's history.
+List<Trip> tripsBefore(List<Trip> all, Trip t) => [
+      for (final o in [...all]..sort((a, b) => a.stats.startMs.compareTo(b.stats.startMs)))
+        if (o.id != t.id && o.stats.endMs <= t.stats.startMs && _within(_centre(o), _centre(t), _samePlaceKm)) o
+    ];
+
+/// [d] as the commentator needs it. Only the two [anglers] in the review count.
+Session talkSession(TripData d, List<String> anglers, List<Way> ways, {Wind? Function(int ms)? wind}) {
+  final catches = [for (final c in d.catches) if (c.event.t != null && anglers.contains(c.angler)) (c.event.t!, c.angler)];
+  int? launch;
+  for (final w in ways) {
+    if (w.by == By.boat) {
+      launch = w.t;
+      break;
+    }
+  }
+  return Session(
+    points: d.points,
+    catches: catches,
+    drifts: findDrifts(d.points, [for (final c in d.catches) if (c.event.t != null) c.event.t!], ways: ways),
+    at: d.trip.stats.at,
+    launchMs: launch?.clamp(d.points.first.t, d.points.last.t),
+    wind: wind,
+  );
+}
+
+/// The name of the place nearest [lat], [lon] in [ground] (ground.json), if there's one within 8 km.
+String? placeNear(Object? ground, double lat, double lon) {
+  final l = ground is Map ? ground['places'] : null;
+  String? name;
+  var best = _samePlaceKm * 1000;
+  for (final p in l is List ? l : const []) {
+    final m = haversineM(lat, lon, (p[2] as num).toDouble(), (p[1] as num).toDouble());
+    if (m < best) (name, best) = (p[0] as String, m);
+  }
+  return name;
+}
+
 int _offset(DateTime t) => t.timeZoneOffset.inMinutes;
 
-Map<String, Object?> _session(TripData d, List<String> two, List<ReviewPhoto> photos, List<Way> ways) {
+Map<String, Object?> _session(TripData d, List<String> two, List<ReviewPhoto> photos, List<Way> ways, Talk? talk) {
   final drifts = findDrifts(d.points, [for (final c in d.catches) if (c.event.t != null) c.event.t!], ways: ways);
   final thin = thinTrack(settle(d.points, ways, drifts), ways: ways, times: [for (final f in drifts) ...[f.startMs, f.endMs]]);
   final start = thin.first.time.millisecondsSinceEpoch ~/ 1000;
@@ -190,6 +242,13 @@ Map<String, Object?> _session(TripData d, List<String> two, List<ReviewPhoto> ph
     'photos': [for (final p in photos) [since(p.takenMs), p.url]],
     'by': [for (final w in ways) [math.max(0, since(w.t)), w.by.index]],
     'drifts': [for (final f in drifts) [since(f.startMs), since(f.endMs)]],
+    if (talk != null && talk.lines.isNotEmpty) ...{
+      'lines': [
+        for (final l in talk.lines)
+          [since(l.ms), l.text, l.say.index, l.after, if (l.ring case final r?) [r.lat, r.lon, r.m]]
+      ],
+      'past': [for (final f in talk.past) [f.lat, f.lon, two.indexOf(f.who)]],
+    },
   };
 }
 
